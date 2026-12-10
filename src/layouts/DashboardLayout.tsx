@@ -105,7 +105,7 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
         { label: 'Submit Feedback', path: '/submit-feedback', icon: <RateReviewOutlinedIcon fontSize="small" /> },
         { label: 'Tech Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
         { label: 'Evaluation History', path: '/evaluation-history', icon: <HistoryOutlinedIcon fontSize="small" /> },
-        { label: 'My Profile', path: '/profile', icon: <PersonOutlineIcon fontSize="small" /> },
+        { label: 'My Profile & Preferences', path: '/profile', icon: <PersonOutlineIcon fontSize="small" /> },
       ];
     case UserRole.FINANCE_AUDITOR:
       return [
@@ -137,7 +137,8 @@ const BREADCRUMB_TITLES: Record<string, string> = {
   'my-evaluations': 'My Evaluations',
   'submit-feedback': 'Submit Feedback',
   'evaluation-history': 'Evaluation History',
-  profile: 'My Profile',
+  profile: 'My Profile & Preferences',
+  appearance: 'Themes & Appearance',
   reports: 'Reports & Analytics',
   billing: 'Finance & Billing',
   monthly: 'Monthly Billing',
@@ -698,7 +699,7 @@ export const DashboardLayout: React.FC = () => {
               <MenuItem
                 onClick={() => {
                   setProfileAnchor(null);
-                  navigate(currentUser?.role === UserRole.MAIN_ADMIN ? '/settings' : '/profile');
+                  navigate('/appearance');
                 }}
               >
                 <ListItemIcon>

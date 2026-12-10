@@ -23,6 +23,8 @@ import { UserManagementPage } from '../pages/admin/UserManagementPage';
 import { AuditLogsPage } from '../pages/admin/AuditLogsPage';
 import { SettingsPage } from '../pages/admin/SettingsPage';
 import { NotificationsPage } from '../pages/admin/NotificationsPage';
+import { ProfilePage } from '../pages/ProfilePage';
+import { AppearancePage } from '../pages/AppearancePage';
 
 const ProtectedRoute: React.FC<{
   allowedRoles?: UserRole[];
@@ -247,7 +249,8 @@ export const AppRoutes: React.FC = () => {
             </ProtectedRoute>
           }
         />
-        <Route path="profile" element={<SettingsPage profileMode />} />
+        <Route path="profile" element={<ProfilePage />} />
+        <Route path="appearance" element={<AppearancePage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="unauthorized" element={<UnauthorizedPage />} />
       </Route>

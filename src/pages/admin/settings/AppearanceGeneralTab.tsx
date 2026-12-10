@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Box,
   Button,
-  Divider,
   MenuItem,
   Paper,
   TextField,
@@ -11,25 +10,21 @@ import {
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import { useAuth } from '../../../context/AuthContext';
 import { useAppState } from '../../../context/AppStateContext';
 import { useToast } from '../../../context/ToastContext';
 import { useAppTheme } from '../../../context/ThemeContext';
 import { ALL_TIMEZONES } from '../../../utils/formatters';
-import { ROLE_LABELS } from '../../../types';
 import { ThemeMode, ThemePresetId } from '../../../theme/theme';
 
 interface AppearanceGeneralTabProps {
-  profileMode?: boolean;
+  themeOnly?: boolean;
 }
 
-export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ profileMode = false }) => {
-  const { currentUser } = useAuth();
-  const { workflowConfig, updateWorkflowConfig, updateUser } = useAppState();
+export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ themeOnly = false }) => {
+  const { workflowConfig, updateWorkflowConfig } = useAppState();
   const { showToast } = useToast();
   const { mode, presetId, presets, setMode, setPresetId, tokens } = useAppTheme();
 
-  const [timezone, setTimezone] = useState(currentUser?.timezone || workflowConfig.defaultTimezone || 'Asia/Kolkata');
   const [orgName, setOrgName] = useState(workflowConfig.organizationName);
   const [defaultTz, setDefaultTz] = useState(workflowConfig.defaultTimezone);
 
@@ -45,16 +40,15 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ prof
 
   const handleSaveGeneral = (e: React.FormEvent) => {
     e.preventDefault();
-    if (currentUser) {
-      updateUser(currentUser.id, { timezone });
-    }
-    if (!profileMode) {
+    if (themeOnly) {
+      showToast('Theme settings are saved and applied across the application', 'success');
+    } else {
       updateWorkflowConfig({
         organizationName: orgName.trim() || 'SylvaEval Enterprise',
         defaultTimezone: defaultTz,
       });
+      showToast('General settings saved', 'success');
     }
-    showToast(profileMode ? 'Profile & appearance preferences saved' : 'General & appearance settings saved', 'success');
   };
 
   return (
@@ -68,7 +62,7 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ prof
         background: 'var(--color-bg-card-gloss)',
       }}
     >
-      <Box sx={{ mb: 3 }}>
+      {themeOnly && <Box sx={{ mb: 3 }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.4 }}>
           Appearance, Mode & Frosted Glass Themes
         </Typography>
@@ -261,41 +255,10 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ prof
             );
           })}
         </Box>
-      </Box>
+      </Box>}
 
-      {currentUser && (
+      {!themeOnly && (
         <>
-          <Divider sx={{ my: 2.5 }} />
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
-            My Account & Regional Timezone
-          </Typography>
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, mb: 2 }}>
-            <TextField label="Full Name" value={currentUser.name} disabled />
-            <TextField label="Email Address" value={currentUser.email} disabled />
-            <TextField label="Portal Role" value={ROLE_LABELS[currentUser.role]} disabled />
-            <TextField
-              select
-              label="Preferred Display Timezone"
-              value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-            >
-              {ALL_TIMEZONES.map((tz) => (
-                <MenuItem key={tz.iana} value={tz.iana}>
-                  {tz.label}
-                </MenuItem>
-              ))}
-            </TextField>
-          </Box>
-          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>
-            Assigned Markets: <strong>{currentUser.assignedMarkets.join(', ')}</strong> · Departments:{' '}
-            <strong>{currentUser.assignedDepartments.join(', ')}</strong>
-          </Typography>
-        </>
-      )}
-
-      {!profileMode && (
-        <>
-          <Divider sx={{ my: 2.5 }} />
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
             Workspace Identity & Default Localization
           </Typography>
@@ -324,7 +287,7 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ prof
 
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 3 }}>
         <Button type="submit" variant="contained" sx={{ whiteSpace: 'nowrap' }}>
-          Save Appearance & General
+          {themeOnly ? 'Save Theme Settings' : 'Save General Settings'}
         </Button>
       </Box>
     </Paper>

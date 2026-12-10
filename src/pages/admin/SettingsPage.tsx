@@ -17,7 +17,7 @@ type SettingsTabId = 'general' | 'roles' | 'rbac' | 'masters' | 'workflow';
 
 const VALID_TABS: SettingsTabId[] = ['general', 'roles', 'rbac', 'masters', 'workflow'];
 
-export const SettingsPage: React.FC<{ profileMode?: boolean }> = ({ profileMode = false }) => {
+export const SettingsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab') as SettingsTabId | null;
 
@@ -27,10 +27,10 @@ export const SettingsPage: React.FC<{ profileMode?: boolean }> = ({ profileMode 
   const [rbacRoleFocusId, setRbacRoleFocusId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!profileMode && tabParam && VALID_TABS.includes(tabParam) && tabParam !== activeTab) {
+    if (tabParam && VALID_TABS.includes(tabParam) && tabParam !== activeTab) {
       setActiveTab(tabParam);
     }
-  }, [tabParam, profileMode, activeTab]);
+  }, [tabParam, activeTab]);
 
   const handleTabChange = (_: React.SyntheticEvent, nextTab: SettingsTabId) => {
     setActiveTab(nextTab);
@@ -43,24 +43,6 @@ export const SettingsPage: React.FC<{ profileMode?: boolean }> = ({ profileMode 
     setSearchParams({ tab: 'rbac' }, { replace: true });
   };
 
-  if (profileMode) {
-    return (
-      <PageTransition>
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            My Profile & Preferences
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Customize your Light/Dark glass mode, frosted theme preset, and regional timezone
-          </Typography>
-        </Box>
-        <Box sx={{ maxWidth: 980 }}>
-          <AppearanceGeneralTab profileMode />
-        </Box>
-      </PageTransition>
-    );
-  }
-
   return (
     <PageTransition>
       <Box sx={{ mb: 2.5 }}>
@@ -68,7 +50,7 @@ export const SettingsPage: React.FC<{ profileMode?: boolean }> = ({ profileMode 
           System Settings, RBAC & Masters
         </Typography>
         <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-          Manage appearance themes, roles, RBAC permission matrices, master catalogs, and workflow security policies
+          Manage organization defaults, roles, RBAC permission matrices, master catalogs, and workflow security policies
         </Typography>
       </Box>
 
@@ -113,7 +95,7 @@ export const SettingsPage: React.FC<{ profileMode?: boolean }> = ({ profileMode 
             value="general"
             icon={<PaletteOutlinedIcon fontSize="small" />}
             iconPosition="start"
-            label="Appearance & General"
+            label="General & Localization"
           />
           <Tab
             value="roles"

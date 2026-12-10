@@ -1,12 +1,14 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { User, UserRole } from '../types';
 import { SEED_USERS } from '../mock-data/seedData';
+import { EditableProfile, getUserWithSavedProfile } from '../services/profileStorage';
 
 interface AuthContextValue {
   currentUser: User | null;
   isAuthenticated: boolean;
   sessionExpired: boolean;
   pendingMfaUser: User | null;
+  updateCurrentUserProfile: (profile: EditableProfile) => void;
   login: (identifier: string, password: string, keepSignedIn?: boolean) => Promise<{ ok: boolean; requiresMfa?: boolean; error?: string }>;
   verifyMfa: (code: string) => Promise<{ ok: boolean; error?: string }>;
   cancelMfa: () => void;
@@ -32,7 +34,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const saved = localStorage.getItem('sylvaeval_user_id');
       if (saved) {
-        return SEED_USERS.find((u) => u.id === saved) || null;
+        const user = SEED_USERS.find((u) => u.id === saved);
+        return user ? getUserWithSavedProfile(user) : null;
       }
     } catch {
       // ignore storage errors
@@ -53,13 +56,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { ok: false, error: 'Password must be at least 4 characters.' };
     }
 
-    const matched = SEED_USERS.find(
+    const matchedUser = SEED_USERS.find(
       (u) => u.email.toLowerCase() === trimmed || u.username.toLowerCase() === trimmed
     );
 
-    if (!matched) {
+    if (!matchedUser) {
       return { ok: false, error: 'Invalid credentials. Try one of the 5 demo portal accounts below.' };
     }
+    const matched = getUserWithSavedProfile(matchedUser);
     if (!matched.active) {
       return { ok: false, error: 'This account is currently deactivated. Contact Main Admin.' };
     }
@@ -89,7 +93,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!/^\d{6}$/.test(code.trim())) {
       return { ok: false, error: 'Enter a valid 6-digit verification code (e.g., 245810).' };
     }
-    setCurrentUser(pendingMfaUser);
+    setCurrentUser(getUserWithSavedProfile(pendingMfaUser));
     setSessionExpired(false);
     try {
       localStorage.setItem('sylvaeval_user_id', pendingMfaUser.id);
@@ -105,7 +109,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const switchRoleDemo = useCallback((role: UserRole) => {
-    const user = DEMO_USERS_BY_ROLE[role];
+    const user = getUserWithSavedProfile(DEMO_USERS_BY_ROLE[role]);
     setCurrentUser(user);
     setPendingMfaUser(null);
     setSessionExpired(false);
@@ -136,6 +140,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSessionExpired(false);
   }, []);
 
+  const updateCurrentUserProfile = useCallback((profile: EditableProfile) => {
+    setCurrentUser((user) => (user ? { ...user, ...profile } : user));
+  }, []);
+
   const hasPermission = useCallback(
     (module: string, action: 'view' | 'create' | 'edit' | 'approve' | 'exportData' = 'view') => {
       if (!currentUser) return false;
@@ -153,6 +161,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: Boolean(currentUser),
         sessionExpired,
         pendingMfaUser,
+        updateCurrentUserProfile,
         login,
         verifyMfa,
         cancelMfa,

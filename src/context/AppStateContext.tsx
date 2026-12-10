@@ -49,6 +49,7 @@ import {
   SEED_WORKFLOW_CONFIG,
 } from '../mock-data/seedData';
 import { useAuth } from './AuthContext';
+import { getUserWithSavedProfile } from '../services/profileStorage';
 
 interface AppStateContextValue {
   users: User[];
@@ -162,7 +163,7 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentUser } = useAuth();
-  const [users, setUsers] = useState<User[]>(SEED_USERS);
+  const [users, setUsers] = useState<User[]>(() => SEED_USERS.map(getUserWithSavedProfile));
   const [roles, setRoles] = useState<RoleDefinition[]>(SEED_ROLES);
   const [departments, setDepartments] = useState<Department[]>(SEED_DEPARTMENTS);
   const [clients, setClients] = useState<ClientOrg[]>(SEED_CLIENTS);
