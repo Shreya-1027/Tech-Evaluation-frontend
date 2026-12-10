@@ -1,0 +1,6 @@
+{
+  "name": "Technical Evaluation Management & Workflow Automation System",
+  "description": "Enterprise technical evaluation lifecycle, scheduling, feedback review, reporting, and freelancer billing platform for Domestic, US, and UK recruitment operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

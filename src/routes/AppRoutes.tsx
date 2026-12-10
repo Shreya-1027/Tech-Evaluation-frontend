@@ -1,0 +1,249 @@
+import React from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { UserRole } from '../types';
+import { DashboardLayout } from '../layouts/DashboardLayout';
+import { LoginPage } from '../pages/auth/LoginPage';
+import { SessionExpiredPage, UnauthorizedPage } from '../pages/auth/AuthUtilityPages';
+import { RoleDashboardRouter } from '../pages/dashboards/RoleDashboardRouter';
+import { CandidatesPage } from '../pages/candidates/CandidatesPage';
+import { CandidateProfilePage } from '../pages/candidates/CandidateProfilePage';
+import { EvaluatorsPage } from '../pages/evaluators/EvaluatorsPage';
+import { EvaluatorAvailabilityPage } from '../pages/evaluators/EvaluatorAvailabilityPage';
+import { EvaluationRequestsPage } from '../pages/evaluations/EvaluationRequestsPage';
+import { AssignmentManagementPage } from '../pages/evaluations/AssignmentManagementPage';
+import { SchedulingCalendarPage } from '../pages/evaluations/SchedulingCalendarPage';
+import { MyEvaluationsPage } from '../pages/evaluations/MyEvaluationsPage';
+import { FeedbackSubmitPage } from '../pages/feedback/FeedbackSubmitPage';
+import { FeedbackReviewPage } from '../pages/feedback/FeedbackReviewPage';
+import { BillingManagementPage } from '../pages/billing/BillingManagementPage';
+import { ReportsPage } from '../pages/reports/ReportsPage';
+import { UserManagementPage } from '../pages/admin/UserManagementPage';
+import { AuditLogsPage } from '../pages/admin/AuditLogsPage';
+import { SettingsPage } from '../pages/admin/SettingsPage';
+import { NotificationsPage } from '../pages/admin/NotificationsPage';
+
+const ProtectedRoute: React.FC<{
+  allowedRoles?: UserRole[];
+  children: React.ReactNode;
+}> = ({ allowedRoles, children }) => {
+  const { isAuthenticated, currentUser, sessionExpired } = useAuth();
+
+  if (sessionExpired) {
+    return <Navigate to="/session-expired" replace />;
+  }
+  if (!isAuthenticated || !currentUser) {
+    return <Navigate to="/login" replace />;
+  }
+  if (allowedRoles && !allowedRoles.includes(currentUser.role)) {
+    return <UnauthorizedPage />;
+  }
+  return <>{children}</>;
+};
+
+export const AppRoutes: React.FC = () => {
+  const { isAuthenticated } = useAuth();
+
+  return (
+    <Routes>
+      <Route
+        path="/login"
+        element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <LoginPage />}
+      />
+      <Route path="/session-expired" element={<SessionExpiredPage />} />
+
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <DashboardLayout />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route path="dashboard" element={<RoleDashboardRouter />} />
+
+        {/* Candidates */}
+        <Route
+          path="candidates"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN]}>
+              <CandidatesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="candidates/:id"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
+              <CandidateProfilePage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Evaluators & Availability */}
+        <Route
+          path="evaluators"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
+              <EvaluatorsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="availability"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
+              <EvaluatorAvailabilityPage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Evaluation Requests, Assignments & Calendar */}
+        <Route
+          path="evaluation-requests"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN]}>
+              <EvaluationRequestsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="assignments"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR_ADMIN]}>
+              <AssignmentManagementPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="calendar"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
+              <SchedulingCalendarPage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Evaluator-focused routes */}
+        <Route
+          path="my-evaluations"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]}>
+              <MyEvaluationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="evaluation-history"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]}>
+              <MyEvaluationsPage historyOnly />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Feedback */}
+        <Route
+          path="submit-feedback"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]}>
+              <FeedbackSubmitPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="feedback-review"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR_ADMIN]}>
+              <FeedbackReviewPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="approvals"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR_ADMIN]}>
+              <FeedbackReviewPage approvalsOnly />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Billing */}
+        <Route
+          path="billing"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.FINANCE_AUDITOR]}>
+              <BillingManagementPage initialTab="all" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="billing/monthly"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.FINANCE_AUDITOR]}>
+              <BillingManagementPage initialTab="monthly" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="billing/verification"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.FINANCE_AUDITOR]}>
+              <BillingManagementPage initialTab="verification" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="billing/payments"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.FINANCE_AUDITOR]}>
+              <BillingManagementPage initialTab="payments" />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Reports */}
+        <Route
+          path="reports"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.FINANCE_AUDITOR]}>
+              <ReportsPage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Admin & System */}
+        <Route
+          path="users"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN]}>
+              <UserManagementPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="audit-logs"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.FINANCE_AUDITOR]}>
+              <AuditLogsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="settings"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN]}>
+              <SettingsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="profile" element={<SettingsPage profileMode />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="unauthorized" element={<UnauthorizedPage />} />
+      </Route>
+
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+    </Routes>
+  );
+};

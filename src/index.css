@@ -1,0 +1,243 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --color-primary: #7A1E34;
+  --color-primary-solid: #7A1E34;
+  --color-primary-hover: #561324;
+  --color-primary-gloss: linear-gradient(135deg, rgba(138, 37, 61, 0.94) 0%, rgba(86, 19, 36, 0.96) 100%);
+  --color-primary-gloss-hover: linear-gradient(135deg, rgba(154, 44, 70, 0.98) 0%, rgba(70, 14, 28, 1) 100%);
+  --color-primary-soft-bg: linear-gradient(135deg, rgba(246, 236, 234, 0.8) 0%, rgba(236, 217, 215, 0.68) 100%);
+  --color-primary-soft-border: rgba(184, 159, 130, 0.44);
+  --color-secondary: #B89F82;
+  --color-secondary-soft: rgba(235, 226, 216, 0.68);
+  --color-sidebar: rgba(255, 255, 255, 0.58);
+  --color-sidebar-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.76) 0%, rgba(249, 245, 243, 0.58) 100%);
+  --color-sidebar-hover: rgba(122, 30, 52, 0.08);
+  --color-sidebar-active: linear-gradient(135deg, rgba(138, 37, 61, 0.92) 0%, rgba(86, 19, 36, 0.96) 100%);
+  --color-sidebar-text: #281F22;
+  --color-sidebar-muted: #6B5D60;
+  --color-bg-app: #F4EFED;
+  --color-bg-app-mesh: radial-gradient(at 10% 8%, rgba(122, 30, 52, 0.13) 0px, transparent 48%), radial-gradient(at 88% 12%, rgba(184, 159, 130, 0.28) 0px, transparent 48%), radial-gradient(at 80% 85%, rgba(29, 122, 76, 0.10) 0px, transparent 50%), radial-gradient(at 18% 82%, rgba(214, 194, 178, 0.26) 0px, transparent 48%), #F4EFED;
+  --color-bg-card: rgba(255, 255, 255, 0.62);
+  --color-bg-card-gloss: linear-gradient(145deg, rgba(255, 255, 255, 0.8) 0%, rgba(250, 247, 245, 0.56) 100%);
+  --color-card-inset: rgba(255, 255, 255, 0.88);
+  --color-glass-header: rgba(255, 252, 251, 0.66);
+  --color-glass-overlay: rgba(255, 253, 252, 0.9);
+  --color-glass-border: rgba(255, 255, 255, 0.8);
+  --color-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86), 0 8px 28px rgba(36, 26, 28, 0.06);
+  --color-bg-subtle: rgba(255, 255, 255, 0.46);
+  --color-bg-hover: rgba(255, 255, 255, 0.72);
+  --color-bg-illustration: rgba(239, 232, 230, 0.5);
+  --color-bg-illustration-grad: transparent;
+  --color-text-primary: #231C1E;
+  --color-text-secondary: #665C5F;
+  --color-text-muted: #534A4D;
+  --color-border: rgba(130, 110, 108, 0.22);
+  --color-border-subtle: rgba(130, 110, 108, 0.12);
+  --color-success: #1D7A4C;
+  --color-success-text: #145836;
+  --color-success-soft: rgba(224, 242, 232, 0.82);
+  --color-success-border: rgba(29, 122, 76, 0.28);
+  --color-pending: #B89028;
+  --color-pending-text: #664E0F;
+  --color-pending-soft: rgba(250, 243, 218, 0.84);
+  --color-pending-border: rgba(184, 144, 40, 0.34);
+  --color-error: #B83B3B;
+  --color-error-text: #8C2626;
+  --color-error-soft: rgba(251, 233, 233, 0.84);
+  --color-error-border: rgba(184, 59, 59, 0.28);
+  --color-neutral-soft: rgba(240, 234, 232, 0.74);
+  --color-neutral-border: rgba(130, 110, 108, 0.22);
+  --color-scrollbar-track: rgba(244, 239, 237, 0.5);
+  --color-scrollbar-thumb: rgba(184, 159, 130, 0.45);
+
+  /* Glossy Mixed FullCalendar Tokens */
+  --fc-classic-button: #7A1E34;
+  --fc-classic-button-border: #7A1E34;
+  --fc-classic-button-strong: #561324;
+  --fc-classic-button-strong-border: #561324;
+  --fc-classic-button-outline: rgba(122, 30, 52, 0.45);
+  --fc-classic-button-foreground: #FFFFFF;
+  --fc-classic-primary: #7A1E34;
+  --fc-classic-primary-foreground: #FFFFFF;
+  --fc-classic-event: #7A1E34;
+  --fc-classic-event-contrast: #FFFFFF;
+  --fc-classic-background-event: #B89F82;
+  --fc-classic-background-event-opacity: 18%;
+  --fc-classic-background-event-foreground-opacity: 75%;
+  --fc-classic-highlight: rgba(184, 159, 130, 0.22);
+  --fc-classic-today: rgba(184, 144, 40, 0.14);
+  --fc-classic-now: #B83B3B;
+  --fc-classic-small-dot-width: 8px;
+  --fc-classic-large-dot-width: 10px;
+  --fc-classic-background: transparent;
+  --fc-classic-faint: rgba(122, 30, 52, 0.03);
+  --fc-classic-muted: rgba(122, 30, 52, 0.06);
+  --fc-classic-strong: rgba(122, 30, 52, 0.12);
+  --fc-classic-foreground: #231C1E;
+  --fc-classic-faint-foreground: #665C5F;
+  --fc-classic-muted-foreground: #534A4D;
+  --fc-classic-border: rgba(130, 110, 108, 0.22);
+  --fc-classic-strong-border: #B89F82;
+
+  --fc-border-color: rgba(130, 110, 108, 0.22);
+  --fc-button-text-color: #231C1E;
+  --fc-button-bg-color: rgba(255, 255, 255, 0.46);
+  --fc-button-border-color: rgba(130, 110, 108, 0.22);
+  --fc-button-hover-bg-color: rgba(255, 255, 255, 0.72);
+  --fc-button-hover-border-color: #B89F82;
+  --fc-button-active-bg-color: #7A1E34;
+  --fc-button-active-border-color: #7A1E34;
+  --fc-event-bg-color: #7A1E34;
+  --fc-event-border-color: #561324;
+  --fc-event-text-color: #FFFFFF;
+  --fc-today-bg-color: rgba(184, 159, 130, 0.14);
+  --fc-highlight-color: rgba(122, 30, 52, 0.10);
+  --fc-now-indicator-color: #7A1E34;
+  --fc-page-bg-color: transparent;
+  --fc-neutral-bg-color: rgba(255, 255, 255, 0.46);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--color-bg-app);
+  background-image: var(--color-bg-app-mesh);
+  background-attachment: fixed;
+  color: var(--color-text-primary);
+  font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.glass-surface {
+  background: var(--color-bg-card-gloss);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid var(--color-glass-border);
+  box-shadow: var(--color-glass-shadow);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-tabular {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--color-primary);
+}
+
+/* FullCalendar dynamic dual-mode glass styling */
+.fc {
+  font-family: "Manrope", sans-serif;
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+}
+
+.fc .fc-button {
+  font-weight: 600;
+  font-size: 0.8125rem;
+  border-radius: 7px;
+  padding: 0.4rem 0.75rem;
+  box-shadow: none !important;
+  text-transform: capitalize;
+  background-color: var(--fc-button-bg-color) !important;
+  border-color: var(--fc-button-border-color) !important;
+  color: var(--fc-button-text-color) !important;
+  backdrop-filter: blur(10px);
+}
+
+.fc .fc-button:hover {
+  background-color: var(--fc-button-hover-bg-color) !important;
+  border-color: var(--fc-button-hover-border-color) !important;
+}
+
+.fc .fc-button-primary:not(:disabled).fc-button-active,
+.fc .fc-button-primary:not(:disabled):active {
+  background: var(--color-primary-gloss) !important;
+  border-color: var(--color-primary-hover) !important;
+  color: #FFFFFF !important;
+}
+
+.fc .fc-button-primary:focus {
+  box-shadow: 0 0 0 2px var(--fc-highlight-color) !important;
+}
+
+.fc .fc-toolbar-title {
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.fc .fc-col-header-cell-cushion,
+.fc .fc-daygrid-day-number,
+.fc .fc-list-day-text,
+.fc .fc-list-day-side-text {
+  color: var(--color-text-primary);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.fc .fc-timegrid-slot-label-cushion {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.fc-theme-standard .fc-list-day-cushion {
+  background-color: var(--color-bg-subtle);
+}
+
+.fc-theme-standard td,
+.fc-theme-standard th,
+.fc-theme-standard .fc-scrollgrid {
+  border-color: var(--color-border);
+}
+
+.fc .fc-event {
+  border-radius: 5px;
+  padding: 2px 5px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-scrollbar-thumb);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-svg-animated * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

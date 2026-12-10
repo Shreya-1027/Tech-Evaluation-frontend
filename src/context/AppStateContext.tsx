@@ -1,0 +1,1384 @@
+import React, { createContext, useCallback, useContext, useState } from 'react';
+import {
+  AppNotification,
+  AuditLogEntry,
+  BillingRecord,
+  BillingStatus,
+  Candidate,
+  ClientOrg,
+  Department,
+  EvaluationRecord,
+  EvaluationRoundMaster,
+  EvaluationStatus,
+  Evaluator,
+  EvaluatorAvailabilitySlot,
+  FeedbackRecord,
+  FeedbackVersion,
+  MarketBillingConfig,
+  MarketType,
+  PaymentStatus,
+  PermissionMatrixEntry,
+  ReportRecord,
+  RoleDefinition,
+  SkillMasterItem,
+  SystemWorkflowConfig,
+  TimesheetAccess,
+  User,
+  UserRole,
+} from '../types';
+import {
+  SEED_AUDIT_LOGS,
+  SEED_AVAILABILITY_SLOTS,
+  SEED_BILLING,
+  SEED_CANDIDATES,
+  SEED_CLIENTS,
+  SEED_DEPARTMENTS,
+  SEED_EVALUATIONS,
+  SEED_EVALUATORS,
+  SEED_FEEDBACK,
+  SEED_MARKET_CONFIGS,
+  SEED_NOTIFICATIONS,
+  SEED_REPORTS,
+  SEED_ROLES,
+  SEED_ROUNDS_MASTER,
+  SEED_SKILLS_MASTER,
+  SEED_USERS,
+  SEED_WORKFLOW_CONFIG,
+} from '../mock-data/seedData';
+import { useAuth } from './AuthContext';
+
+interface AppStateContextValue {
+  users: User[];
+  roles: RoleDefinition[];
+  departments: Department[];
+  clients: ClientOrg[];
+  skillsMaster: SkillMasterItem[];
+  roundsMaster: EvaluationRoundMaster[];
+  marketConfigs: MarketBillingConfig[];
+  workflowConfig: SystemWorkflowConfig;
+  candidates: Candidate[];
+  evaluators: Evaluator[];
+  evaluations: EvaluationRecord[];
+  availabilitySlots: EvaluatorAvailabilitySlot[];
+  feedbacks: FeedbackRecord[];
+  reports: ReportRecord[];
+  billingRecords: BillingRecord[];
+  notifications: AppNotification[];
+  auditLogs: AuditLogEntry[];
+  // Candidate actions
+  addCandidate: (candidate: Omit<Candidate, 'id' | 'createdDate' | 'documents'>, resumeName?: string) => Candidate;
+  updateCandidate: (id: string, patch: Partial<Candidate>) => void;
+  uploadCandidateDocument: (candidateId: string, docName: string, docType: 'Resume' | 'Portfolio' | 'Assessment') => void;
+  requestEvaluation: (candidateId: string, instructions: string, priority: 'Standard' | 'Priority' | 'Urgent') => EvaluationRecord | null;
+  // Evaluation assignment & scheduling
+  checkConflict: (evaluatorId: string, startIso: string, endIso: string, ignoreEvalId?: string) => { conflict: boolean; reason?: string };
+  assignAndScheduleEvaluation: (
+    evaluationId: string,
+    evaluatorId: string,
+    startIso: string,
+    endIso: string,
+    timezone: string,
+    meetingLink?: string
+  ) => { ok: boolean; error?: string };
+  cancelEvaluation: (evaluationId: string, reason: string) => void;
+  markEvaluationConducted: (evaluationId: string) => void;
+  // Evaluators, Availability & Timesheet Permissions
+  addEvaluator: (
+    evaluator: Omit<Evaluator, 'id' | 'userId' | 'completedCount' | 'rating' | 'currentLoad'>
+  ) => Evaluator;
+  removeEvaluator: (evaluatorId: string) => void;
+  addAvailabilitySlot: (slot: Omit<EvaluatorAvailabilitySlot, 'id'>) => void;
+  updateAvailabilitySlot: (slotId: string, patch: Partial<EvaluatorAvailabilitySlot>) => void;
+  removeAvailabilitySlot: (slotId: string) => void;
+  updateEvaluatorTimesheetAccess: (evaluatorId: string, access: TimesheetAccess) => void;
+  // Feedback
+  saveFeedback: (
+    evaluationId: string,
+    versionData: Omit<FeedbackVersion, 'version' | 'submittedAt' | 'submittedBy'>,
+    asDraft: boolean
+  ) => void;
+  reviewFeedback: (
+    feedbackId: string,
+    action: 'Approved' | 'Returned for Correction',
+    comments: string
+  ) => void;
+  // Reports
+  generateReport: (payload: {
+    title: string;
+    reportType: ReportRecord['reportType'];
+    evaluationId?: string;
+    candidateName?: string;
+    department: string;
+    market: MarketType | 'All';
+    clientName: string;
+    evaluatorName?: string;
+    simulateFail?: boolean;
+  }) => ReportRecord;
+  retryReportJob: (reportId: string) => void;
+  // Billing
+  generateMonthlyBilling: (month: string) => number;
+  updateBillingStatus: (billingId: string, status: BillingStatus, note?: string) => void;
+  updatePaymentStatus: (billingId: string, paymentStatus: PaymentStatus) => void;
+  // Notifications
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
+  // Admin User/Org/RBAC/Masters management & Audit
+  addUser: (user: Omit<User, 'id' | 'lastActive'>) => void;
+  updateUser: (id: string, patch: Partial<User>) => void;
+  updateUserPermissions: (userId: string, permissions: PermissionMatrixEntry[]) => void;
+  addRole: (role: Omit<RoleDefinition, 'id'>) => RoleDefinition;
+  updateRole: (id: string, patch: Partial<RoleDefinition>) => void;
+  deleteRole: (id: string) => void;
+  updateRolePermissions: (roleId: string, permissions: PermissionMatrixEntry[]) => void;
+  applyRolePermissionsToUsers: (roleId: string) => number;
+  addDepartment: (dept: Omit<Department, 'id'>) => void;
+  updateDepartment: (id: string, patch: Partial<Department>) => void;
+  deleteDepartment: (id: string) => void;
+  addClient: (client: Omit<ClientOrg, 'id'>) => void;
+  updateClient: (id: string, patch: Partial<ClientOrg>) => void;
+  deleteClient: (id: string) => void;
+  addSkillMaster: (skill: Omit<SkillMasterItem, 'id'>) => void;
+  updateSkillMaster: (id: string, patch: Partial<SkillMasterItem>) => void;
+  deleteSkillMaster: (id: string) => void;
+  addRoundMaster: (round: Omit<EvaluationRoundMaster, 'id'>) => void;
+  updateRoundMaster: (id: string, patch: Partial<EvaluationRoundMaster>) => void;
+  deleteRoundMaster: (id: string) => void;
+  updateMarketConfig: (id: string, patch: Partial<MarketBillingConfig>) => void;
+  updateWorkflowConfig: (patch: Partial<SystemWorkflowConfig>) => void;
+  addAuditLog: (entry: Omit<AuditLogEntry, 'id' | 'timestamp' | 'ipAddress' | 'userName' | 'userRole'>) => void;
+}
+
+const AppStateContext = createContext<AppStateContextValue | null>(null);
+
+export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { currentUser } = useAuth();
+  const [users, setUsers] = useState<User[]>(SEED_USERS);
+  const [roles, setRoles] = useState<RoleDefinition[]>(SEED_ROLES);
+  const [departments, setDepartments] = useState<Department[]>(SEED_DEPARTMENTS);
+  const [clients, setClients] = useState<ClientOrg[]>(SEED_CLIENTS);
+  const [skillsMaster, setSkillsMaster] = useState<SkillMasterItem[]>(SEED_SKILLS_MASTER);
+  const [roundsMaster, setRoundsMaster] = useState<EvaluationRoundMaster[]>(SEED_ROUNDS_MASTER);
+  const [marketConfigs, setMarketConfigs] = useState<MarketBillingConfig[]>(SEED_MARKET_CONFIGS);
+  const [workflowConfig, setWorkflowConfig] = useState<SystemWorkflowConfig>(SEED_WORKFLOW_CONFIG);
+  const [candidates, setCandidates] = useState<Candidate[]>(SEED_CANDIDATES);
+  const [evaluators, setEvaluators] = useState<Evaluator[]>(SEED_EVALUATORS);
+  const [evaluations, setEvaluations] = useState<EvaluationRecord[]>(SEED_EVALUATIONS);
+  const [availabilitySlots, setAvailabilitySlots] = useState<EvaluatorAvailabilitySlot[]>(SEED_AVAILABILITY_SLOTS);
+  const [feedbacks, setFeedbacks] = useState<FeedbackRecord[]>(SEED_FEEDBACK);
+  const [reports, setReports] = useState<ReportRecord[]>(SEED_REPORTS);
+  const [billingRecords, setBillingRecords] = useState<BillingRecord[]>(SEED_BILLING);
+  const [notifications, setNotifications] = useState<AppNotification[]>(SEED_NOTIFICATIONS);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(SEED_AUDIT_LOGS);
+
+  const actorName = currentUser?.name || 'System User';
+  const actorRole = currentUser?.role || UserRole.MAIN_ADMIN;
+
+  const pushAudit = useCallback(
+    (
+      action: string,
+      module: AuditLogEntry['module'],
+      recordReference: string,
+      previousValue: string,
+      updatedValue: string,
+      details: string
+    ) => {
+      const entry: AuditLogEntry = {
+        id: `AUD-${Math.floor(9000 + Math.random() * 9000)}`,
+        userName: actorName,
+        userRole: actorRole,
+        action,
+        module,
+        recordReference,
+        previousValue,
+        updatedValue,
+        timestamp: new Date().toISOString(),
+        ipAddress: '10.42.18.40',
+        details,
+      };
+      setAuditLogs((prev) => [entry, ...prev]);
+    },
+    [actorName, actorRole]
+  );
+
+  const pushNotification = useCallback(
+    (payload: Omit<AppNotification, 'id' | 'createdAt' | 'read' | 'emailSimulatedStatus'>) => {
+      const notif: AppNotification = {
+        ...payload,
+        id: `NOTIF-${Date.now().toString().slice(-5)}`,
+        createdAt: new Date().toISOString(),
+        read: false,
+        emailSimulatedStatus: 'Delivered',
+      };
+      setNotifications((prev) => [notif, ...prev]);
+    },
+    []
+  );
+
+  const addCandidate = useCallback(
+    (payload: Omit<Candidate, 'id' | 'createdDate' | 'documents'>, resumeName?: string) => {
+      const newId = `CND-2026-${String(candidates.length + 1).padStart(3, '0')}`;
+      const now = new Date().toISOString();
+      const created: Candidate = {
+        ...payload,
+        id: newId,
+        createdDate: now,
+        documents: resumeName
+          ? [
+              {
+                id: `DOC-${Date.now()}`,
+                name: resumeName,
+                type: 'Resume',
+                size: '395 KB',
+                uploadedAt: now,
+                uploadedBy: actorName,
+              },
+            ]
+          : [],
+      };
+      setCandidates((prev) => [created, ...prev]);
+      pushAudit('Candidate Created', 'Candidates', newId, '—', payload.name, `Added candidate ${payload.name} for ${payload.clientName}`);
+      return created;
+    },
+    [candidates.length, actorName, pushAudit]
+  );
+
+  const updateCandidate = useCallback(
+    (id: string, patch: Partial<Candidate>) => {
+      setCandidates((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+      pushAudit('Candidate Updated', 'Candidates', id, 'Record Modified', 'Updated Fields', `Updated candidate ${id}`);
+    },
+    [pushAudit]
+  );
+
+  const uploadCandidateDocument = useCallback(
+    (candidateId: string, docName: string, docType: 'Resume' | 'Portfolio' | 'Assessment') => {
+      setCandidates((prev) =>
+        prev.map((c) =>
+          c.id === candidateId
+            ? {
+                ...c,
+                documents: [
+                  ...c.documents,
+                  {
+                    id: `DOC-${Date.now()}`,
+                    name: docName,
+                    type: docType,
+                    size: `${Math.floor(240 + Math.random() * 450)} KB`,
+                    uploadedAt: new Date().toISOString(),
+                    uploadedBy: actorName,
+                  },
+                ],
+              }
+            : c
+        )
+      );
+      pushAudit('Document Uploaded', 'Candidates', candidateId, '—', docName, `Uploaded ${docType}: ${docName}`);
+    },
+    [actorName, pushAudit]
+  );
+
+  const requestEvaluation = useCallback(
+    (candidateId: string, instructions: string, priority: 'Standard' | 'Priority' | 'Urgent') => {
+      const cand = candidates.find((c) => c.id === candidateId);
+      if (!cand) return null;
+
+      const existing = evaluations.find((e) => e.candidateId === candidateId && e.status !== 'Cancelled');
+      if (existing) return existing;
+
+      const newEval: EvaluationRecord = {
+        id: `EVAL-2026-${String(evaluations.length + 1).padStart(3, '0')}`,
+        candidateId: cand.id,
+        candidateName: cand.name,
+        appliedPosition: cand.appliedPosition,
+        clientId: cand.clientId,
+        clientName: cand.clientName,
+        department: cand.department,
+        team: cand.team,
+        market: cand.market,
+        recruiterId: cand.recruiterId,
+        recruiterName: cand.recruiterName,
+        requiredSkills: cand.skills,
+        status: 'Evaluation Requested',
+        requestedAt: new Date().toISOString(),
+        timezone:
+          cand.market === 'Domestic'
+            ? 'Asia/Kolkata'
+            : cand.market === 'US'
+            ? 'America/New_York'
+            : 'Europe/London',
+        instructions,
+        priority,
+        workflowStepIndex: 1,
+      };
+
+      setEvaluations((prev) => [newEval, ...prev]);
+      setCandidates((prev) =>
+        prev.map((c) => (c.id === candidateId ? { ...c, evaluationStatus: 'Evaluation Requested' } : c))
+      );
+
+      pushNotification({
+        title: 'New Evaluation Request',
+        message: `${cand.name} (${cand.appliedPosition}) evaluation requested for ${cand.clientName}.`,
+        category: 'Evaluation Request',
+        targetRoles: [UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN],
+        relatedPath: '/assignments',
+        relatedRecordId: newEval.id,
+      });
+
+      pushAudit(
+        'Evaluation Requested',
+        'Evaluations',
+        newEval.id,
+        cand.evaluationStatus,
+        'Evaluation Requested',
+        `Requested ${priority} technical evaluation for ${cand.name}`
+      );
+
+      return newEval;
+    },
+    [candidates, evaluations, pushAudit, pushNotification]
+  );
+
+  const checkConflict = useCallback(
+    (evaluatorId: string, startIso: string, endIso: string, ignoreEvalId?: string) => {
+      const startMs = new Date(startIso).getTime();
+      const endMs = new Date(endIso).getTime();
+      if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs) {
+        return { conflict: true, reason: 'End time must be after start time.' };
+      }
+
+      const evalOverlap = evaluations.find((ev) => {
+        if (ev.id === ignoreEvalId) return false;
+        if (ev.evaluatorId !== evaluatorId) return false;
+        if (ev.status === 'Cancelled') return false;
+        if (!ev.scheduledStart || !ev.scheduledEnd) return false;
+        const evStart = new Date(ev.scheduledStart).getTime();
+        const evEnd = new Date(ev.scheduledEnd).getTime();
+        return startMs < evEnd && endMs > evStart;
+      });
+
+      if (evalOverlap) {
+        return {
+          conflict: true,
+          reason: `Overlaps with ${evalOverlap.candidateName} (${evalOverlap.id}) already scheduled in this time window.`,
+        };
+      }
+
+      const unavailOverlap = availabilitySlots.find((slot) => {
+        if (slot.evaluatorId !== evaluatorId || slot.type !== 'unavailable') return false;
+        const sStart = new Date(slot.start).getTime();
+        const sEnd = new Date(slot.end).getTime();
+        return startMs < sEnd && endMs > sStart;
+      });
+
+      if (unavailOverlap) {
+        return {
+          conflict: true,
+          reason: `Evaluator marked unavailable during this period (${unavailOverlap.title}).`,
+        };
+      }
+
+      return { conflict: false };
+    },
+    [evaluations, availabilitySlots]
+  );
+
+  const assignAndScheduleEvaluation = useCallback(
+    (
+      evaluationId: string,
+      evaluatorId: string,
+      startIso: string,
+      endIso: string,
+      timezone: string,
+      meetingLink?: string
+    ) => {
+      const ev = evaluations.find((e) => e.id === evaluationId);
+      const evaluator = evaluators.find((e) => e.id === evaluatorId);
+      if (!ev || !evaluator) return { ok: false, error: 'Evaluation or evaluator not found.' };
+
+      const conflictCheck = checkConflict(evaluatorId, startIso, endIso, evaluationId);
+      if (conflictCheck.conflict) {
+        return { ok: false, error: conflictCheck.reason };
+      }
+
+      const nextStatus: EvaluationStatus = 'Scheduled';
+      const resolvedLink = meetingLink || `https://meet.external-bridge.example/${evaluationId.toLowerCase()}`;
+
+      setEvaluations((prev) =>
+        prev.map((item) =>
+          item.id === evaluationId
+            ? {
+                ...item,
+                evaluatorId: evaluator.id,
+                evaluatorName: evaluator.name,
+                scheduledStart: startIso,
+                scheduledEnd: endIso,
+                timezone,
+                meetingPlatform: 'External Video Bridge',
+                meetingLink: resolvedLink,
+                status: nextStatus,
+                workflowStepIndex: 4,
+              }
+            : item
+        )
+      );
+
+      setCandidates((prev) =>
+        prev.map((c) => (c.id === ev.candidateId ? { ...c, evaluationStatus: nextStatus } : c))
+      );
+
+      pushNotification({
+        title: ev.evaluatorId ? 'Evaluation Rescheduled' : 'Evaluation Assigned & Scheduled',
+        message: `${ev.candidateName} scheduled with ${evaluator.name} (${timezone}).`,
+        category: ev.evaluatorId ? 'Rescheduled' : 'Assignment',
+        targetRoles: [UserRole.MAIN_ADMIN, UserRole.RECRUITER, UserRole.EVALUATOR, UserRole.EVALUATOR_ADMIN],
+        relatedPath: '/calendar',
+        relatedRecordId: evaluationId,
+      });
+
+      pushAudit(
+        ev.evaluatorId ? 'Evaluation Rescheduled' : 'Evaluator Assigned & Scheduled',
+        'Scheduling',
+        evaluationId,
+        ev.status,
+        `Scheduled (${evaluator.name})`,
+        `Scheduled ${ev.candidateName} with ${evaluator.name} from ${startIso} to ${endIso} (${timezone})`
+      );
+
+      return { ok: true };
+    },
+    [evaluations, evaluators, checkConflict, pushAudit, pushNotification]
+  );
+
+  const cancelEvaluation = useCallback(
+    (evaluationId: string, reason: string) => {
+      const ev = evaluations.find((e) => e.id === evaluationId);
+      if (!ev) return;
+
+      setEvaluations((prev) =>
+        prev.map((item) =>
+          item.id === evaluationId
+            ? { ...item, status: 'Cancelled', cancellationReason: reason }
+            : item
+        )
+      );
+      setCandidates((prev) =>
+        prev.map((c) => (c.id === ev.candidateId ? { ...c, evaluationStatus: 'Cancelled' } : c))
+      );
+      pushNotification({
+        title: 'Evaluation Cancelled',
+        message: `${ev.candidateName} (${evaluationId}) cancelled: ${reason}`,
+        category: 'Rescheduled',
+        targetRoles: [UserRole.MAIN_ADMIN, UserRole.RECRUITER, UserRole.EVALUATOR, UserRole.EVALUATOR_ADMIN],
+        relatedPath: '/assignments',
+        relatedRecordId: evaluationId,
+      });
+      pushAudit('Evaluation Cancelled', 'Evaluations', evaluationId, ev.status, 'Cancelled', reason);
+    },
+    [evaluations, pushAudit, pushNotification]
+  );
+
+  const markEvaluationConducted = useCallback(
+    (evaluationId: string) => {
+      const ev = evaluations.find((e) => e.id === evaluationId);
+      if (!ev) return;
+      setEvaluations((prev) =>
+        prev.map((item) =>
+          item.id === evaluationId ? { ...item, status: 'Awaiting Feedback', workflowStepIndex: 5 } : item
+        )
+      );
+      setCandidates((prev) =>
+        prev.map((c) => (c.id === ev.candidateId ? { ...c, evaluationStatus: 'Awaiting Feedback' } : c))
+      );
+      pushAudit(
+        'External Evaluation Conducted',
+        'Evaluations',
+        evaluationId,
+        ev.status,
+        'Awaiting Feedback',
+        `Marked external session completed for ${ev.candidateName}`
+      );
+    },
+    [evaluations, pushAudit]
+  );
+
+  const addAvailabilitySlot = useCallback(
+    (slot: Omit<EvaluatorAvailabilitySlot, 'id'>) => {
+      const newSlot: EvaluatorAvailabilitySlot = {
+        ...slot,
+        id: `AV-${Date.now().toString().slice(-5)}`,
+      };
+      setAvailabilitySlots((prev) => [...prev, newSlot]);
+      pushAudit(
+        'Availability Updated',
+        'Scheduling',
+        newSlot.id,
+        '—',
+        `${slot.type} (${slot.start})`,
+        `Added ${slot.type} slot for evaluator ${slot.evaluatorId}`
+      );
+    },
+    [pushAudit]
+  );
+
+  const updateAvailabilitySlot = useCallback(
+    (slotId: string, patch: Partial<EvaluatorAvailabilitySlot>) => {
+      setAvailabilitySlots((prev) => prev.map((s) => (s.id === slotId ? { ...s, ...patch } : s)));
+      pushAudit(
+        'Timesheet Slot Updated',
+        'Scheduling',
+        slotId,
+        'Previous Window',
+        patch.start ? `${patch.start} → ${patch.end}` : 'Modified',
+        `Updated timesheet slot ${slotId}`
+      );
+    },
+    [pushAudit]
+  );
+
+  const removeAvailabilitySlot = useCallback(
+    (slotId: string) => {
+      setAvailabilitySlots((prev) => prev.filter((s) => s.id !== slotId));
+      pushAudit('Availability Removed', 'Scheduling', slotId, 'Active Slot', 'Removed', `Deleted slot ${slotId}`);
+    },
+    [pushAudit]
+  );
+
+  const updateEvaluatorTimesheetAccess = useCallback(
+    (evaluatorId: string, access: TimesheetAccess) => {
+      const target = evaluators.find((e) => e.id === evaluatorId);
+      if (!target) return;
+      const prevLabel = target.timesheetAccess === 'write' ? 'Read & Write' : 'Read-Only';
+      const nextLabel = access === 'write' ? 'Read & Write' : 'Read-Only';
+      const now = new Date().toISOString();
+
+      setEvaluators((prev) =>
+        prev.map((ev) =>
+          ev.id === evaluatorId
+            ? {
+                ...ev,
+                timesheetAccess: access,
+                timesheetAccessUpdatedBy: actorName,
+                timesheetAccessUpdatedAt: now,
+              }
+            : ev
+        )
+      );
+
+      pushNotification({
+        title: `Timesheet Access: ${nextLabel}`,
+        message: `${actorName} set ${target.name}'s timesheet permission to ${nextLabel}.`,
+        category: 'Assignment',
+        targetRoles: [UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR],
+        relatedPath: '/availability',
+        relatedRecordId: evaluatorId,
+      });
+
+      pushAudit(
+        'Timesheet Permission Updated',
+        'Settings & RBAC',
+        evaluatorId,
+        prevLabel,
+        nextLabel,
+        `${actorName} updated timesheet permission for ${target.name} to ${nextLabel}`
+      );
+    },
+    [evaluators, actorName, pushAudit, pushNotification]
+  );
+
+  const addEvaluator = useCallback(
+    (payload: Omit<Evaluator, 'id' | 'userId' | 'completedCount' | 'rating' | 'currentLoad'>) => {
+      const nextNum =
+        evaluators.reduce((max, ev) => {
+          const parsed = Number.parseInt(ev.id.replace(/\D/g, ''), 10);
+          return Number.isNaN(parsed) ? max : Math.max(max, parsed);
+        }, 0) + 1;
+      const newId = `EV-${String(nextNum).padStart(2, '0')}`;
+      const created: Evaluator = {
+        ...payload,
+        id: newId,
+        userId: `USR-EV${String(nextNum).padStart(2, '0')}`,
+        completedCount: 0,
+        rating: 5.0,
+        currentLoad: 0,
+        timesheetAccessUpdatedBy: actorName,
+        timesheetAccessUpdatedAt: new Date().toISOString(),
+      };
+      setEvaluators((prev) => [created, ...prev]);
+      pushNotification({
+        title: 'Technical Evaluator Added',
+        message: `${actorName} added ${created.name} (${created.department} · ${created.market}) to the evaluator roster.`,
+        category: 'Assignment',
+        targetRoles: [UserRole.EVALUATOR_ADMIN, UserRole.MAIN_ADMIN],
+        relatedPath: '/evaluators',
+        relatedRecordId: created.id,
+      });
+      pushAudit(
+        'Evaluator Added',
+        'Evaluations',
+        created.id,
+        '—',
+        `${created.name} (${created.department})`,
+        `${actorName} onboarded technical evaluator ${created.name} for ${created.market} market`
+      );
+      return created;
+    },
+    [evaluators, actorName, pushAudit, pushNotification]
+  );
+
+  const removeEvaluator = useCallback(
+    (evaluatorId: string) => {
+      const target = evaluators.find((e) => e.id === evaluatorId);
+      if (!target) return;
+      setEvaluators((prev) => prev.filter((e) => e.id !== evaluatorId));
+      setAvailabilitySlots((prev) => prev.filter((s) => s.evaluatorId !== evaluatorId));
+      pushNotification({
+        title: 'Technical Evaluator Removed',
+        message: `${actorName} removed ${target.name} (${target.id}) from the active evaluator roster.`,
+        category: 'Assignment',
+        targetRoles: [UserRole.EVALUATOR_ADMIN, UserRole.MAIN_ADMIN],
+        relatedPath: '/evaluators',
+        relatedRecordId: evaluatorId,
+      });
+      pushAudit(
+        'Evaluator Removed',
+        'Evaluations',
+        evaluatorId,
+        `${target.name} (${target.department})`,
+        'Removed',
+        `${actorName} removed technical evaluator ${target.name} (${target.market})`
+      );
+    },
+    [evaluators, actorName, pushAudit, pushNotification]
+  );
+
+  const saveFeedback = useCallback(
+    (
+      evaluationId: string,
+      versionData: Omit<FeedbackVersion, 'version' | 'submittedAt' | 'submittedBy'>,
+      asDraft: boolean
+    ) => {
+      const ev = evaluations.find((e) => e.id === evaluationId);
+      if (!ev) return;
+      const nextStatus: FeedbackRecord['status'] = asDraft ? 'Draft' : 'Feedback Submitted';
+      const now = new Date().toISOString();
+
+      setFeedbacks((prev) => {
+        const existing = prev.find((f) => f.evaluationId === evaluationId);
+        if (existing) {
+          const nextVerNum = existing.versions.length + 1;
+          const newVer: FeedbackVersion = {
+            ...versionData,
+            version: nextVerNum,
+            submittedAt: now,
+            submittedBy: actorName,
+          };
+          return prev.map((f) =>
+            f.id === existing.id
+              ? {
+                  ...f,
+                  status: nextStatus,
+                  currentVersion: nextVerNum,
+                  versions: [...f.versions, newVer],
+                  updatedAt: now,
+                }
+              : f
+          );
+        }
+        const newFb: FeedbackRecord = {
+          id: `FB-2026-${String(prev.length + 1).padStart(3, '0')}`,
+          evaluationId: ev.id,
+          candidateId: ev.candidateId,
+          candidateName: ev.candidateName,
+          evaluatorId: ev.evaluatorId || 'EV-01',
+          evaluatorName: ev.evaluatorName || actorName,
+          department: ev.department,
+          market: ev.market,
+          clientName: ev.clientName,
+          status: nextStatus,
+          currentVersion: 1,
+          isLocked: false,
+          updatedAt: now,
+          versions: [
+            {
+              ...versionData,
+              version: 1,
+              submittedAt: now,
+              submittedBy: actorName,
+            },
+          ],
+        };
+        return [newFb, ...prev];
+      });
+
+      if (!asDraft) {
+        setEvaluations((prev) =>
+          prev.map((item) =>
+            item.id === evaluationId
+              ? { ...item, status: 'Feedback Submitted', workflowStepIndex: 6 }
+              : item
+          )
+        );
+        setCandidates((prev) =>
+          prev.map((c) => (c.id === ev.candidateId ? { ...c, evaluationStatus: 'Feedback Submitted' } : c))
+        );
+        pushNotification({
+          title: 'Feedback Submitted',
+          message: `${actorName} submitted structured evaluation feedback for ${ev.candidateName}.`,
+          category: 'Feedback',
+          targetRoles: [UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN],
+          relatedPath: '/feedback-review',
+          relatedRecordId: evaluationId,
+        });
+      }
+
+      pushAudit(
+        asDraft ? 'Feedback Saved as Draft' : 'Feedback Submitted',
+        'Feedback',
+        evaluationId,
+        ev.status,
+        nextStatus,
+        `${asDraft ? 'Draft saved' : 'Submitted feedback'} for ${ev.candidateName}`
+      );
+    },
+    [evaluations, actorName, pushAudit, pushNotification]
+  );
+
+  const reviewFeedback = useCallback(
+    (feedbackId: string, action: 'Approved' | 'Returned for Correction', comments: string) => {
+      const fb = feedbacks.find((f) => f.id === feedbackId);
+      if (!fb || fb.isLocked) return;
+
+      const nextStatus: FeedbackRecord['status'] =
+        action === 'Approved' ? 'Approved' : 'Correction Required';
+      const now = new Date().toISOString();
+
+      setFeedbacks((prev) =>
+        prev.map((item) => {
+          if (item.id !== feedbackId) return item;
+          const updatedVersions = item.versions.map((v, idx) =>
+            idx === item.versions.length - 1
+              ? {
+                  ...v,
+                  reviewAction: action,
+                  reviewerName: actorName,
+                  reviewComments: comments,
+                  reviewedAt: now,
+                }
+              : v
+          );
+          return {
+            ...item,
+            status: nextStatus,
+            isLocked: action === 'Approved',
+            versions: updatedVersions,
+            updatedAt: now,
+          };
+        })
+      );
+
+      setEvaluations((prev) =>
+        prev.map((ev) =>
+          ev.id === fb.evaluationId
+            ? {
+                ...ev,
+                status: nextStatus,
+                workflowStepIndex: action === 'Approved' ? 8 : 7,
+              }
+            : ev
+        )
+      );
+      setCandidates((prev) =>
+        prev.map((c) => (c.id === fb.candidateId ? { ...c, evaluationStatus: nextStatus } : c))
+      );
+
+      pushNotification({
+        title: action === 'Approved' ? 'Feedback Approved' : 'Feedback Correction Requested',
+        message: `${fb.candidateName}: ${comments || action}`,
+        category: action === 'Approved' ? 'Approval' : 'Correction',
+        targetRoles: [UserRole.MAIN_ADMIN, UserRole.EVALUATOR, UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN],
+        relatedPath: '/feedback-review',
+        relatedRecordId: fb.id,
+      });
+
+      pushAudit(
+        `Feedback ${action}`,
+        'Feedback',
+        fb.id,
+        fb.status,
+        nextStatus,
+        comments || `Feedback ${action} by ${actorName}`
+      );
+    },
+    [feedbacks, actorName, pushAudit, pushNotification]
+  );
+
+  const generateReport = useCallback(
+    (payload: {
+      title: string;
+      reportType: ReportRecord['reportType'];
+      evaluationId?: string;
+      candidateName?: string;
+      department: string;
+      market: MarketType | 'All';
+      clientName: string;
+      evaluatorName?: string;
+      simulateFail?: boolean;
+    }) => {
+      const id = `RPT-2026-${String(reports.length + 1).padStart(3, '0')}`;
+      const existingSameTitle = reports.filter((r) => r.title === payload.title).length;
+      const newRpt: ReportRecord = {
+        id,
+        title: payload.title,
+        reportType: payload.reportType,
+        evaluationId: payload.evaluationId,
+        candidateName: payload.candidateName,
+        department: payload.department,
+        market: payload.market,
+        clientName: payload.clientName,
+        evaluatorName: payload.evaluatorName,
+        generatedBy: actorName,
+        generatedAt: new Date().toISOString(),
+        status: 'Queued',
+        version: existingSameTitle + 1,
+        fileSize: '—',
+        summaryMetrics: [
+          { label: 'Scope', value: `${payload.market} · ${payload.department}` },
+          { label: 'Worker', value: 'Queue Initialized' },
+        ],
+        notes: 'Queued for background PDF & Excel compilation.',
+      };
+
+      setReports((prev) => [newRpt, ...prev]);
+      pushAudit('Report Generation Queued', 'Reports', id, '—', 'Queued', `Initiated ${payload.title}`);
+
+      // Simulate Queued -> Processing -> Completed / Failed lifecycle
+      setTimeout(() => {
+        setReports((prev) =>
+          prev.map((r) =>
+            r.id === id ? { ...r, status: 'Processing', notes: 'Rendering PDF layout and metrics...' } : r
+          )
+        );
+      }, 650);
+
+      setTimeout(() => {
+        const finalStatus = payload.simulateFail ? 'Failed' : 'Completed';
+        setReports((prev) =>
+          prev.map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  status: finalStatus,
+                  fileSize: payload.simulateFail ? '—' : '648 KB',
+                  summaryMetrics: payload.simulateFail
+                    ? [{ label: 'Error', value: 'WORKER_TIMEOUT' }]
+                    : [
+                        { label: 'Status', value: 'Verified Output' },
+                        { label: 'Format', value: 'PDF + Excel' },
+                        { label: 'Version', value: `v${existingSameTitle + 1}` },
+                      ],
+                  notes: payload.simulateFail
+                    ? 'Mock worker timeout encountered. Click Retry to regenerate.'
+                    : 'Generated successfully and archived.',
+                }
+              : r
+          )
+        );
+
+        if (!payload.simulateFail && payload.evaluationId) {
+          setEvaluations((prev) =>
+            prev.map((ev) =>
+              ev.id === payload.evaluationId
+                ? { ...ev, status: 'Report Generated', workflowStepIndex: Math.max(ev.workflowStepIndex, 9) }
+                : ev
+            )
+          );
+          const linkedEval = evaluations.find((ev) => ev.id === payload.evaluationId);
+          if (linkedEval) {
+            setCandidates((prev) =>
+              prev.map((c) =>
+                c.id === linkedEval.candidateId ? { ...c, evaluationStatus: 'Report Generated' } : c
+              )
+            );
+          }
+        }
+
+        if (!payload.simulateFail) {
+          pushNotification({
+            title: 'Report Generation Completed',
+            message: `${payload.title} is ready for preview and download.`,
+            category: 'Report',
+            targetRoles: [UserRole.MAIN_ADMIN, UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.FINANCE_AUDITOR],
+            relatedPath: '/reports',
+            relatedRecordId: id,
+          });
+        }
+      }, 1800);
+
+      return newRpt;
+    },
+    [reports, evaluations, actorName, pushAudit, pushNotification]
+  );
+
+  const retryReportJob = useCallback(
+    (reportId: string) => {
+      setReports((prev) =>
+        prev.map((r) => (r.id === reportId ? { ...r, status: 'Processing', notes: 'Retrying generation...' } : r))
+      );
+      setTimeout(() => {
+        setReports((prev) =>
+          prev.map((r) =>
+            r.id === reportId
+              ? {
+                  ...r,
+                  status: 'Completed',
+                  version: r.version + 1,
+                  fileSize: '712 KB',
+                  summaryMetrics: [
+                    { label: 'Status', value: 'Recovered' },
+                    { label: 'Format', value: 'PDF + Excel' },
+                  ],
+                  notes: 'Successfully regenerated on retry.',
+                }
+              : r
+          )
+        );
+        pushAudit('Report Retry Succeeded', 'Reports', reportId, 'Failed', 'Completed', `Retried ${reportId}`);
+      }, 1100);
+    },
+    [pushAudit]
+  );
+
+  const generateMonthlyBilling = useCallback(
+    (month: string) => {
+      const existingEvaluators = new Set(
+        billingRecords.filter((b) => b.billingMonth === month).map((b) => b.evaluatorId)
+      );
+      const newRecords: BillingRecord[] = [];
+      evaluators.forEach((ev) => {
+        if (existingEvaluators.has(ev.id)) return;
+        const count = Math.max(2, Math.min(8, ev.currentLoad + 2));
+        newRecords.push({
+          id: `BIL-${month}-${ev.id}`,
+          evaluatorId: ev.id,
+          evaluatorName: ev.name,
+          market: ev.market,
+          billingMonth: month,
+          completedEvaluations: count,
+          billableEvaluations: count,
+          ratePerEvaluation: ev.ratePerEvaluation,
+          currency: ev.currency,
+          totalPayable: count * ev.ratePerEvaluation,
+          billingStatus: 'Pending Verification',
+          paymentStatus: 'Pending',
+          discrepancyCount: 0,
+          lineItems: [
+            {
+              evaluationId: `EVAL-${month}-AUTO`,
+              candidateName: 'Completed Cycle Batch',
+              completedDate: `${month}-15`,
+              rate: ev.ratePerEvaluation,
+              eligible: true,
+            },
+          ],
+          auditNotes: [`Auto-generated monthly billing batch for ${month}.`],
+        });
+      });
+
+      if (newRecords.length > 0) {
+        setBillingRecords((prev) => [...newRecords, ...prev]);
+        pushAudit(
+          'Monthly Billing Generated',
+          'Billing',
+          `BIL-${month}`,
+          '—',
+          `${newRecords.length} Statements`,
+          `Generated ${newRecords.length} freelancer billing statements for ${month}`
+        );
+      }
+      return newRecords.length;
+    },
+    [billingRecords, evaluators, pushAudit]
+  );
+
+  const updateBillingStatus = useCallback(
+    (billingId: string, status: BillingStatus, note?: string) => {
+      const rec = billingRecords.find((b) => b.id === billingId);
+      if (!rec) return;
+      setBillingRecords((prev) =>
+        prev.map((b) =>
+          b.id === billingId
+            ? {
+                ...b,
+                billingStatus: status,
+                verifiedBy: status === 'Verified' || status === 'Approved' ? actorName : b.verifiedBy,
+                approvedBy: status === 'Approved' ? actorName : b.approvedBy,
+                auditNotes: note ? [...b.auditNotes, `${actorName}: ${note}`] : b.auditNotes,
+              }
+            : b
+        )
+      );
+      pushNotification({
+        title: `Billing ${status}`,
+        message: `${rec.evaluatorName} (${rec.billingMonth}) marked ${status}.`,
+        category: 'Billing',
+        targetRoles: [UserRole.MAIN_ADMIN, UserRole.FINANCE_AUDITOR],
+        relatedPath: '/billing',
+        relatedRecordId: billingId,
+      });
+      pushAudit('Billing Status Updated', 'Billing', billingId, rec.billingStatus, status, note || `Marked ${status}`);
+    },
+    [billingRecords, actorName, pushAudit, pushNotification]
+  );
+
+  const updatePaymentStatus = useCallback(
+    (billingId: string, paymentStatus: PaymentStatus) => {
+      const rec = billingRecords.find((b) => b.id === billingId);
+      if (!rec) return;
+      setBillingRecords((prev) =>
+        prev.map((b) =>
+          b.id === billingId
+            ? {
+                ...b,
+                paymentStatus,
+                paidAt: paymentStatus === 'Paid' ? new Date().toISOString() : b.paidAt,
+              }
+            : b
+        )
+      );
+      pushAudit('Payment Status Updated', 'Billing', billingId, rec.paymentStatus, paymentStatus, `Updated payment status for ${rec.evaluatorName}`);
+    },
+    [billingRecords, pushAudit]
+  );
+
+  const markNotificationRead = useCallback((id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  }, []);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, []);
+
+  const addUser = useCallback(
+    (payload: Omit<User, 'id' | 'lastActive'>) => {
+      const newUser: User = {
+        ...payload,
+        id: `USR-${String(users.length + 1).padStart(2, '0')}`,
+        lastActive: new Date().toISOString(),
+      };
+      setUsers((prev) => [newUser, ...prev]);
+      pushAudit('User Created', 'User Management', newUser.id, '—', `${newUser.name} (${newUser.role})`, `Created user ${newUser.email}`);
+    },
+    [users.length, pushAudit]
+  );
+
+  const updateUser = useCallback(
+    (id: string, patch: Partial<User>) => {
+      setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, ...patch } : u)));
+      pushAudit('User Updated', 'User Management', id, 'Modified', JSON.stringify(patch), `Updated user ${id}`);
+    },
+    [pushAudit]
+  );
+
+  const updateUserPermissions = useCallback(
+    (userId: string, permissions: PermissionMatrixEntry[]) => {
+      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, permissions } : u)));
+      pushAudit('Permission Matrix Updated', 'User Management', userId, 'Previous Matrix', 'Updated Matrix', `Modified module permissions for ${userId}`);
+    },
+    [pushAudit]
+  );
+
+  const addRole = useCallback(
+    (payload: Omit<RoleDefinition, 'id'>) => {
+      const created: RoleDefinition = {
+        ...payload,
+        id: `ROLE-${String(roles.length + 1).padStart(2, '0')}`,
+      };
+      setRoles((prev) => [...prev, created]);
+      pushAudit('Role Created', 'Settings & RBAC', created.id, '—', `${created.name} (${created.code})`, `Created role ${created.name}`);
+      return created;
+    },
+    [roles.length, pushAudit]
+  );
+
+  const updateRole = useCallback(
+    (id: string, patch: Partial<RoleDefinition>) => {
+      setRoles((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+      pushAudit('Role Updated', 'Settings & RBAC', id, 'Modified', Object.keys(patch).join(', '), `Updated role definition ${id}`);
+    },
+    [pushAudit]
+  );
+
+  const deleteRole = useCallback(
+    (id: string) => {
+      const target = roles.find((r) => r.id === id);
+      if (!target || target.isSystem) return;
+      setRoles((prev) => prev.filter((r) => r.id !== id));
+      pushAudit('Role Deleted', 'Settings & RBAC', id, target.name, 'Removed', `Deleted custom role ${target.name}`);
+    },
+    [roles, pushAudit]
+  );
+
+  const updateRolePermissions = useCallback(
+    (roleId: string, permissions: PermissionMatrixEntry[]) => {
+      const target = roles.find((r) => r.id === roleId);
+      setRoles((prev) => prev.map((r) => (r.id === roleId ? { ...r, permissions } : r)));
+      pushAudit(
+        'Role Permissions Updated',
+        'Settings & RBAC',
+        roleId,
+        target ? target.name : roleId,
+        'Matrix Updated',
+        `Updated module permission matrix for role ${target?.name || roleId}`
+      );
+    },
+    [roles, pushAudit]
+  );
+
+  const applyRolePermissionsToUsers = useCallback(
+    (roleId: string) => {
+      const targetRole = roles.find((r) => r.id === roleId);
+      if (!targetRole) return 0;
+      let count = 0;
+      setUsers((prev) =>
+        prev.map((u) => {
+          if (u.role === targetRole.portalRole) {
+            count += 1;
+            return {
+              ...u,
+              permissions: targetRole.permissions.map((p) => ({ ...p })),
+            };
+          }
+          return u;
+        })
+      );
+      pushAudit(
+        'RBAC Policy Synced to Users',
+        'Settings & RBAC',
+        roleId,
+        targetRole.name,
+        `Synced ${count} user(s)`,
+        `Propagated ${targetRole.name} permission template to matching portal users`
+      );
+      return count;
+    },
+    [roles, pushAudit]
+  );
+
+  const addDepartment = useCallback(
+    (dept: Omit<Department, 'id'>) => {
+      const created: Department = {
+        ...dept,
+        id: `DEPT-${String(departments.length + 1).padStart(2, '0')}`,
+      };
+      setDepartments((prev) => [...prev, created]);
+      pushAudit('Department Added', 'Masters', created.id, '—', created.name, `Added department ${created.name}`);
+    },
+    [departments.length, pushAudit]
+  );
+
+  const updateDepartment = useCallback(
+    (id: string, patch: Partial<Department>) => {
+      setDepartments((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+      pushAudit('Department Updated', 'Masters', id, 'Modified', patch.name || 'Updated', `Updated department ${id}`);
+    },
+    [pushAudit]
+  );
+
+  const deleteDepartment = useCallback(
+    (id: string) => {
+      const target = departments.find((d) => d.id === id);
+      setDepartments((prev) => prev.filter((d) => d.id !== id));
+      pushAudit('Department Removed', 'Masters', id, target?.name || id, 'Deleted', `Removed department ${target?.name || id}`);
+    },
+    [departments, pushAudit]
+  );
+
+  const addClient = useCallback(
+    (client: Omit<ClientOrg, 'id'>) => {
+      const created: ClientOrg = {
+        ...client,
+        id: `CL-${String(clients.length + 1).padStart(2, '0')}`,
+      };
+      setClients((prev) => [...prev, created]);
+      pushAudit('Client Added', 'Masters', created.id, '—', created.name, `Added client ${created.name} (${created.market})`);
+    },
+    [clients.length, pushAudit]
+  );
+
+  const updateClient = useCallback(
+    (id: string, patch: Partial<ClientOrg>) => {
+      setClients((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+      pushAudit('Client Updated', 'Masters', id, 'Modified', patch.name || 'Updated', `Updated client master ${id}`);
+    },
+    [pushAudit]
+  );
+
+  const deleteClient = useCallback(
+    (id: string) => {
+      const target = clients.find((c) => c.id === id);
+      setClients((prev) => prev.filter((c) => c.id !== id));
+      pushAudit('Client Removed', 'Masters', id, target?.name || id, 'Deleted', `Removed client ${target?.name || id}`);
+    },
+    [clients, pushAudit]
+  );
+
+  const addSkillMaster = useCallback(
+    (skill: Omit<SkillMasterItem, 'id'>) => {
+      const created: SkillMasterItem = {
+        ...skill,
+        id: `SK-${String(skillsMaster.length + 1).padStart(2, '0')}`,
+      };
+      setSkillsMaster((prev) => [...prev, created]);
+      pushAudit('Skill Master Added', 'Masters', created.id, '—', created.name, `Added skill ${created.name} (${created.category})`);
+    },
+    [skillsMaster.length, pushAudit]
+  );
+
+  const updateSkillMaster = useCallback(
+    (id: string, patch: Partial<SkillMasterItem>) => {
+      setSkillsMaster((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+      pushAudit('Skill Master Updated', 'Masters', id, 'Modified', patch.name || 'Updated', `Updated skill master ${id}`);
+    },
+    [pushAudit]
+  );
+
+  const deleteSkillMaster = useCallback(
+    (id: string) => {
+      const target = skillsMaster.find((s) => s.id === id);
+      setSkillsMaster((prev) => prev.filter((s) => s.id !== id));
+      pushAudit('Skill Master Deleted', 'Masters', id, target?.name || id, 'Deleted', `Removed skill ${target?.name || id}`);
+    },
+    [skillsMaster, pushAudit]
+  );
+
+  const addRoundMaster = useCallback(
+    (round: Omit<EvaluationRoundMaster, 'id'>) => {
+      const created: EvaluationRoundMaster = {
+        ...round,
+        id: `RND-${String(roundsMaster.length + 1).padStart(2, '0')}`,
+      };
+      setRoundsMaster((prev) => [...prev, created]);
+      pushAudit('Evaluation Round Added', 'Masters', created.id, '—', created.name, `Added round ${created.name} (${created.code})`);
+    },
+    [roundsMaster.length, pushAudit]
+  );
+
+  const updateRoundMaster = useCallback(
+    (id: string, patch: Partial<EvaluationRoundMaster>) => {
+      setRoundsMaster((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+      pushAudit('Evaluation Round Updated', 'Masters', id, 'Modified', patch.name || 'Updated', `Updated round master ${id}`);
+    },
+    [pushAudit]
+  );
+
+  const deleteRoundMaster = useCallback(
+    (id: string) => {
+      const target = roundsMaster.find((r) => r.id === id);
+      setRoundsMaster((prev) => prev.filter((r) => r.id !== id));
+      pushAudit('Evaluation Round Removed', 'Masters', id, target?.name || id, 'Deleted', `Removed evaluation round ${target?.name || id}`);
+    },
+    [roundsMaster, pushAudit]
+  );
+
+  const updateMarketConfig = useCallback(
+    (id: string, patch: Partial<MarketBillingConfig>) => {
+      setMarketConfigs((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+      pushAudit('Market Config Updated', 'Masters', id, 'Previous Rates/SLA', 'Updated Config', `Updated market billing & SLA master ${id}`);
+    },
+    [pushAudit]
+  );
+
+  const updateWorkflowConfig = useCallback(
+    (patch: Partial<SystemWorkflowConfig>) => {
+      setWorkflowConfig((prev) => ({ ...prev, ...patch }));
+      pushAudit('Workflow Config Updated', 'Settings & RBAC', 'SYS-CFG', 'Previous Policy', 'Updated Policy', `Updated system workflow & security configuration`);
+    },
+    [pushAudit]
+  );
+
+  const addAuditLog = useCallback(
+    (entry: Omit<AuditLogEntry, 'id' | 'timestamp' | 'ipAddress' | 'userName' | 'userRole'>) => {
+      pushAudit(entry.action, entry.module, entry.recordReference, entry.previousValue, entry.updatedValue, entry.details);
+    },
+    [pushAudit]
+  );
+
+  return (
+    <AppStateContext.Provider
+      value={{
+        users,
+        roles,
+        departments,
+        clients,
+        skillsMaster,
+        roundsMaster,
+        marketConfigs,
+        workflowConfig,
+        candidates,
+        evaluators,
+        evaluations,
+        availabilitySlots,
+        feedbacks,
+        reports,
+        billingRecords,
+        notifications,
+        auditLogs,
+        addCandidate,
+        updateCandidate,
+        uploadCandidateDocument,
+        requestEvaluation,
+        checkConflict,
+        assignAndScheduleEvaluation,
+        cancelEvaluation,
+        markEvaluationConducted,
+        addEvaluator,
+        removeEvaluator,
+        addAvailabilitySlot,
+        updateAvailabilitySlot,
+        removeAvailabilitySlot,
+        updateEvaluatorTimesheetAccess,
+        saveFeedback,
+        reviewFeedback,
+        generateReport,
+        retryReportJob,
+        generateMonthlyBilling,
+        updateBillingStatus,
+        updatePaymentStatus,
+        markNotificationRead,
+        markAllNotificationsRead,
+        addUser,
+        updateUser,
+        updateUserPermissions,
+        addRole,
+        updateRole,
+        deleteRole,
+        updateRolePermissions,
+        applyRolePermissionsToUsers,
+        addDepartment,
+        updateDepartment,
+        deleteDepartment,
+        addClient,
+        updateClient,
+        deleteClient,
+        addSkillMaster,
+        updateSkillMaster,
+        deleteSkillMaster,
+        addRoundMaster,
+        updateRoundMaster,
+        deleteRoundMaster,
+        updateMarketConfig,
+        updateWorkflowConfig,
+        addAuditLog,
+      }}
+    >
+      {children}
+    </AppStateContext.Provider>
+  );
+};
+
+export const useAppState = () => {
+  const ctx = useContext(AppStateContext);
+  if (!ctx) throw new Error('useAppState must be used inside AppStateProvider');
+  return ctx;
+};
