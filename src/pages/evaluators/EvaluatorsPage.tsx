@@ -422,7 +422,7 @@ export const EvaluatorsPage: React.FC = () => {
 
       <DataTable
         rows={scopedEvaluators}
-        columns={columns}
+        columns={isTechEvalAdmin ? columns.filter((column) => column.id !== 'workload' && column.id !== 'rate') : columns}
         getRowId={(r) => r.id}
         searchPlaceholder="Search evaluators by name or technical skill..."
         searchFilter={(r, q) =>

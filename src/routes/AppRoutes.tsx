@@ -16,6 +16,7 @@ import { SchedulingCalendarPage } from '../pages/evaluations/SchedulingCalendarP
 import { MyEvaluationsPage } from '../pages/evaluations/MyEvaluationsPage';
 import { FeedbackSubmitPage } from '../pages/feedback/FeedbackSubmitPage';
 import { FeedbackReviewPage } from '../pages/feedback/FeedbackReviewPage';
+import { TechEvaluationSheetPage } from '../pages/evaluations/TechEvaluationSheetPage';
 import { BillingManagementPage } from '../pages/billing/BillingManagementPage';
 import { ReportsPage } from '../pages/reports/ReportsPage';
 import { UserManagementPage } from '../pages/admin/UserManagementPage';
@@ -165,6 +166,14 @@ export const AppRoutes: React.FC = () => {
           element={
             <ProtectedRoute allowedRoles={[UserRole.EVALUATOR_ADMIN]}>
               <FeedbackReviewPage approvalsOnly />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="tech-evaluation-sheet"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR, UserRole.EVALUATOR_ADMIN]}>
+              <TechEvaluationSheetPage />
             </ProtectedRoute>
           }
         />

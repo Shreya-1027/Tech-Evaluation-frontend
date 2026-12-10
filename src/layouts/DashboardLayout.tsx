@@ -43,6 +43,7 @@ import TimerOffOutlinedIcon from '@mui/icons-material/TimerOffOutlined';
 import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import VerifiedOutlinedIcon from '@mui/icons-material/VerifiedOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
+import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
@@ -91,6 +92,7 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
         { label: 'Assignment Management', path: '/assignments', icon: <AssignmentTurnedInOutlinedIcon fontSize="small" /> },
         { label: 'Evaluation Calendar', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
         { label: 'Feedback Review', path: '/feedback-review', icon: <RateReviewOutlinedIcon fontSize="small" /> },
+        { label: 'Tech Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
         { label: 'Approvals', path: '/approvals', icon: <VerifiedOutlinedIcon fontSize="small" /> },
         { label: 'Reports', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
       ];
@@ -101,6 +103,7 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
         { label: 'My Availability', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
         { label: 'Calendar', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
         { label: 'Submit Feedback', path: '/submit-feedback', icon: <RateReviewOutlinedIcon fontSize="small" /> },
+        { label: 'Tech Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
         { label: 'Evaluation History', path: '/evaluation-history', icon: <HistoryOutlinedIcon fontSize="small" /> },
         { label: 'My Profile', path: '/profile', icon: <PersonOutlineIcon fontSize="small" /> },
       ];
@@ -129,6 +132,7 @@ const BREADCRUMB_TITLES: Record<string, string> = {
   'evaluation-requests': 'Evaluation Requests',
   availability: 'Evaluator Availability',
   'feedback-review': 'Feedback Review',
+  'tech-evaluation-sheet': 'Tech Evaluation Sheet',
   approvals: 'Approvals',
   'my-evaluations': 'My Evaluations',
   'submit-feedback': 'Submit Feedback',

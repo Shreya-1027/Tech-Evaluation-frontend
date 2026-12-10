@@ -22,6 +22,9 @@ import {
   RoleDefinition,
   SkillMasterItem,
   SystemWorkflowConfig,
+  TechEvaluationSheetCriterion,
+  TechEvaluationSheetImage,
+  TechEvaluationSheetRecord,
   TimesheetAccess,
   User,
   UserRole,
@@ -61,6 +64,7 @@ interface AppStateContextValue {
   evaluations: EvaluationRecord[];
   availabilitySlots: EvaluatorAvailabilitySlot[];
   feedbacks: FeedbackRecord[];
+  techEvaluationSheets: TechEvaluationSheetRecord[];
   reports: ReportRecord[];
   billingRecords: BillingRecord[];
   notifications: AppNotification[];
@@ -95,6 +99,12 @@ interface AppStateContextValue {
   saveFeedback: (
     evaluationId: string,
     versionData: Omit<FeedbackVersion, 'version' | 'submittedAt' | 'submittedBy'>,
+    asDraft: boolean
+  ) => void;
+  saveTechEvaluationSheet: (
+    evaluationId: string,
+    criteria: TechEvaluationSheetCriterion[],
+    images: TechEvaluationSheetImage[],
     asDraft: boolean
   ) => void;
   reviewFeedback: (
@@ -165,6 +175,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [evaluations, setEvaluations] = useState<EvaluationRecord[]>(SEED_EVALUATIONS);
   const [availabilitySlots, setAvailabilitySlots] = useState<EvaluatorAvailabilitySlot[]>(SEED_AVAILABILITY_SLOTS);
   const [feedbacks, setFeedbacks] = useState<FeedbackRecord[]>(SEED_FEEDBACK);
+  const [techEvaluationSheets, setTechEvaluationSheets] = useState<TechEvaluationSheetRecord[]>([]);
   const [reports, setReports] = useState<ReportRecord[]>(SEED_REPORTS);
   const [billingRecords, setBillingRecords] = useState<BillingRecord[]>(SEED_BILLING);
   const [notifications, setNotifications] = useState<AppNotification[]>(SEED_NOTIFICATIONS);
@@ -650,6 +661,59 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
     },
     [evaluators, actorName, pushAudit, pushNotification]
+  );
+
+  const saveTechEvaluationSheet = useCallback(
+    (
+      evaluationId: string,
+      criteria: TechEvaluationSheetCriterion[],
+      images: TechEvaluationSheetImage[],
+      asDraft: boolean
+    ) => {
+      const evaluation = evaluations.find((item) => item.id === evaluationId);
+      if (!evaluation?.evaluatorId) return;
+      const evaluator = evaluators.find((item) => item.id === evaluation.evaluatorId);
+      if (!evaluator) return;
+
+      const now = new Date().toISOString();
+      const ratedCriteria = criteria.filter((item) => item.criterion.trim() && item.rating !== null);
+      const overallRating = ratedCriteria.length
+        ? Number(
+            (
+              ratedCriteria.reduce((total, item) => total + (item.rating ?? 0), 0) /
+              ratedCriteria.length
+            ).toFixed(1)
+          )
+        : 0;
+      const status: TechEvaluationSheetRecord['status'] = asDraft ? 'Draft' : 'Submitted';
+
+      setTechEvaluationSheets((prev) => {
+        const existing = prev.find((sheet) => sheet.evaluationId === evaluationId);
+        const record: TechEvaluationSheetRecord = {
+          id: existing?.id || `TES-2026-${String(prev.length + 1).padStart(3, '0')}`,
+          evaluationId: evaluation.id,
+          candidateId: evaluation.candidateId,
+          candidateName: evaluation.candidateName,
+          evaluatorId: evaluator.id,
+          evaluatorName: evaluator.name,
+          department: evaluation.department,
+          market: evaluation.market,
+          clientName: evaluation.clientName,
+          skills: evaluation.requiredSkills,
+          evaluationDate: evaluation.scheduledStart || evaluation.requestedAt,
+          criteria,
+          images,
+          overallRating,
+          status,
+          updatedAt: now,
+          submittedAt: asDraft ? existing?.submittedAt : now,
+        };
+        return existing
+          ? prev.map((sheet) => (sheet.id === existing.id ? record : sheet))
+          : [record, ...prev];
+      });
+    },
+    [evaluations, evaluators]
   );
 
   const saveFeedback = useCallback(
@@ -1320,6 +1384,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         evaluations,
         availabilitySlots,
         feedbacks,
+        techEvaluationSheets,
         reports,
         billingRecords,
         notifications,
@@ -1339,6 +1404,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         removeAvailabilitySlot,
         updateEvaluatorTimesheetAccess,
         saveFeedback,
+        saveTechEvaluationSheet,
         reviewFeedback,
         generateReport,
         retryReportJob,

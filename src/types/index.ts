@@ -188,6 +188,43 @@ export interface EvaluationRecord {
   workflowStepIndex: number; // 0..12 matching 13 workflow steps
 }
 
+export interface TechEvaluationSheetCriterion {
+  id: string;
+  criterion: string;
+  rating: number | null;
+  remarks: string;
+}
+
+export interface TechEvaluationSheetImage {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  file: File;
+}
+
+export type TechEvaluationSheetStatus = 'Draft' | 'Submitted';
+
+export interface TechEvaluationSheetRecord {
+  id: string;
+  evaluationId: string;
+  candidateId: string;
+  candidateName: string;
+  evaluatorId: string;
+  evaluatorName: string;
+  department: string;
+  market: MarketType;
+  clientName: string;
+  skills: string[];
+  evaluationDate: string;
+  criteria: TechEvaluationSheetCriterion[];
+  images: TechEvaluationSheetImage[];
+  overallRating: number;
+  status: TechEvaluationSheetStatus;
+  updatedAt: string;
+  submittedAt?: string;
+}
+
 export interface FeedbackVersion {
   version: number;
   submittedAt: string;
