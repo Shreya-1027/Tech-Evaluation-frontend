@@ -31,8 +31,11 @@ import { useAppTheme } from '../../context/ThemeContext';
 type AuthViewMode = 'login' | 'mfa' | 'forgot' | 'reset';
 
 const DEMO_ACCOUNTS: { role: UserRole; username: string; note: string }[] = [
+  { role: UserRole.MAIN_ADMIN, username: 'admin', note: 'Full System · MFA' },
+  { role: UserRole.RECRUITER, username: 'recruiter', note: 'Candidate & Requests' },
   { role: UserRole.EVALUATOR_ADMIN, username: 'evaladmin', note: 'Matching, Scheduling, Calendars' },
   { role: UserRole.EVALUATOR, username: 'evaluator', note: 'Skillsets, Availability, Interviews' },
+  { role: UserRole.FINANCE_AUDITOR, username: 'finance', note: 'Billing & Audit · MFA' },
 ];
 
 export const LoginPage: React.FC = () => {
@@ -370,7 +373,7 @@ export const LoginPage: React.FC = () => {
               {/* Demo Role Switcher for rapid inspection of all 5 portals */}
               <Divider sx={{ my: 3.5, borderColor: 'var(--color-border)' }}>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>
-                  Quick Portal Preview (Primary Roles)
+                  Quick Portal Preview (5 Roles)
                 </Typography>
               </Divider>
 

@@ -44,13 +44,116 @@ export function runMigrations(): void {
 
 export function seedInitialData(): void {
   const db = getDb();
-  const existingUserCount = (db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number }).cnt;
-  if (existingUserCount > 0) {
-    return;
-  }
-
   const now = new Date().toISOString();
   const defaultPasswordHash = hashPassword('demo1234');
+
+  // Ensure all 5 portal demo accounts exist even if DB was initialized previously
+  const corePortalUsers = [
+    {
+      id: 'USR-01',
+      name: 'Arjun Menon',
+      email: 'arjun.menon@sylvaeval.com',
+      username: 'admin',
+      role: 'MAIN_ADMIN',
+      initials: 'AM',
+      phone: '+91 98450 21401',
+      timezone: 'Asia/Kolkata',
+      depts: ['Backend Engineering', 'Cloud Infrastructure', 'Frontend & Design Systems', 'Data & Analytics', 'Quality & Security'],
+      clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Morgan Stanley', 'Veridian Financial', 'Oakridge Health'],
+      markets: ['Domestic', 'US', 'UK'],
+      mfa: 1,
+    },
+    {
+      id: 'USR-02',
+      name: 'Ananya Sharma',
+      email: 'ananya.sharma@sylvaeval.com',
+      username: 'recruiter',
+      role: 'RECRUITER',
+      initials: 'AS',
+      phone: '+91 98201 44512',
+      timezone: 'Asia/Kolkata',
+      depts: ['Backend Engineering', 'Frontend & Design Systems', 'Cloud Infrastructure'],
+      clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Veridian Financial', 'Solis Energy Grid'],
+      markets: ['Domestic', 'US', 'UK'],
+      mfa: 0,
+    },
+    {
+      id: 'USR-03',
+      name: 'Meera Nair',
+      email: 'meera.nair@sylvaeval.com',
+      username: 'evaladmin',
+      role: 'EVALUATOR_ADMIN',
+      initials: 'MN',
+      phone: '+91 97400 33190',
+      timezone: 'Asia/Kolkata',
+      depts: ['Backend Engineering', 'Cloud Infrastructure', 'Frontend & Design Systems', 'Data & Analytics', 'Quality & Security'],
+      clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Morgan Stanley', 'Veridian Financial', 'Oakridge Health', 'Solis Energy Grid'],
+      markets: ['Domestic', 'US', 'UK'],
+      mfa: 0,
+    },
+    {
+      id: 'USR-04',
+      name: 'Siddharth Verma',
+      email: 'siddharth.verma@sylvaeval.com',
+      username: 'evaluator',
+      role: 'EVALUATOR',
+      initials: 'SV',
+      phone: '+91 99001 77210',
+      timezone: 'Asia/Kolkata',
+      depts: ['Backend Engineering', 'Cloud Infrastructure'],
+      clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Veridian Financial', 'Solis Energy Grid'],
+      markets: ['Domestic', 'US'],
+      mfa: 0,
+    },
+    {
+      id: 'USR-05',
+      name: 'Catherine Reed',
+      email: 'catherine.reed@sylvaeval.com',
+      username: 'finance',
+      role: 'FINANCE_AUDITOR',
+      initials: 'CR',
+      phone: '+44 20 7946 0812',
+      timezone: 'Europe/London',
+      depts: ['All Departments'],
+      clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Morgan Stanley', 'Veridian Financial', 'Oakridge Health'],
+      markets: ['Domestic', 'US', 'UK'],
+      mfa: 1,
+    },
+  ];
+
+  const ensureUserStmt = db.prepare(`
+    INSERT OR IGNORE INTO users (
+      id, name, email, username, password_hash, role, active, avatar_initials,
+      phone, timezone, assigned_departments_json, assigned_teams_json,
+      assigned_clients_json, assigned_markets_json, mfa_enabled, last_active, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const u of corePortalUsers) {
+    ensureUserStmt.run(
+      u.id,
+      u.name,
+      u.email,
+      u.username,
+      defaultPasswordHash,
+      u.role,
+      u.initials,
+      u.phone,
+      u.timezone,
+      JSON.stringify(u.depts),
+      JSON.stringify(['Core Team']),
+      JSON.stringify(u.clients),
+      JSON.stringify(u.markets),
+      u.mfa,
+      now,
+      now,
+      now
+    );
+  }
+
+  const existingEvalCount = (db.prepare('SELECT COUNT(*) as cnt FROM evaluator_profiles').get() as { cnt: number }).cnt;
+  if (existingEvalCount > 0) {
+    return;
+  }
 
   db.exec('BEGIN IMMEDIATE;');
   try {
@@ -114,36 +217,8 @@ export function seedInitialData(): void {
       insertSkillMaster.run(id, name, category, JSON.stringify(['Beginner', 'Intermediate', 'Advanced', 'Expert']));
     }
 
-    // 3. Users (Evaluator Admin, Evaluators, and legacy Admin/Finance accounts)
+    // 3. Additional Evaluator Users (core 5 portal users already ensured above)
     const users = [
-      {
-        id: 'USR-03',
-        name: 'Meera Nair',
-        email: 'meera.nair@sylvaeval.com',
-        username: 'evaladmin',
-        role: 'EVALUATOR_ADMIN',
-        initials: 'MN',
-        phone: '+91 97400 33190',
-        timezone: 'Asia/Kolkata',
-        depts: ['Backend Engineering', 'Cloud Infrastructure', 'Frontend & Design Systems', 'Data & Analytics', 'Quality & Security'],
-        clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Morgan Stanley', 'Veridian Financial', 'Oakridge Health', 'Solis Energy Grid'],
-        markets: ['Domestic', 'US', 'UK'],
-        mfa: 0,
-      },
-      {
-        id: 'USR-04',
-        name: 'Siddharth Verma',
-        email: 'siddharth.verma@sylvaeval.com',
-        username: 'evaluator',
-        role: 'EVALUATOR',
-        initials: 'SV',
-        phone: '+91 99001 77210',
-        timezone: 'Asia/Kolkata',
-        depts: ['Backend Engineering', 'Cloud Infrastructure'],
-        clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Veridian Financial', 'Solis Energy Grid'],
-        markets: ['Domestic', 'US'],
-        mfa: 0,
-      },
       {
         id: 'USR-EV02',
         name: 'Priya Subramanian',
@@ -199,20 +274,6 @@ export function seedInitialData(): void {
         clients: ['Infosys', 'Morgan Stanley'],
         markets: ['Domestic'],
         mfa: 0,
-      },
-      {
-        id: 'USR-01',
-        name: 'Arjun Menon',
-        email: 'arjun.menon@sylvaeval.com',
-        username: 'admin',
-        role: 'MAIN_ADMIN',
-        initials: 'AM',
-        phone: '+91 98450 21401',
-        timezone: 'Asia/Kolkata',
-        depts: ['Backend Engineering', 'Cloud Infrastructure', 'Frontend & Design Systems', 'Data & Analytics', 'Quality & Security'],
-        clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Morgan Stanley', 'Veridian Financial', 'Oakridge Health'],
-        markets: ['Domestic', 'US', 'UK'],
-        mfa: 1,
       },
     ];
 

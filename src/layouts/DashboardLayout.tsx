@@ -605,7 +605,7 @@ export const DashboardLayout: React.FC = () => {
                 </Typography>
               </Box>
               <Divider />
-              {[UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR, UserRole.MAIN_ADMIN].map((role) => (
+              {Object.values(UserRole).map((role) => (
                 <MenuItem
                   key={role}
                   selected={currentUser?.role === role}
