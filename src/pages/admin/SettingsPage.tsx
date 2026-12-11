@@ -22,7 +22,7 @@ export const SettingsPage: React.FC = () => {
   const tabParam = searchParams.get('tab') as SettingsTabId | null;
 
   const [activeTab, setActiveTab] = useState<SettingsTabId>(
-    tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'general'
+    tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'workflow'
   );
   const [rbacRoleFocusId, setRbacRoleFocusId] = useState<string | undefined>(undefined);
 

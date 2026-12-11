@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box,
   Button,
@@ -9,20 +9,31 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useAppState } from '../../context/AppStateContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { PageTransition } from '../../components/PageTransition';
+import { useToast } from '../../context/ToastContext';
+import { adminApi } from '../../services/apiClient';
 import { AuditLogEntry, ROLE_LABELS } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 
 export const AuditLogsPage: React.FC = () => {
-  const { auditLogs } = useAppState();
+  const { showToast } = useToast();
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [moduleFilter, setModuleFilter] = useState('All');
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null);
 
-  const filteredLogs = useMemo(() => {
-    return auditLogs.filter((l) => (moduleFilter === 'All' ? true : l.module === moduleFilter));
-  }, [auditLogs, moduleFilter]);
+  const loadLogs = useCallback(async () => {
+    try {
+      const res = await adminApi.getAuditLogs(moduleFilter);
+      setAuditLogs(res.auditLogs);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to load audit logs', 'error');
+    }
+  }, [moduleFilter, showToast]);
+
+  useEffect(() => {
+    void loadLogs();
+  }, [loadLogs]);
 
   const columns: ColumnDef<AuditLogEntry>[] = [
     {
@@ -42,7 +53,9 @@ export const AuditLogsPage: React.FC = () => {
       render: (r) => (
         <Box>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.userName}</Typography>
-          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>{ROLE_LABELS[r.userRole]}</Typography>
+          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
+            {ROLE_LABELS[r.userRole] || r.userRole}
+          </Typography>
         </Box>
       ),
     },
@@ -91,94 +104,51 @@ export const AuditLogsPage: React.FC = () => {
     <PageTransition>
       <Box sx={{ mb: 3 }}>
         <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-          System & Billing Audit Logs
+          System & Scheduling Audit Logs
         </Typography>
         <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-          Immutable trail of sign-ins, assignments, feedback approvals, report downloads, and billing sign-offs
+          Immutable trail of evaluator assignments, manual overrides, availability updates, transcript edits, and access checks
         </Typography>
       </Box>
 
       <DataTable
-        rows={filteredLogs}
+        rows={auditLogs}
         columns={columns}
         getRowId={(r) => r.id}
-        searchPlaceholder="Search audit logs by user, action, or record ID..."
+        searchPlaceholder="Search action, user, record reference, or details..."
         searchFilter={(r, q) =>
-          r.userName.toLowerCase().includes(q) ||
           r.action.toLowerCase().includes(q) ||
+          r.userName.toLowerCase().includes(q) ||
           r.recordReference.toLowerCase().includes(q) ||
           r.details.toLowerCase().includes(q)
         }
-        onRowClick={(r) => setSelectedLog(r)}
         toolbarExtras={
-          <TextField
-            select
-            size="small"
-            label="Module"
-            value={moduleFilter}
-            onChange={(e) => setModuleFilter(e.target.value)}
-            sx={{ minWidth: 180 }}
-          >
-            <MenuItem value="All">All Modules</MenuItem>
-            <MenuItem value="Authentication">Authentication</MenuItem>
-            <MenuItem value="Candidates">Candidates</MenuItem>
-            <MenuItem value="Evaluations">Evaluations</MenuItem>
-            <MenuItem value="Scheduling">Scheduling</MenuItem>
-            <MenuItem value="Feedback">Feedback</MenuItem>
-            <MenuItem value="Reports">Reports</MenuItem>
-            <MenuItem value="Billing">Billing</MenuItem>
-            <MenuItem value="User Management">User Management</MenuItem>
-            <MenuItem value="Settings & RBAC">Settings & RBAC</MenuItem>
-            <MenuItem value="Masters">Masters</MenuItem>
+          <TextField select size="small" label="Module" value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)} sx={{ minWidth: 185 }}>
+            {['All', 'Authentication', 'Candidates', 'Evaluations', 'Scheduling', 'Settings & RBAC', 'Masters'].map((m) => (
+              <MenuItem key={m} value={m}>{m}</MenuItem>
+            ))}
           </TextField>
         }
       />
 
       <Drawer anchor="right" open={Boolean(selectedLog)} onClose={() => setSelectedLog(null)}>
         {selectedLog && (
-          <Box sx={{ width: { xs: 320, sm: 420 }, p: 3 }}>
-            <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
-              Audit Event — {selectedLog.id}
+          <Box sx={{ width: { xs: 320, sm: 420 }, p: 3, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>{selectedLog.action}</Typography>
+            <Typography variant="caption" className="font-mono-tabular" color="text.secondary">
+              {selectedLog.id} · {formatDateTime(selectedLog.timestamp)}
             </Typography>
-            <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-text-secondary)', display: 'block', mb: 2 }}>
-              {formatDateTime(selectedLog.timestamp)}
-            </Typography>
-            <Divider sx={{ mb: 2.5 }} />
-
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <Box>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Actor</Typography>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  {selectedLog.userName} ({ROLE_LABELS[selectedLog.userRole]})
-                </Typography>
-              </Box>
-              <Box>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Action & Module</Typography>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  {selectedLog.action} · {selectedLog.module}
-                </Typography>
-              </Box>
-              <Box>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Record Reference</Typography>
-                <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
-                  {selectedLog.recordReference}
-                </Typography>
-              </Box>
-              <Paper sx={{ p: 2, border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg-subtle)' }}>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>Previous Value</Typography>
-                <Typography variant="body2" sx={{ fontWeight: 600, mb: 1.25 }}>{selectedLog.previousValue}</Typography>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>Updated Value</Typography>
-                <Typography variant="body2" sx={{ fontWeight: 700, color: 'var(--color-success)' }}>{selectedLog.updatedValue}</Typography>
-              </Paper>
-              <Box>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Event Details</Typography>
-                <Typography variant="body2">{selectedLog.details}</Typography>
-              </Box>
-              <Box>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Source IP Address</Typography>
-                <Typography variant="body2" className="font-mono-tabular">{selectedLog.ipAddress}</Typography>
-              </Box>
-            </Box>
+            <Divider />
+            <Paper variant="outlined" sx={{ p: 1.75 }}>
+              <Typography variant="caption" color="text.secondary">Actor</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 700 }}>{selectedLog.userName} ({selectedLog.userRole})</Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>Record Reference</Typography>
+              <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 700 }}>{selectedLog.recordReference}</Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>Transition</Typography>
+              <Typography variant="body2">{selectedLog.previousValue} → <strong>{selectedLog.updatedValue}</strong></Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>Details</Typography>
+              <Typography variant="body2">{selectedLog.details}</Typography>
+            </Paper>
           </Box>
         )}
       </Drawer>

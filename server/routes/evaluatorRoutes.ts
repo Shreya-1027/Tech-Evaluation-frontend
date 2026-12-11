@@ -1,0 +1,926 @@
+import express from 'express';
+import { getDb, runInImmediateTransaction } from '../db/connection.ts';
+import {
+  assertEvaluatorOwnershipOrAdmin,
+  isAdminRole,
+  requireAuth,
+  requireRole,
+} from '../middleware/auth.ts';
+import { recordAudit } from '../services/auditService.ts';
+import { generateId, hashPassword } from '../utils/crypto.ts';
+
+export const evaluatorRouter = express.Router();
+
+const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function hydrateEvaluator(evaluatorId: string) {
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM evaluator_profiles WHERE id = ?').get(evaluatorId) as
+    | Record<string, unknown>
+    | undefined;
+  if (!row) return null;
+
+  const skillsets = db
+    .prepare(
+      `SELECT es.id, es.evaluator_id, es.skill_name, es.category, es.experience_years,
+              es.expertise_level, es.is_primary, COALESCE(sp.preference_rank, 99) as preference_rank,
+              es.created_at, es.updated_at
+       FROM evaluator_skillsets es
+       LEFT JOIN skillset_preferences sp ON sp.skillset_id = es.id
+       WHERE es.evaluator_id = ?
+       ORDER BY preference_rank ASC, es.is_primary DESC, es.experience_years DESC`
+    )
+    .all(evaluatorId) as Array<Record<string, unknown>>;
+
+  const weeklyAvailability = db
+    .prepare('SELECT * FROM evaluator_availability WHERE evaluator_id = ?')
+    .all(evaluatorId) as Array<Record<string, unknown>>;
+
+  const blockedSlots = db
+    .prepare('SELECT * FROM evaluator_blocked_slots WHERE evaluator_id = ? ORDER BY start_iso ASC')
+    .all(evaluatorId) as Array<Record<string, unknown>>;
+
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    employeeId: String(row.employee_id),
+    name: String(row.name),
+    email: String(row.email),
+    contactNumber: String(row.contact_number || ''),
+    department: String(row.department),
+    team: String(row.team),
+    market: String(row.market),
+    timezone: String(row.timezone),
+    overallExperienceYears: Number(row.overall_experience_years),
+    expertiseLevel: String(row.expertise_level),
+    workingDays: JSON.parse(String(row.working_days_json || '[]')),
+    workingHoursStart: String(row.working_hours_start),
+    workingHoursEnd: String(row.working_hours_end),
+    availabilityStatus: String(row.availability_status),
+    maxWeeklyLoad: Number(row.max_weekly_load),
+    currentLoad: Number(row.current_load),
+    ratePerEvaluation: Number(row.rate_per_evaluation),
+    currency: String(row.currency),
+    rating: Number(row.rating),
+    completedCount: Number(row.completed_count),
+    bio: String(row.bio || ''),
+    timesheetAccess: String(row.timesheet_access),
+    skillsets: skillsets.map((s) => ({
+      id: String(s.id),
+      evaluatorId: String(s.evaluator_id),
+      skillName: String(s.skill_name),
+      category: String(s.category),
+      experienceYears: Number(s.experience_years),
+      expertiseLevel: String(s.expertise_level),
+      isPrimary: Boolean(s.is_primary),
+      preferenceRank: Number(s.preference_rank),
+    })),
+    weeklyAvailability: weeklyAvailability.map((w) => ({
+      id: String(w.id),
+      dayOfWeek: String(w.day_of_week),
+      startTime: String(w.start_time),
+      endTime: String(w.end_time),
+      isAvailable: Boolean(w.is_available),
+      timezone: String(w.timezone),
+    })),
+    slots: blockedSlots.map((b) => ({
+      id: String(b.id),
+      evaluatorId: String(b.evaluator_id),
+      title: String(b.title),
+      slotType: String(b.slot_type),
+      start: String(b.start_iso),
+      end: String(b.end_iso),
+      recurring: String(b.recurring),
+      timezone: String(b.timezone),
+      evaluationId: b.evaluation_id ? String(b.evaluation_id) : undefined,
+      reason: b.reason ? String(b.reason) : undefined,
+    })),
+  };
+}
+
+evaluatorRouter.get('/', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+  if (user.role === 'EVALUATOR') {
+    if (!user.evaluatorId) {
+      res.json({ evaluators: [] });
+      return;
+    }
+    const own = hydrateEvaluator(user.evaluatorId);
+    res.json({ evaluators: own ? [own] : [] });
+    return;
+  }
+
+  if (!isAdminRole(user.role) && user.role !== 'RECRUITER') {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  const rows = db.prepare('SELECT id FROM evaluator_profiles ORDER BY name ASC').all() as Array<{ id: string }>;
+  const evaluators = rows.map((r) => hydrateEvaluator(r.id)).filter(Boolean);
+  res.json({ evaluators });
+});
+
+evaluatorRouter.get('/:id', requireAuth, (req, res) => {
+  const id = String(req.params.id);
+  if (!assertEvaluatorOwnershipOrAdmin(req, id)) {
+    res.status(403).json({ error: 'Forbidden: you can only view your own evaluator profile.' });
+    return;
+  }
+  const ev = hydrateEvaluator(id);
+  if (!ev) {
+    res.status(404).json({ error: 'Evaluator not found.' });
+    return;
+  }
+  res.json({ evaluator: ev });
+});
+
+evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (req, res) => {
+  const body = req.body as {
+    name?: string;
+    email?: string;
+    employeeId?: string;
+    contactNumber?: string;
+    department?: string;
+    team?: string;
+    market?: string;
+    timezone?: string;
+    overallExperienceYears?: number;
+    expertiseLevel?: string;
+    workingDays?: string[];
+    workingHoursStart?: string;
+    workingHoursEnd?: string;
+    availabilityStatus?: string;
+    bio?: string;
+    skillsets?: Array<{
+      skillName: string;
+      category?: string;
+      experienceYears: number;
+      expertiseLevel: string;
+      isPrimary?: boolean;
+      preferenceRank?: number;
+    }>;
+  };
+
+  if (!body.name?.trim() || !body.email?.includes('@')) {
+    res.status(400).json({ error: 'Valid evaluator name and email are required.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const userId = generateId('USR');
+  const evaluatorId = generateId('EV');
+  const employeeId = body.employeeId?.trim() || `EMP-${Date.now().toString().slice(-5)}`;
+  const username = body.email.split('@')[0].toLowerCase().replace(/[^a-z0-9.]/g, '') + '.' + Date.now().toString().slice(-3);
+  const initials = body.name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p.charAt(0).toUpperCase())
+    .join('');
+
+  try {
+    runInImmediateTransaction((tx) => {
+      tx.prepare(`
+        INSERT INTO users (
+          id, name, email, username, password_hash, role, active, avatar_initials,
+          phone, timezone, assigned_departments_json, assigned_teams_json,
+          assigned_clients_json, assigned_markets_json, mfa_enabled, last_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 'EVALUATOR', 1, ?, ?, ?, ?, '[]', '[]', ?, 0, ?, ?, ?)
+      `).run(
+        userId,
+        body.name!.trim(),
+        body.email!.trim().toLowerCase(),
+        username,
+        hashPassword('demo1234'),
+        initials || 'EV',
+        body.contactNumber || '',
+        body.timezone || 'Asia/Kolkata',
+        JSON.stringify([body.department || 'Backend Engineering']),
+        JSON.stringify([body.market || 'Domestic']),
+        now,
+        now,
+        now
+      );
+
+      const workingDays = body.workingDays?.length ? body.workingDays : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+      tx.prepare(`
+        INSERT INTO evaluator_profiles (
+          id, user_id, employee_id, name, email, contact_number, department, team, market, timezone,
+          overall_experience_years, expertise_level, working_days_json, working_hours_start, working_hours_end,
+          availability_status, bio, timesheet_access, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'write', ?, ?)
+      `).run(
+        evaluatorId,
+        userId,
+        employeeId,
+        body.name!.trim(),
+        body.email!.trim().toLowerCase(),
+        body.contactNumber || '',
+        body.department || 'Backend Engineering',
+        body.team || 'Core APIs',
+        body.market || 'Domestic',
+        body.timezone || 'Asia/Kolkata',
+        Number(body.overallExperienceYears ?? 5),
+        body.expertiseLevel || 'Advanced',
+        JSON.stringify(workingDays),
+        body.workingHoursStart || '09:30',
+        body.workingHoursEnd || '18:30',
+        body.availabilityStatus || 'Available',
+        body.bio || '',
+        now,
+        now
+      );
+
+      if (body.skillsets?.length) {
+        let rank = 1;
+        for (const sk of body.skillsets) {
+          const skId = generateId('ES');
+          tx.prepare(`
+            INSERT INTO evaluator_skillsets (
+              id, evaluator_id, skill_name, category, experience_years, expertise_level, is_primary, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(
+            skId,
+            evaluatorId,
+            sk.skillName.trim(),
+            sk.category || 'Backend',
+            Number(sk.experienceYears ?? 1),
+            sk.expertiseLevel || 'Intermediate',
+            sk.isPrimary === false ? 0 : 1,
+            now,
+            now
+          );
+          tx.prepare(
+            'INSERT INTO skillset_preferences (id, evaluator_id, skillset_id, preference_rank, updated_at) VALUES (?, ?, ?, ?, ?)'
+          ).run(generateId('PREF'), evaluatorId, skId, sk.preferenceRank ?? rank, now);
+          rank++;
+        }
+      }
+
+      for (const day of ALL_DAYS) {
+        tx.prepare(`
+          INSERT INTO evaluator_availability (id, evaluator_id, day_of_week, start_time, end_time, is_available, timezone, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          generateId('WKD'),
+          evaluatorId,
+          day,
+          body.workingHoursStart || '09:30',
+          body.workingHoursEnd || '18:30',
+          workingDays.includes(day) ? 1 : 0,
+          body.timezone || 'Asia/Kolkata',
+          now
+        );
+      }
+
+      recordAudit(
+        {
+          userId: req.authUser!.id,
+          userName: req.authUser!.name,
+          userRole: req.authUser!.role,
+          action: 'Evaluator Created',
+          module: 'Evaluations',
+          recordReference: evaluatorId,
+          previousValue: '—',
+          updatedValue: body.name!.trim(),
+          details: `Created evaluator profile ${body.name!.trim()} (${employeeId})`,
+        },
+        tx
+      );
+    });
+
+    res.status(201).json({ evaluator: hydrateEvaluator(evaluatorId) });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to create evaluator.' });
+  }
+});
+
+evaluatorRouter.patch('/:id', requireAuth, (req, res) => {
+  const id = String(req.params.id);
+  if (!assertEvaluatorOwnershipOrAdmin(req, id)) {
+    res.status(403).json({ error: 'Forbidden: cannot modify another evaluator profile.' });
+    return;
+  }
+
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM evaluator_profiles WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Evaluator not found.' });
+    return;
+  }
+
+  const body = req.body as Partial<{
+    name: string;
+    contactNumber: string;
+    department: string;
+    team: string;
+    timezone: string;
+    overallExperienceYears: number;
+    expertiseLevel: string;
+    workingDays: string[];
+    workingHoursStart: string;
+    workingHoursEnd: string;
+    availabilityStatus: string;
+    bio: string;
+  }>;
+
+  const now = new Date().toISOString();
+  const nextName = body.name?.trim() || String(existing.name);
+  const nextPhone = body.contactNumber !== undefined ? body.contactNumber.trim() : String(existing.contact_number);
+  const nextTimezone = body.timezone || String(existing.timezone);
+  const nextStatus = body.availabilityStatus || String(existing.availability_status);
+
+  runInImmediateTransaction((tx) => {
+    tx.prepare(`
+      UPDATE evaluator_profiles
+      SET name = ?, contact_number = ?, department = ?, team = ?, timezone = ?,
+          overall_experience_years = ?, expertise_level = ?, working_days_json = ?,
+          working_hours_start = ?, working_hours_end = ?, availability_status = ?,
+          bio = ?, updated_at = ?
+      WHERE id = ?
+    `).run(
+      nextName,
+      nextPhone,
+      body.department || String(existing.department),
+      body.team || String(existing.team),
+      nextTimezone,
+      body.overallExperienceYears ?? Number(existing.overall_experience_years),
+      body.expertiseLevel || String(existing.expertise_level),
+      body.workingDays ? JSON.stringify(body.workingDays) : String(existing.working_days_json),
+      body.workingHoursStart || String(existing.working_hours_start),
+      body.workingHoursEnd || String(existing.working_hours_end),
+      nextStatus,
+      body.bio !== undefined ? body.bio : String(existing.bio),
+      now,
+      id
+    );
+
+    tx.prepare('UPDATE users SET name = ?, phone = ?, timezone = ?, updated_at = ? WHERE id = ?').run(
+      nextName,
+      nextPhone,
+      nextTimezone,
+      now,
+      String(existing.user_id)
+    );
+
+    recordAudit(
+      {
+        userId: req.authUser!.id,
+        userName: req.authUser!.name,
+        userRole: req.authUser!.role,
+        action: 'Evaluator Profile Updated',
+        module: 'Evaluations',
+        recordReference: id,
+        previousValue: `${String(existing.name)} (${String(existing.availability_status)})`,
+        updatedValue: `${nextName} (${nextStatus})`,
+        details: `Updated evaluator profile ${id}`,
+      },
+      tx
+    );
+  });
+
+  res.json({ evaluator: hydrateEvaluator(id) });
+});
+
+evaluatorRouter.delete('/:id', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (req, res) => {
+  const id = String(req.params.id);
+  const db = getDb();
+  const existing = db.prepare('SELECT name FROM evaluator_profiles WHERE id = ?').get(id) as { name: string } | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Evaluator not found.' });
+    return;
+  }
+  db.prepare('DELETE FROM evaluator_profiles WHERE id = ?').run(id);
+  recordAudit({
+    userId: req.authUser!.id,
+    userName: req.authUser!.name,
+    userRole: req.authUser!.role,
+    action: 'Evaluator Removed',
+    module: 'Evaluations',
+    recordReference: id,
+    previousValue: existing.name,
+    updatedValue: 'Deleted',
+    details: `Removed evaluator ${existing.name}`,
+  });
+  res.json({ ok: true });
+});
+
+// ---------- Skillset & Preference Management ----------
+
+evaluatorRouter.post('/:id/skillsets', requireAuth, (req, res) => {
+  const evaluatorId = String(req.params.id);
+  if (!assertEvaluatorOwnershipOrAdmin(req, evaluatorId)) {
+    res.status(403).json({ error: 'Forbidden: cannot modify another evaluator skillsets.' });
+    return;
+  }
+  const { skillName, category, experienceYears, expertiseLevel, isPrimary, preferenceRank } = req.body as {
+    skillName?: string;
+    category?: string;
+    experienceYears?: number;
+    expertiseLevel?: string;
+    isPrimary?: boolean;
+    preferenceRank?: number;
+  };
+
+  if (!skillName?.trim() || experienceYears === undefined || experienceYears < 0) {
+    res.status(400).json({ error: 'Valid skillName and non-negative experienceYears are required.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const skillId = generateId('ES');
+
+  try {
+    runInImmediateTransaction((tx) => {
+      const existingMax = (
+        tx
+          .prepare('SELECT COALESCE(MAX(preference_rank), 0) as maxRank FROM skillset_preferences WHERE evaluator_id = ?')
+          .get(evaluatorId) as { maxRank: number }
+      ).maxRank;
+
+      tx.prepare(`
+        INSERT INTO evaluator_skillsets (
+          id, evaluator_id, skill_name, category, experience_years, expertise_level, is_primary, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        skillId,
+        evaluatorId,
+        skillName.trim(),
+        category || 'Backend',
+        Number(experienceYears),
+        expertiseLevel || 'Intermediate',
+        isPrimary === false ? 0 : 1,
+        now,
+        now
+      );
+
+      const targetRank = preferenceRank && preferenceRank >= 1 ? Math.min(preferenceRank, existingMax + 1) : existingMax + 1;
+      if (targetRank <= existingMax) {
+        // Shift ranks >= targetRank up cleanly using negative temporary ranks
+        const toShift = tx
+          .prepare('SELECT id, preference_rank FROM skillset_preferences WHERE evaluator_id = ? AND preference_rank >= ? ORDER BY preference_rank DESC')
+          .all(evaluatorId, targetRank) as Array<{ id: string; preference_rank: number }>;
+        for (const r of toShift) {
+          tx.prepare('UPDATE skillset_preferences SET preference_rank = ? WHERE id = ?').run(r.preference_rank + 1, r.id);
+        }
+      }
+
+      tx.prepare(
+        'INSERT INTO skillset_preferences (id, evaluator_id, skillset_id, preference_rank, updated_at) VALUES (?, ?, ?, ?, ?)'
+      ).run(generateId('PREF'), evaluatorId, skillId, targetRank, now);
+
+      recordAudit(
+        {
+          userId: req.authUser!.id,
+          userName: req.authUser!.name,
+          userRole: req.authUser!.role,
+          action: 'Skillset Added',
+          module: 'Evaluations',
+          recordReference: evaluatorId,
+          previousValue: '—',
+          updatedValue: `${skillName.trim()} (${experienceYears}y, ${expertiseLevel || 'Intermediate'}, Rank #${targetRank})`,
+          details: `Added skillset ${skillName.trim()} to evaluator ${evaluatorId}`,
+        },
+        tx
+      );
+    });
+
+    res.status(201).json({ evaluator: hydrateEvaluator(evaluatorId), skillId });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to add skillset.' });
+  }
+});
+
+evaluatorRouter.patch('/:id/skillsets/:skillId', requireAuth, (req, res) => {
+  const evaluatorId = String(req.params.id);
+  const skillId = String(req.params.skillId);
+  if (!assertEvaluatorOwnershipOrAdmin(req, evaluatorId)) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  const db = getDb();
+  const existing = db
+    .prepare('SELECT * FROM evaluator_skillsets WHERE id = ? AND evaluator_id = ?')
+    .get(skillId, evaluatorId) as Record<string, unknown> | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Skillset not found.' });
+    return;
+  }
+
+  const { skillName, category, experienceYears, expertiseLevel, isPrimary } = req.body as Partial<{
+    skillName: string;
+    category: string;
+    experienceYears: number;
+    expertiseLevel: string;
+    isPrimary: boolean;
+  }>;
+
+  if (experienceYears !== undefined && experienceYears < 0) {
+    res.status(400).json({ error: 'Experience years must be non-negative.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE evaluator_skillsets
+    SET skill_name = ?, category = ?, experience_years = ?, expertise_level = ?, is_primary = ?, updated_at = ?
+    WHERE id = ? AND evaluator_id = ?
+  `).run(
+    skillName?.trim() || String(existing.skill_name),
+    category || String(existing.category),
+    experienceYears ?? Number(existing.experience_years),
+    expertiseLevel || String(existing.expertise_level),
+    isPrimary !== undefined ? (isPrimary ? 1 : 0) : Number(existing.is_primary),
+    now,
+    skillId,
+    evaluatorId
+  );
+
+  recordAudit({
+    userId: req.authUser!.id,
+    userName: req.authUser!.name,
+    userRole: req.authUser!.role,
+    action: 'Skillset Updated',
+    module: 'Evaluations',
+    recordReference: evaluatorId,
+    previousValue: `${String(existing.skill_name)} (${existing.experience_years}y ${existing.expertise_level})`,
+    updatedValue: `${skillName?.trim() || String(existing.skill_name)} (${experienceYears ?? existing.experience_years}y ${expertiseLevel || existing.expertise_level})`,
+    details: `Updated skillset ${skillId} for evaluator ${evaluatorId}`,
+  });
+
+  res.json({ evaluator: hydrateEvaluator(evaluatorId) });
+});
+
+evaluatorRouter.delete('/:id/skillsets/:skillId', requireAuth, (req, res) => {
+  const evaluatorId = String(req.params.id);
+  const skillId = String(req.params.skillId);
+  if (!assertEvaluatorOwnershipOrAdmin(req, evaluatorId)) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  const db = getDb();
+  const existing = db
+    .prepare('SELECT skill_name FROM evaluator_skillsets WHERE id = ? AND evaluator_id = ?')
+    .get(skillId, evaluatorId) as { skill_name: string } | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Skillset not found.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  runInImmediateTransaction((tx) => {
+    tx.prepare('DELETE FROM evaluator_skillsets WHERE id = ? AND evaluator_id = ?').run(skillId, evaluatorId);
+    // Re-number remaining preference ranks 1..N cleanly
+    const remaining = tx
+      .prepare('SELECT skillset_id FROM skillset_preferences WHERE evaluator_id = ? ORDER BY preference_rank ASC')
+      .all(evaluatorId) as Array<{ skillset_id: string }>;
+    tx.prepare('DELETE FROM skillset_preferences WHERE evaluator_id = ?').run(evaluatorId);
+    const insPref = tx.prepare(
+      'INSERT INTO skillset_preferences (id, evaluator_id, skillset_id, preference_rank, updated_at) VALUES (?, ?, ?, ?, ?)'
+    );
+    remaining.forEach((r, idx) => {
+      insPref.run(generateId('PREF'), evaluatorId, r.skillset_id, idx + 1, now);
+    });
+
+    recordAudit(
+      {
+        userId: req.authUser!.id,
+        userName: req.authUser!.name,
+        userRole: req.authUser!.role,
+        action: 'Skillset Removed',
+        module: 'Evaluations',
+        recordReference: evaluatorId,
+        previousValue: existing.skill_name,
+        updatedValue: 'Removed',
+        details: `Removed skillset ${existing.skill_name} from evaluator ${evaluatorId}`,
+      },
+      tx
+    );
+  });
+
+  res.json({ evaluator: hydrateEvaluator(evaluatorId) });
+});
+
+evaluatorRouter.put('/:id/skillsets/preferences', requireAuth, (req, res) => {
+  const evaluatorId = String(req.params.id);
+  if (!assertEvaluatorOwnershipOrAdmin(req, evaluatorId)) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+  const { orderedSkillsetIds } = req.body as { orderedSkillsetIds?: string[] };
+  if (!Array.isArray(orderedSkillsetIds) || orderedSkillsetIds.length === 0) {
+    res.status(400).json({ error: 'orderedSkillsetIds array is required.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  runInImmediateTransaction((tx) => {
+    const owned = tx
+      .prepare('SELECT id FROM evaluator_skillsets WHERE evaluator_id = ?')
+      .all(evaluatorId) as Array<{ id: string }>;
+    const ownedIds = new Set(owned.map((o) => o.id));
+    for (const sid of orderedSkillsetIds) {
+      if (!ownedIds.has(sid)) {
+        throw new Error(`Skillset ${sid} does not belong to evaluator ${evaluatorId}`);
+      }
+    }
+
+    // Include any unlisted skills at the end so uniqueness is never violated
+    const fullOrder = [...orderedSkillsetIds, ...owned.map((o) => o.id).filter((id) => !orderedSkillsetIds.includes(id))];
+
+    tx.prepare('DELETE FROM skillset_preferences WHERE evaluator_id = ?').run(evaluatorId);
+    const ins = tx.prepare(
+      'INSERT INTO skillset_preferences (id, evaluator_id, skillset_id, preference_rank, updated_at) VALUES (?, ?, ?, ?, ?)'
+    );
+    fullOrder.forEach((sid, idx) => {
+      ins.run(generateId('PREF'), evaluatorId, sid, idx + 1, now);
+    });
+
+    recordAudit(
+      {
+        userId: req.authUser!.id,
+        userName: req.authUser!.name,
+        userRole: req.authUser!.role,
+        action: 'Skillset Preferences Reordered',
+        module: 'Evaluations',
+        recordReference: evaluatorId,
+        previousValue: 'Previous Priority Order',
+        updatedValue: `Top #1: ${fullOrder[0]}`,
+        details: `Updated skillset preference rankings for evaluator ${evaluatorId}`,
+      },
+      tx
+    );
+  });
+
+  res.json({ evaluator: hydrateEvaluator(evaluatorId) });
+});
+
+// ---------- Availability Management ----------
+
+evaluatorRouter.get('/:id/availability', requireAuth, (req, res) => {
+  const evaluatorId = String(req.params.id);
+  if (!assertEvaluatorOwnershipOrAdmin(req, evaluatorId)) {
+    res.status(403).json({ error: 'Forbidden: cannot access another evaluator availability.' });
+    return;
+  }
+  const ev = hydrateEvaluator(evaluatorId);
+  if (!ev) {
+    res.status(404).json({ error: 'Evaluator not found.' });
+    return;
+  }
+  res.json({
+    evaluatorId: ev.id,
+    availabilityStatus: ev.availabilityStatus,
+    timezone: ev.timezone,
+    weeklyAvailability: ev.weeklyAvailability,
+    slots: ev.slots,
+  });
+});
+
+evaluatorRouter.put('/:id/availability/weekly', requireAuth, (req, res) => {
+  const evaluatorId = String(req.params.id);
+  if (!assertEvaluatorOwnershipOrAdmin(req, evaluatorId)) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  const { availabilityStatus, timezone, days } = req.body as {
+    availabilityStatus?: 'Available' | 'Unavailable' | 'Busy';
+    timezone?: string;
+    days?: Array<{ dayOfWeek: string; startTime: string; endTime: string; isAvailable: boolean }>;
+  };
+
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM evaluator_profiles WHERE id = ?').get(evaluatorId) as Record<string, unknown> | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Evaluator not found.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const nextTz = timezone || String(existing.timezone);
+  const nextStatus = availabilityStatus || String(existing.availability_status);
+
+  runInImmediateTransaction((tx) => {
+    if (days && Array.isArray(days)) {
+      const workingDays: string[] = [];
+      for (const d of days) {
+        if (!ALL_DAYS.includes(d.dayOfWeek)) continue;
+        if (d.isAvailable) workingDays.push(d.dayOfWeek);
+        tx.prepare(`
+          INSERT INTO evaluator_availability (id, evaluator_id, day_of_week, start_time, end_time, is_available, timezone, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(evaluator_id, day_of_week) DO UPDATE SET
+            start_time = excluded.start_time,
+            end_time = excluded.end_time,
+            is_available = excluded.is_available,
+            timezone = excluded.timezone,
+            updated_at = excluded.updated_at
+        `).run(generateId('WKD'), evaluatorId, d.dayOfWeek, d.startTime, d.endTime, d.isAvailable ? 1 : 0, nextTz, now);
+      }
+
+      const firstAvail = days.find((d) => d.isAvailable);
+      tx.prepare(`
+        UPDATE evaluator_profiles
+        SET availability_status = ?, timezone = ?, working_days_json = ?,
+            working_hours_start = COALESCE(?, working_hours_start),
+            working_hours_end = COALESCE(?, working_hours_end),
+            updated_at = ?
+        WHERE id = ?
+      `).run(
+        nextStatus,
+        nextTz,
+        JSON.stringify(workingDays),
+        firstAvail?.startTime || null,
+        firstAvail?.endTime || null,
+        now,
+        evaluatorId
+      );
+    } else {
+      tx.prepare('UPDATE evaluator_profiles SET availability_status = ?, timezone = ?, updated_at = ? WHERE id = ?').run(
+        nextStatus,
+        nextTz,
+        now,
+        evaluatorId
+      );
+    }
+
+    recordAudit(
+      {
+        userId: req.authUser!.id,
+        userName: req.authUser!.name,
+        userRole: req.authUser!.role,
+        action: isAdminRole(req.authUser!.role) && req.authUser!.evaluatorId !== evaluatorId
+          ? 'Admin Override: Evaluator Availability Updated'
+          : 'Evaluator Availability Updated',
+        module: 'Scheduling',
+        recordReference: evaluatorId,
+        previousValue: String(existing.availability_status),
+        updatedValue: nextStatus,
+        details: `Updated weekly working schedule & status (${nextStatus}) for evaluator ${evaluatorId}`,
+      },
+      tx
+    );
+  });
+
+  res.json({ evaluator: hydrateEvaluator(evaluatorId) });
+});
+
+evaluatorRouter.post('/:id/availability/slots', requireAuth, (req, res) => {
+  const evaluatorId = String(req.params.id);
+  if (!assertEvaluatorOwnershipOrAdmin(req, evaluatorId)) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  const { title, slotType, start, end, recurring, timezone, reason } = req.body as {
+    title?: string;
+    slotType?: 'available' | 'unavailable' | 'leave' | 'holiday';
+    start?: string;
+    end?: string;
+    recurring?: 'none' | 'weekly';
+    timezone?: string;
+    reason?: string;
+  };
+
+  if (!start || !end || new Date(end) <= new Date(start)) {
+    res.status(400).json({ error: 'Valid start and end ISO timestamps (end > start) are required.' });
+    return;
+  }
+  const type = slotType || 'available';
+  if (!['available', 'unavailable', 'leave', 'holiday'].includes(type)) {
+    res.status(400).json({ error: 'Invalid slotType.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const slotId = generateId('AV');
+  const startMs = new Date(start).getTime();
+  const endMs = new Date(end).getTime();
+
+  try {
+    runInImmediateTransaction((tx) => {
+      // Prevent silently blocking over an existing scheduled interview (Rule 5.3)
+      if (type !== 'available') {
+        const overlappingInterviews = tx
+          .prepare(
+            `SELECT i.id, c.name as candidate_name, i.scheduled_start, i.scheduled_end
+             FROM interview_schedules i
+             JOIN candidates c ON c.id = i.candidate_id
+             WHERE i.evaluator_id = ? AND i.status NOT IN ('Cancelled', 'No Show')
+               AND i.scheduled_start IS NOT NULL AND i.scheduled_end IS NOT NULL`
+          )
+          .all(evaluatorId) as Array<{ id: string; candidate_name: string; scheduled_start: string; scheduled_end: string }>;
+
+        for (const iv of overlappingInterviews) {
+          const ivStart = new Date(iv.scheduled_start).getTime();
+          const ivEnd = new Date(iv.scheduled_end).getTime();
+          if (startMs < ivEnd && endMs > ivStart) {
+            throw new Error(
+              `Cannot block time over scheduled interview ${iv.id} (${iv.candidate_name}). Reschedule or cancel the interview first.`
+            );
+          }
+        }
+      }
+
+      tx.prepare(`
+        INSERT INTO evaluator_blocked_slots (
+          id, evaluator_id, title, slot_type, start_iso, end_iso, recurring, timezone,
+          evaluation_id, reason, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+      `).run(
+        slotId,
+        evaluatorId,
+        title?.trim() || (type === 'available' ? 'Available Slot' : `Blocked (${type})`),
+        type,
+        start,
+        end,
+        recurring || 'none',
+        timezone || 'UTC',
+        reason || '',
+        req.authUser!.name,
+        now
+      );
+
+      // Also mirror on calendar_events
+      tx.prepare(`
+        INSERT INTO calendar_events (
+          id, interview_id, evaluator_id, client_id, client_name, title, event_type,
+          start_iso, end_iso, status, meeting_platform, meeting_link, created_at, updated_at
+        ) VALUES (?, NULL, ?, NULL, '', ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+      `).run(
+        `CAL-${slotId}`,
+        evaluatorId,
+        title?.trim() || type,
+        type,
+        start,
+        end,
+        type === 'available' ? 'Available' : 'Unavailable',
+        now,
+        now
+      );
+
+      recordAudit(
+        {
+          userId: req.authUser!.id,
+          userName: req.authUser!.name,
+          userRole: req.authUser!.role,
+          action: `Availability Slot Added (${type})`,
+          module: 'Scheduling',
+          recordReference: slotId,
+          previousValue: '—',
+          updatedValue: `${start} -> ${end}`,
+          details: `Added ${type} slot for evaluator ${evaluatorId}`,
+        },
+        tx
+      );
+    });
+
+    res.status(201).json({ evaluator: hydrateEvaluator(evaluatorId), slotId });
+  } catch (err) {
+    res.status(409).json({ error: err instanceof Error ? err.message : 'Slot conflict detected.' });
+  }
+});
+
+evaluatorRouter.delete('/:id/availability/slots/:slotId', requireAuth, (req, res) => {
+  const evaluatorId = String(req.params.id);
+  const slotId = String(req.params.slotId);
+  if (!assertEvaluatorOwnershipOrAdmin(req, evaluatorId)) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  const db = getDb();
+  const slot = db
+    .prepare('SELECT * FROM evaluator_blocked_slots WHERE id = ? AND evaluator_id = ?')
+    .get(slotId, evaluatorId) as { id: string; slot_type: string; title: string } | undefined;
+
+  if (!slot) {
+    res.status(404).json({ error: 'Slot not found.' });
+    return;
+  }
+  if (slot.slot_type === 'booked') {
+    res.status(409).json({ error: 'Booked interview reservations cannot be removed directly. Cancel or reschedule the interview.' });
+    return;
+  }
+
+  db.prepare('DELETE FROM evaluator_blocked_slots WHERE id = ?').run(slotId);
+  db.prepare('DELETE FROM calendar_events WHERE id = ?').run(`CAL-${slotId}`);
+
+  recordAudit({
+    userId: req.authUser!.id,
+    userName: req.authUser!.name,
+    userRole: req.authUser!.role,
+    action: 'Availability Slot Removed',
+    module: 'Scheduling',
+    recordReference: slotId,
+    previousValue: slot.title,
+    updatedValue: 'Removed',
+    details: `Removed availability slot ${slotId} for evaluator ${evaluatorId}`,
+  });
+
+  res.json({ evaluator: hydrateEvaluator(evaluatorId) });
+});

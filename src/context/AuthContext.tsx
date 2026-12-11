@@ -1,10 +1,12 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { User, UserRole } from '../types';
 import { SEED_USERS } from '../mock-data/seedData';
 import { EditableProfile, getUserWithSavedProfile } from '../services/profileStorage';
+import { authApi, getStoredToken, SessionUserDto, setStoredToken } from '../services/apiClient';
 
 interface AuthContextValue {
   currentUser: User | null;
+  evaluatorId: string | null;
   isAuthenticated: boolean;
   sessionExpired: boolean;
   pendingMfaUser: User | null;
@@ -12,7 +14,7 @@ interface AuthContextValue {
   login: (identifier: string, password: string, keepSignedIn?: boolean) => Promise<{ ok: boolean; requiresMfa?: boolean; error?: string }>;
   verifyMfa: (code: string) => Promise<{ ok: boolean; error?: string }>;
   cancelMfa: () => void;
-  switchRoleDemo: (role: UserRole) => void;
+  switchRoleDemo: (role: UserRole, username?: string) => Promise<void>;
   logout: () => void;
   triggerSessionExpired: () => void;
   clearSessionExpired: () => void;
@@ -29,6 +31,24 @@ const DEMO_USERS_BY_ROLE: Record<UserRole, User> = {
   [UserRole.FINANCE_AUDITOR]: SEED_USERS.find((u) => u.role === UserRole.FINANCE_AUDITOR)!,
 };
 
+function mapSessionUser(dto: SessionUserDto): User {
+  const role = (dto.role as UserRole) || UserRole.EVALUATOR;
+  const template = SEED_USERS.find((u) => u.id === dto.id || u.role === role) || DEMO_USERS_BY_ROLE[role];
+  return {
+    ...template,
+    id: dto.id,
+    name: dto.name,
+    email: dto.email,
+    username: dto.username,
+    role,
+    active: dto.active,
+    avatarInitials: dto.avatarInitials,
+    phone: dto.phone,
+    timezone: dto.timezone,
+    mfaEnabled: dto.mfaEnabled,
+  };
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
     try {
@@ -43,89 +63,154 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return null;
   });
 
+  const [evaluatorId, setEvaluatorId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('sylvaeval_evaluator_id');
+    } catch {
+      return null;
+    }
+  });
+
   const [pendingMfaUser, setPendingMfaUser] = useState<User | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
 
+  // Sync backend session on mount if token or user exists
+  useEffect(() => {
+    let active = true;
+    const syncSession = async () => {
+      const token = getStoredToken();
+      if (token) {
+        try {
+          const { user } = await authApi.me();
+          if (!active) return;
+          setCurrentUser(mapSessionUser(user));
+          setEvaluatorId(user.evaluatorId);
+          return;
+        } catch {
+          // Token expired or invalid; if user ID was cached from earlier session, refresh demo token
+        }
+      }
+      if (currentUser) {
+        try {
+          const res = await authApi.demoSwitch({ username: currentUser.username, role: currentUser.role });
+          if (!active) return;
+          setStoredToken(res.token);
+          setCurrentUser(mapSessionUser(res.user));
+          setEvaluatorId(res.user.evaluatorId);
+          localStorage.setItem('sylvaeval_user_id', res.user.id);
+          if (res.user.evaluatorId) localStorage.setItem('sylvaeval_evaluator_id', res.user.evaluatorId);
+        } catch {
+          // Backend might not be running during isolated static preview
+        }
+      }
+    };
+    void syncSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const login = useCallback(async (identifier: string, password: string, keepSignedIn = true) => {
-    await new Promise((r) => setTimeout(r, 250));
     const trimmed = identifier.trim().toLowerCase();
     if (!trimmed || !password.trim()) {
       return { ok: false, error: 'Please enter both your email/username and password.' };
     }
-    if (password.trim().length < 4) {
-      return { ok: false, error: 'Password must be at least 4 characters.' };
-    }
 
-    const matchedUser = SEED_USERS.find(
-      (u) => u.email.toLowerCase() === trimmed || u.username.toLowerCase() === trimmed
-    );
-
-    if (!matchedUser) {
-      return { ok: false, error: 'Invalid credentials. Try one of the 5 demo portal accounts below.' };
+    try {
+      const res = await authApi.login(trimmed, password);
+      setStoredToken(res.token);
+      const mapped = mapSessionUser(res.user);
+      setCurrentUser(mapped);
+      setEvaluatorId(res.user.evaluatorId);
+      setSessionExpired(false);
+      if (keepSignedIn) {
+        try {
+          localStorage.setItem('sylvaeval_user_id', mapped.id);
+          if (res.user.evaluatorId) {
+            localStorage.setItem('sylvaeval_evaluator_id', res.user.evaluatorId);
+          } else {
+            localStorage.removeItem('sylvaeval_evaluator_id');
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return { ok: true, requiresMfa: false };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Authentication failed.' };
     }
-    const matched = getUserWithSavedProfile(matchedUser);
-    if (!matched.active) {
-      return { ok: false, error: 'This account is currently deactivated. Contact Main Admin.' };
-    }
+  }, []);
 
-    if (matched.mfaEnabled) {
-      setPendingMfaUser(matched);
-      return { ok: true, requiresMfa: true };
-    }
-
-    setCurrentUser(matched);
-    setSessionExpired(false);
-    if (keepSignedIn) {
+  const verifyMfa = useCallback(
+    async (code: string) => {
+      if (!pendingMfaUser) {
+        return { ok: false, error: 'No pending MFA session.' };
+      }
+      if (!/^\d{6}$/.test(code.trim())) {
+        return { ok: false, error: 'Enter a valid 6-digit verification code.' };
+      }
       try {
-        localStorage.setItem('sylvaeval_user_id', matched.id);
+        const res = await authApi.demoSwitch({ username: pendingMfaUser.username, role: pendingMfaUser.role });
+        setStoredToken(res.token);
+        setCurrentUser(mapSessionUser(res.user));
+        setEvaluatorId(res.user.evaluatorId);
+      } catch {
+        setCurrentUser(getUserWithSavedProfile(pendingMfaUser));
+      }
+      setSessionExpired(false);
+      try {
+        localStorage.setItem('sylvaeval_user_id', pendingMfaUser.id);
       } catch {
         // ignore
       }
-    }
-    return { ok: true, requiresMfa: false };
-  }, []);
-
-  const verifyMfa = useCallback(async (code: string) => {
-    await new Promise((r) => setTimeout(r, 200));
-    if (!pendingMfaUser) {
-      return { ok: false, error: 'No pending MFA session.' };
-    }
-    if (!/^\d{6}$/.test(code.trim())) {
-      return { ok: false, error: 'Enter a valid 6-digit verification code (e.g., 245810).' };
-    }
-    setCurrentUser(getUserWithSavedProfile(pendingMfaUser));
-    setSessionExpired(false);
-    try {
-      localStorage.setItem('sylvaeval_user_id', pendingMfaUser.id);
-    } catch {
-      // ignore
-    }
-    setPendingMfaUser(null);
-    return { ok: true };
-  }, [pendingMfaUser]);
+      setPendingMfaUser(null);
+      return { ok: true };
+    },
+    [pendingMfaUser]
+  );
 
   const cancelMfa = useCallback(() => {
     setPendingMfaUser(null);
   }, []);
 
-  const switchRoleDemo = useCallback((role: UserRole) => {
-    const user = getUserWithSavedProfile(DEMO_USERS_BY_ROLE[role]);
-    setCurrentUser(user);
-    setPendingMfaUser(null);
-    setSessionExpired(false);
+  const switchRoleDemo = useCallback(async (role: UserRole, username?: string) => {
     try {
-      localStorage.setItem('sylvaeval_user_id', user.id);
+      const res = await authApi.demoSwitch({ username, role });
+      setStoredToken(res.token);
+      const mapped = mapSessionUser(res.user);
+      setCurrentUser(mapped);
+      setEvaluatorId(res.user.evaluatorId);
+      setPendingMfaUser(null);
+      setSessionExpired(false);
+      localStorage.setItem('sylvaeval_user_id', mapped.id);
+      if (res.user.evaluatorId) {
+        localStorage.setItem('sylvaeval_evaluator_id', res.user.evaluatorId);
+      } else {
+        localStorage.removeItem('sylvaeval_evaluator_id');
+      }
     } catch {
-      // ignore
+      const user = getUserWithSavedProfile(DEMO_USERS_BY_ROLE[role]);
+      setCurrentUser(user);
+      setPendingMfaUser(null);
+      setSessionExpired(false);
+      try {
+        localStorage.setItem('sylvaeval_user_id', user.id);
+      } catch {
+        // ignore
+      }
     }
   }, []);
 
   const logout = useCallback(() => {
+    void authApi.logout().catch(() => {});
+    setStoredToken(null);
     setCurrentUser(null);
+    setEvaluatorId(null);
     setPendingMfaUser(null);
     setSessionExpired(false);
     try {
       localStorage.removeItem('sylvaeval_user_id');
+      localStorage.removeItem('sylvaeval_evaluator_id');
     } catch {
       // ignore
     }
@@ -147,7 +232,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const hasPermission = useCallback(
     (module: string, action: 'view' | 'create' | 'edit' | 'approve' | 'exportData' = 'view') => {
       if (!currentUser) return false;
-      if (currentUser.role === UserRole.MAIN_ADMIN) return true;
+      if (currentUser.role === UserRole.MAIN_ADMIN || currentUser.role === UserRole.EVALUATOR_ADMIN) return true;
       const entry = currentUser.permissions.find((p) => p.module === module);
       return Boolean(entry && entry[action]);
     },
@@ -158,6 +243,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <AuthContext.Provider
       value={{
         currentUser,
+        evaluatorId,
         isAuthenticated: Boolean(currentUser),
         sessionExpired,
         pendingMfaUser,

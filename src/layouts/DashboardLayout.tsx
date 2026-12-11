@@ -47,6 +47,11 @@ import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
+import CodeOutlinedIcon from '@mui/icons-material/CodeOutlined';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
+import RecordVoiceOverOutlinedIcon from '@mui/icons-material/RecordVoiceOverOutlined';
+import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useAppState } from '../context/AppStateContext';
@@ -87,25 +92,27 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
       return [
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
         { label: 'Evaluators', path: '/evaluators', icon: <SupervisorAccountOutlinedIcon fontSize="small" /> },
-        { label: 'Evaluation Requests', path: '/evaluation-requests', icon: <PlaylistAddCheckOutlinedIcon fontSize="small" /> },
-        { label: 'Evaluator Availability', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
-        { label: 'Assignment Management', path: '/assignments', icon: <AssignmentTurnedInOutlinedIcon fontSize="small" /> },
-        { label: 'Evaluation Calendar', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
-        { label: 'Feedback Review', path: '/feedback-review', icon: <RateReviewOutlinedIcon fontSize="small" /> },
-        { label: 'Tech Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
-        { label: 'Approvals', path: '/approvals', icon: <VerifiedOutlinedIcon fontSize="small" /> },
-        { label: 'Reports', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
+        { label: 'Candidates', path: '/candidates', icon: <BadgeOutlinedIcon fontSize="small" /> },
+        { label: 'Skillset Management', path: '/skillsets', icon: <CodeOutlinedIcon fontSize="small" /> },
+        { label: 'Evaluator Matching', path: '/matching', icon: <AutoAwesomeOutlinedIcon fontSize="small" /> },
+        { label: 'Interview Assignments', path: '/assignments', icon: <AssignmentTurnedInOutlinedIcon fontSize="small" /> },
+        { label: 'Availability Management', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
+        { label: 'All Evaluator Calendars', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
+        { label: 'Interview Management', path: '/interviews', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
+        { label: 'Transcripts', path: '/transcripts', icon: <RecordVoiceOverOutlinedIcon fontSize="small" /> },
+        { label: 'Client Management', path: '/clients', icon: <BusinessOutlinedIcon fontSize="small" /> },
+        { label: 'Settings', path: '/settings', icon: <SettingsOutlinedIcon fontSize="small" /> },
+        { label: 'Audit Logs', path: '/audit-logs', icon: <HistoryOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.EVALUATOR:
       return [
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
-        { label: 'My Evaluations', path: '/my-evaluations', icon: <AssignmentTurnedInOutlinedIcon fontSize="small" /> },
+        { label: 'My Profile', path: '/profile', icon: <PersonOutlineIcon fontSize="small" /> },
+        { label: 'My Skillsets', path: '/my-skillsets', icon: <CodeOutlinedIcon fontSize="small" /> },
         { label: 'My Availability', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
-        { label: 'Calendar', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
-        { label: 'Submit Feedback', path: '/submit-feedback', icon: <RateReviewOutlinedIcon fontSize="small" /> },
-        { label: 'Tech Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
-        { label: 'Evaluation History', path: '/evaluation-history', icon: <HistoryOutlinedIcon fontSize="small" /> },
-        { label: 'My Profile & Preferences', path: '/profile', icon: <PersonOutlineIcon fontSize="small" /> },
+        { label: 'My Interviews', path: '/my-evaluations', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
+        { label: 'My Calendar', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
+        { label: 'My Transcripts', path: '/transcripts', icon: <RecordVoiceOverOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.FINANCE_AUDITOR:
       return [
@@ -126,9 +133,14 @@ const BREADCRUMB_TITLES: Record<string, string> = {
   candidates: 'Candidates',
   evaluators: 'Evaluators',
   departments: 'Departments & Teams',
-  clients: 'Clients & Markets',
-  calendar: 'Scheduling & Calendar',
-  assignments: 'Assignment Management',
+  clients: 'Client Management',
+  skillsets: 'Skillset Management',
+  'my-skillsets': 'My Skillsets & Preferences',
+  matching: 'Intelligent Evaluator Matching',
+  interviews: 'Interview Management',
+  transcripts: 'Question-Based Transcripts',
+  calendar: 'Calendar Management',
+  assignments: 'Interview Assignments',
   'evaluation-requests': 'Evaluation Requests',
   availability: 'Evaluator Availability',
   'feedback-review': 'Feedback Review',
@@ -593,7 +605,7 @@ export const DashboardLayout: React.FC = () => {
                 </Typography>
               </Box>
               <Divider />
-              {Object.values(UserRole).map((role) => (
+              {[UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR, UserRole.MAIN_ADMIN].map((role) => (
                 <MenuItem
                   key={role}
                   selected={currentUser?.role === role}

@@ -1,0 +1,590 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { after, before, describe, it } from 'node:test';
+
+process.env.TECH_EVAL_DB_PATH = ':memory:';
+
+import { createApp } from '../server/app.ts';
+import { closeDb, getDb } from '../server/db/connection.ts';
+import { runMigrations, seedInitialData } from '../server/db/migrate.ts';
+
+let server: http.Server;
+let baseUrl = '';
+let adminToken = '';
+let eval1Token = '';
+let eval2Token = '';
+
+async function api<T = Record<string, unknown>>(
+  path: string,
+  options: { method?: string; token?: string; body?: unknown; raw?: boolean } = {}
+): Promise<{ status: number; data: T; buffer?: Buffer; contentType?: string }> {
+  const headers: Record<string, string> = {};
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: options.method || 'GET',
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+
+  if (options.raw) {
+    const ab = await res.arrayBuffer();
+    return {
+      status: res.status,
+      data: {} as T,
+      buffer: Buffer.from(ab),
+      contentType: res.headers.get('content-type') || '',
+    };
+  }
+
+  const data = (await res.json()) as T;
+  return { status: res.status, data };
+}
+
+before(async () => {
+  runMigrations();
+  seedInitialData();
+  const app = createApp();
+  server = http.createServer(app);
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (addr && typeof addr === 'object') {
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+      }
+      resolve();
+    });
+  });
+
+  // Authenticate Admin, Evaluator 1 (EV-01), Evaluator 2 (EV-02)
+  const adminLogin = await api<{ token: string }>('/api/v1/auth/login', {
+    method: 'POST',
+    body: { identifier: 'evaladmin', password: 'demo1234' },
+  });
+  assert.equal(adminLogin.status, 200);
+  adminToken = adminLogin.data.token;
+
+  const ev1Login = await api<{ token: string }>('/api/v1/auth/login', {
+    method: 'POST',
+    body: { identifier: 'evaluator', password: 'demo1234' },
+  });
+  assert.equal(ev1Login.status, 200);
+  eval1Token = ev1Login.data.token;
+
+  const ev2Login = await api<{ token: string }>('/api/v1/auth/login', {
+    method: 'POST',
+    body: { identifier: 'priya.evaluator', password: 'demo1234' },
+  });
+  assert.equal(ev2Login.status, 200);
+  eval2Token = ev2Login.data.token;
+});
+
+after(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  closeDb();
+});
+
+describe('1. Evaluator Profile, Skillsets, Experience & Preference Ranking', () => {
+  let addedSkillId = '';
+
+  it('adds multiple skillsets with independent experience and preferences', async () => {
+    const addRes = await api<{ skillId: string; evaluator: { skillsets: Array<{ id: string; skillName: string; experienceYears: number; preferenceRank: number }> } }>(
+      '/api/v1/evaluators/EV-01/skillsets',
+      {
+        method: 'POST',
+        token: eval1Token,
+        body: {
+          skillName: 'Kubernetes',
+          category: 'Cloud & DevOps',
+          experienceYears: 2.5,
+          expertiseLevel: 'Intermediate',
+          isPrimary: false,
+        },
+      }
+    );
+    assert.equal(addRes.status, 201);
+    addedSkillId = addRes.data.skillId;
+    const added = addRes.data.evaluator.skillsets.find((s) => s.id === addedSkillId);
+    assert.ok(added);
+    assert.equal(added.experienceYears, 2.5);
+  });
+
+  it('updates individual skillset experience without affecting overall career experience', async () => {
+    const patchRes = await api<{ evaluator: { overallExperienceYears: number; skillsets: Array<{ id: string; experienceYears: number; expertiseLevel: string }> } }>(
+      `/api/v1/evaluators/EV-01/skillsets/${addedSkillId}`,
+      {
+        method: 'PATCH',
+        token: eval1Token,
+        body: { experienceYears: 4, expertiseLevel: 'Advanced' },
+      }
+    );
+    assert.equal(patchRes.status, 200);
+    const updated = patchRes.data.evaluator.skillsets.find((s) => s.id === addedSkillId);
+    assert.equal(updated?.experienceYears, 4);
+    assert.equal(updated?.expertiseLevel, 'Advanced');
+    assert.equal(patchRes.data.evaluator.overallExperienceYears, 11);
+  });
+
+  it('reorders skillset preferences cleanly and ranks #1 highest priority', async () => {
+    const current = await api<{ evaluator: { skillsets: Array<{ id: string }> } }>('/api/v1/evaluators/EV-01', {
+      token: eval1Token,
+    });
+    const ids = current.data.evaluator.skillsets.map((s) => s.id);
+    const reordered = [addedSkillId, ...ids.filter((id) => id !== addedSkillId)];
+
+    const reorderRes = await api<{ evaluator: { skillsets: Array<{ id: string; preferenceRank: number }> } }>(
+      '/api/v1/evaluators/EV-01/skillsets/preferences',
+      {
+        method: 'PUT',
+        token: eval1Token,
+        body: { orderedSkillsetIds: reordered },
+      }
+    );
+    assert.equal(reorderRes.status, 200);
+    assert.equal(reorderRes.data.evaluator.skillsets[0].id, addedSkillId);
+    assert.equal(reorderRes.data.evaluator.skillsets[0].preferenceRank, 1);
+
+    // Restore Python (ES-01) back to #1 before matching tests
+    const restored = ['ES-01', ...reordered.filter((id) => id !== 'ES-01')];
+    await api('/api/v1/evaluators/EV-01/skillsets/preferences', {
+      method: 'PUT',
+      token: eval1Token,
+      body: { orderedSkillsetIds: restored },
+    });
+  });
+
+  it('removes a skillset and compacts remaining preference ranks', async () => {
+    const delRes = await api<{ evaluator: { skillsets: Array<{ id: string; preferenceRank: number }> } }>(
+      `/api/v1/evaluators/EV-01/skillsets/${addedSkillId}`,
+      { method: 'DELETE', token: eval1Token }
+    );
+    assert.equal(delRes.status, 200);
+    assert.ok(!delRes.data.evaluator.skillsets.some((s) => s.id === addedSkillId));
+    const ranks = delRes.data.evaluator.skillsets.map((s) => s.preferenceRank);
+    assert.deepEqual(
+      ranks,
+      ranks.map((_, i) => i + 1)
+    );
+  });
+});
+
+describe('2. Intelligent Evaluator Recommendation & Manual Override', () => {
+  it('recommends evaluators ranked by per-skill expertise, individual experience, preference & availability, and excludes unavailable evaluators', async () => {
+    // Request on a Saturday morning (2026-12-12 06:00 UTC) where EV-01 has explicit AV-02 window (04:00-12:00 UTC)
+    const recRes = await api<{
+      recommendations: Array<{
+        evaluatorId: string;
+        totalScore: number;
+        skillMatchScore: number;
+        experienceScore: number;
+        preferenceScore: number;
+        availabilityScore: number;
+        isEligible: boolean;
+      }>;
+    }>('/api/v1/matching/recommendations/CND-2026-001?startIso=2026-12-12T06:00:00.000Z&durationMins=60', {
+      token: adminToken,
+    });
+    assert.equal(recRes.status, 200);
+    assert.ok(recRes.data.recommendations.length >= 1);
+    assert.equal(recRes.data.recommendations[0].evaluatorId, 'EV-01');
+    assert.ok(recRes.data.recommendations[0].totalScore >= 85);
+
+    // Ensure Unavailable EV-05 is excluded from default recommendations
+    assert.ok(!recRes.data.recommendations.some((r) => r.evaluatorId === 'EV-05'));
+
+    // With includeUnavailable=true, EV-05 appears with isEligible=false
+    const allRecRes = await api<{ recommendations: Array<{ evaluatorId: string; isEligible: boolean }> }>(
+      '/api/v1/matching/recommendations/CND-2026-001?startIso=2026-12-12T06:00:00.000Z&durationMins=60&includeUnavailable=true',
+      { token: adminToken }
+    );
+    const ev5 = allRecRes.data.recommendations.find((r) => r.evaluatorId === 'EV-05');
+    assert.ok(ev5);
+    assert.equal(ev5.isEligible, false);
+  });
+
+  it('does not recommend an evaluator with high overall experience in unrelated skills', async () => {
+    const db = getDb();
+    // Create candidate requiring Machine Learning & Deep Learning
+    const candRes = await api<{ candidate: { id: string } }>('/api/v1/candidates', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        name: 'ML Candidate',
+        email: 'ml.cand@example.org',
+        appliedPosition: 'AI Engineer',
+        clientId: 'CL-01',
+        primarySkills: ['Machine Learning', 'Deep Learning'],
+        secondarySkills: [],
+        requiredExperienceYears: 5,
+        interviewDurationMins: 60,
+      },
+    });
+    assert.equal(candRes.status, 201);
+
+    const recRes = await api<{ recommendations: Array<{ evaluatorId: string; skillMatchScore: number; experienceScore: number }> }>(
+      `/api/v1/matching/recommendations/${candRes.data.candidate.id}?startIso=2026-12-12T06:00:00.000Z`,
+      { token: adminToken }
+    );
+    const ev1 = recRes.data.recommendations.find((r) => r.evaluatorId === 'EV-01');
+    // EV-01 has 11 yrs overall experience but 0 in ML/DL -> skillMatchScore & experienceScore must be 0
+    assert.ok(ev1);
+    assert.equal(ev1.skillMatchScore, 0);
+    assert.equal(ev1.experienceScore, 0);
+    assert.ok(db);
+  });
+
+  it('allows Admin manual assignment override and records it in audit logs', async () => {
+    const res = await api<{ interview: { id: string; evaluatorId: string; meetingPlatform: string; meetingLink: string | null } }>(
+      '/api/v1/interviews/INT-2026-001/assign',
+      {
+        method: 'POST',
+        token: adminToken,
+        body: {
+          evaluatorId: 'EV-01',
+          startIso: '2026-12-12T06:00:00.000Z',
+          endIso: '2026-12-12T07:00:00.000Z',
+          timezone: 'Asia/Kolkata',
+          meetingPlatform: 'Zoom',
+          isManualOverride: true,
+          overrideReason: 'Panel lead preference for Infosys account',
+        },
+      }
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.data.interview.evaluatorId, 'EV-01');
+    assert.equal(res.data.interview.meetingPlatform, 'Zoom');
+    // No fake Zoom URLs generated when OAuth credentials are missing
+    assert.equal(res.data.interview.meetingLink, null);
+
+    const logs = await api<{ auditLogs: Array<{ action: string; recordReference: string; details: string }> }>(
+      '/api/v1/admin/audit-logs?module=Scheduling',
+      { token: adminToken }
+    );
+    assert.ok(
+      logs.data.auditLogs.some(
+        (l) => l.recordReference === 'INT-2026-001' && l.action.includes('Manual Evaluator Override')
+      )
+    );
+  });
+});
+
+describe('3. Availability, Conflict Detection, Buffer Rule & Concurrency', () => {
+  let secondInterviewId = '';
+  let thirdInterviewId = '';
+
+  it('prevents overlapping interviews and back-to-back buffer violations, allows post-buffer slots, and releases on cancel', async () => {
+    // Create two extra candidates/interviews to test scheduling against EV-01 on 2026-12-12 (already booked 06:00-07:00 + 15m buffer until 07:15)
+    const c2 = await api<{ candidate: { interviewId: string } }>('/api/v1/candidates', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        name: 'Buffer Test Cand 1',
+        email: 'buf1@example.org',
+        appliedPosition: 'Python Dev',
+        clientId: 'CL-02',
+        primarySkills: ['Python'],
+        requiredExperienceYears: 4,
+      },
+    });
+    secondInterviewId = c2.data.candidate.interviewId;
+
+    const c3 = await api<{ candidate: { interviewId: string } }>('/api/v1/candidates', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        name: 'Buffer Test Cand 2',
+        email: 'buf2@example.org',
+        appliedPosition: 'Python Dev',
+        clientId: 'CL-03',
+        primarySkills: ['Python'],
+        requiredExperienceYears: 4,
+      },
+    });
+    thirdInterviewId = c3.data.candidate.interviewId;
+
+    // 1. Direct overlap (06:30-07:30) -> 409
+    const overlapRes = await api('/api/v1/interviews/' + secondInterviewId + '/assign', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        evaluatorId: 'EV-01',
+        startIso: '2026-12-12T06:30:00.000Z',
+        endIso: '2026-12-12T07:30:00.000Z',
+        timezone: 'UTC',
+        meetingPlatform: 'Microsoft Teams',
+      },
+    });
+    assert.equal(overlapRes.status, 409);
+
+    // 2. Back-to-back at 07:00-08:00 (violates 15m buffer 07:00-07:15) -> 409
+    const backToBackRes = await api<{ error: string }>('/api/v1/interviews/' + secondInterviewId + '/assign', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        evaluatorId: 'EV-01',
+        startIso: '2026-12-12T07:00:00.000Z',
+        endIso: '2026-12-12T08:00:00.000Z',
+        timezone: 'UTC',
+        meetingPlatform: 'Microsoft Teams',
+      },
+    });
+    assert.equal(backToBackRes.status, 409);
+    assert.match(backToBackRes.data.error, /buffer/i);
+
+    // 3. Slot starting right after 15m buffer (07:15-08:15) -> 200
+    const okRes = await api('/api/v1/interviews/' + secondInterviewId + '/assign', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        evaluatorId: 'EV-01',
+        startIso: '2026-12-12T07:15:00.000Z',
+        endIso: '2026-12-12T08:15:00.000Z',
+        timezone: 'UTC',
+        meetingPlatform: 'Google Meet',
+        manualMeetingLink: 'https://meet.google.com/abc-defg-hij',
+      },
+    });
+    assert.equal(okRes.status, 200);
+
+    // 4. Cancel secondInterviewId -> releases 07:15-08:30 slot
+    const cancelRes = await api(`/api/v1/interviews/${secondInterviewId}/cancel`, {
+      method: 'POST',
+      token: adminToken,
+      body: { reason: 'Candidate rescheduled' },
+    });
+    assert.equal(cancelRes.status, 200);
+
+    // 5. Now thirdInterviewId can book 07:15-08:15 cleanly
+    const rebookRes = await api(`/api/v1/interviews/${thirdInterviewId}/assign`, {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        evaluatorId: 'EV-01',
+        startIso: '2026-12-12T07:15:00.000Z',
+        endIso: '2026-12-12T08:15:00.000Z',
+        timezone: 'UTC',
+        meetingPlatform: 'Zoom',
+      },
+    });
+    assert.equal(rebookRes.status, 200);
+  });
+
+  it('prevents double-booking under simultaneous assignment requests', async () => {
+    const a = await api<{ candidate: { interviewId: string } }>('/api/v1/candidates', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        name: 'Race Cand A',
+        email: 'raceA@example.org',
+        appliedPosition: 'Python Dev',
+        clientId: 'CL-01',
+        primarySkills: ['Python'],
+        requiredExperienceYears: 4,
+      },
+    });
+    const b = await api<{ candidate: { interviewId: string } }>('/api/v1/candidates', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        name: 'Race Cand B',
+        email: 'raceB@example.org',
+        appliedPosition: 'Python Dev',
+        clientId: 'CL-01',
+        primarySkills: ['Python'],
+        requiredExperienceYears: 4,
+      },
+    });
+
+    const [r1, r2] = await Promise.all([
+      api(`/api/v1/interviews/${a.data.candidate.interviewId}/assign`, {
+        method: 'POST',
+        token: adminToken,
+        body: {
+          evaluatorId: 'EV-01',
+          startIso: '2026-12-12T09:00:00.000Z',
+          endIso: '2026-12-12T10:00:00.000Z',
+          timezone: 'UTC',
+          meetingPlatform: 'Zoom',
+        },
+      }),
+      api(`/api/v1/interviews/${b.data.candidate.interviewId}/assign`, {
+        method: 'POST',
+        token: adminToken,
+        body: {
+          evaluatorId: 'EV-01',
+          startIso: '2026-12-12T09:00:00.000Z',
+          endIso: '2026-12-12T10:00:00.000Z',
+          timezone: 'UTC',
+          meetingPlatform: 'Zoom',
+        },
+      }),
+    ]);
+
+    const statuses = [r1.status, r2.status].sort();
+    assert.deepEqual(statuses, [200, 409]);
+  });
+
+  it('supports manual meeting link fallback and prevents blocking over booked interviews', async () => {
+    const linkRes = await api<{ interview: { meetingLink: string } }>('/api/v1/interviews/INT-2026-001/meeting-link', {
+      method: 'PUT',
+      token: adminToken,
+      body: {
+        meetingPlatform: 'Zoom',
+        meetingLink: 'https://zoom.us/j/9988776655',
+      },
+    });
+    assert.equal(linkRes.status, 200);
+    assert.equal(linkRes.data.interview.meetingLink, 'https://zoom.us/j/9988776655');
+
+    // Attempt to block time overlapping INT-2026-001 (06:00-07:00) -> 409
+    const blockConflict = await api('/api/v1/evaluators/EV-01/availability/slots', {
+      method: 'POST',
+      token: eval1Token,
+      body: {
+        title: 'Dentist',
+        slotType: 'unavailable',
+        start: '2026-12-12T06:15:00.000Z',
+        end: '2026-12-12T06:45:00.000Z',
+      },
+    });
+    assert.equal(blockConflict.status, 409);
+  });
+});
+
+describe('4. Question-Based Transcript Generation, Follow-ups, Edits & PDF/DOCX Export', () => {
+  it('extracts structured Q&A, ignores fillers, links follow-ups, handles multiple & unanswered questions, preserves edit history, and exports PDF/DOCX', async () => {
+    const utterances = [
+      { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'Hello, welcome to the technical interview.', startTime: '00:00:05', endTime: '00:00:09' },
+      { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'Explain the difference between Python lists and tuples.', startTime: '00:01:00', endTime: '00:01:08' },
+      { speakerRole: 'candidate', speakerName: 'Aarav Kulkarni', text: 'Lists are mutable sequences while tuples are immutable.', startTime: '00:01:10', endTime: '00:01:30' },
+      { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'Okay, got it.', startTime: '00:01:31', endTime: '00:01:33' },
+      { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'What is a REST API?', startTime: '00:02:00', endTime: '00:02:05' },
+      { speakerRole: 'candidate', speakerName: 'Aarav Kulkarni', text: 'It is an architectural style over HTTP for stateless services.', startTime: '00:02:06', endTime: '00:02:28' },
+      { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'What HTTP methods are commonly used in REST APIs?', startTime: '00:02:35', endTime: '00:02:42', isFollowUp: true },
+      { speakerRole: 'candidate', speakerName: 'Aarav Kulkarni', text: 'GET, POST, PUT, PATCH, and DELETE.', startTime: '00:02:43', endTime: '00:03:00' },
+      { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'How do you tune PostgreSQL indexes? Also, how do you handle deadlocks?', startTime: '00:04:00', endTime: '00:04:12' },
+      { speakerRole: 'candidate', speakerName: 'Aarav Kulkarni', text: 'Using EXPLAIN ANALYZE and consistent lock ordering.', startTime: '00:04:13', endTime: '00:04:40' },
+      { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'Explain Kubernetes PodDisruptionBudgets.', startTime: '00:05:00', endTime: '00:05:06' },
+      { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'What is FastAPI dependency injection?', startTime: '00:05:20', endTime: '00:05:26' },
+      { speakerRole: 'candidate', speakerName: 'Aarav Kulkarni', text: 'Depends() resolves shared resources per request.', startTime: '00:05:27', endTime: '00:05:50' },
+    ];
+
+    const procRes = await api<{
+      transcript: {
+        questions: Array<{
+          id: string;
+          parentQuestionId: string | null;
+          questionNumber: string;
+          questionText: string;
+          status: string;
+          answer: { answerText: string } | null;
+        }>;
+      };
+    }>('/api/v1/transcripts/INT-2026-001/process', {
+      method: 'POST',
+      token: eval1Token,
+      body: { utterances, provider: 'diarized-engine', consentObtained: true, finalize: false },
+    });
+
+    assert.equal(procRes.status, 200);
+    const qs = procRes.data.transcript.questions;
+    // Filler ("Hello...", "Okay, got it.") must NOT become questions
+    assert.ok(!qs.some((q) => q.questionText.includes('Okay, got it')));
+
+    // Follow-up linked to Q2 ("What is a REST API?")
+    const q2 = qs.find((q) => q.questionText.includes('REST API?'));
+    const followUp = qs.find((q) => q.questionText.includes('HTTP methods'));
+    assert.ok(q2 && followUp);
+    assert.equal(followUp.parentQuestionId, q2.id);
+    assert.equal(followUp.questionNumber, '2.1');
+
+    // Unanswered question detected
+    const unanswered = qs.find((q) => q.questionText.includes('PodDisruptionBudgets'));
+    assert.ok(unanswered);
+    assert.equal(unanswered.status, 'Unanswered');
+
+    // Edit question & answer and verify edit history preserved
+    const editRes = await api<{ transcript: { editHistory: Array<{ previousText: string; newText: string }>; questions: Array<{ id: string; originalText: string; isEdited: boolean }> } }>(
+      `/api/v1/transcripts/INT-2026-001/questions/${q2.id}`,
+      {
+        method: 'PATCH',
+        token: eval1Token,
+        body: { questionText: 'What is a RESTful API architecture?' },
+      }
+    );
+    assert.equal(editRes.status, 200);
+    const editedQ = editRes.data.transcript.questions.find((q) => q.id === q2.id);
+    assert.equal(editedQ?.isEdited, true);
+    assert.equal(editedQ?.originalText, 'What is a REST API?');
+    assert.ok(editRes.data.transcript.editHistory.length >= 1);
+
+    // Finalize transcript
+    const finRes = await api<{ transcript: { status: string } }>('/api/v1/transcripts/INT-2026-001/finalize', {
+      method: 'POST',
+      token: eval1Token,
+      body: { summaryNotes: 'Strong Python & FastAPI answers.' },
+    });
+    assert.equal(finRes.status, 200);
+    assert.equal(finRes.data.transcript.status, 'Finalized');
+
+    // Download PDF and DOCX
+    const pdfRes = await api('/api/v1/transcripts/INT-2026-001/export?format=pdf', { token: eval1Token, raw: true });
+    assert.equal(pdfRes.status, 200);
+    assert.match(pdfRes.contentType || '', /application\/pdf/);
+    assert.equal(pdfRes.buffer?.subarray(0, 8).toString('utf8'), '%PDF-1.4');
+
+    const docxRes = await api('/api/v1/transcripts/INT-2026-001/export?format=docx', { token: eval1Token, raw: true });
+    assert.equal(docxRes.status, 200);
+    assert.match(docxRes.contentType || '', /wordprocessingml\.document/);
+    assert.equal(docxRes.buffer?.subarray(0, 2).toString('utf8'), 'PK');
+  });
+});
+
+describe('5. Role-Based Calendar Access & Backend Security', () => {
+  it('allows evaluator to view only their own calendar with client names and buffer events, and blocks access to other evaluators', async () => {
+    // EV-01 sees only EV-01 events
+    const ownCal = await api<{ scope: string; events: Array<{ evaluatorId: string; eventType: string; clientName: string }> }>(
+      '/api/v1/calendar',
+      { token: eval1Token }
+    );
+    assert.equal(ownCal.status, 200);
+    assert.equal(ownCal.data.scope, 'self');
+    assert.ok(ownCal.data.events.every((e) => e.evaluatorId === 'EV-01'));
+    assert.ok(ownCal.data.events.some((e) => e.eventType === 'buffer'));
+    assert.ok(ownCal.data.events.some((e) => e.clientName === 'Infosys'));
+
+    // EV-01 attempting to view EV-02 calendar -> 403 Forbidden
+    const otherCal = await api('/api/v1/calendar?evaluatorId=EV-02', { token: eval1Token });
+    assert.equal(otherCal.status, 403);
+
+    // EV-01 attempting to view EV-02 profile or availability -> 403 Forbidden
+    const otherProfile = await api('/api/v1/evaluators/EV-02', { token: eval1Token });
+    assert.equal(otherProfile.status, 403);
+
+    // EV-01 attempting to view EV-02 transcript (INT-2026-002 belongs to EV-02) -> 403 Forbidden
+    const otherTranscript = await api('/api/v1/transcripts/INT-2026-002', { token: eval1Token });
+    assert.equal(otherTranscript.status, 403);
+
+    // EV-01 attempting Admin endpoints -> 403 Forbidden
+    const adminDash = await api('/api/v1/admin/dashboard', { token: eval1Token });
+    assert.equal(adminDash.status, 403);
+
+    // EV-02 sees only EV-02 events
+    const ev2Cal = await api<{ events: Array<{ evaluatorId: string; clientName: string }> }>('/api/v1/calendar', {
+      token: eval2Token,
+    });
+    assert.equal(ev2Cal.status, 200);
+    assert.ok(ev2Cal.data.events.every((e) => e.evaluatorId === 'EV-02'));
+    assert.ok(ev2Cal.data.events.some((e) => e.clientName === 'JPMorgan Chase (JPMC)'));
+
+    // Admin sees consolidated calendar with both EV-01 and EV-02
+    const adminCal = await api<{ scope: string; events: Array<{ evaluatorId: string }> }>('/api/v1/calendar', {
+      token: adminToken,
+    });
+    assert.equal(adminCal.status, 200);
+    assert.equal(adminCal.data.scope, 'admin');
+    const evalIds = new Set(adminCal.data.events.map((e) => e.evaluatorId));
+    assert.ok(evalIds.has('EV-01') && evalIds.has('EV-02'));
+  });
+});

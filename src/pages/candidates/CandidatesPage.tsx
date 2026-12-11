@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -13,315 +14,252 @@ import {
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import PlaylistAddCheckOutlinedIcon from '@mui/icons-material/PlaylistAddCheckOutlined';
 import { useNavigate } from 'react-router-dom';
-import { useAppState } from '../../context/AppStateContext';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { FileUploadField } from '../../components/FileUploadField';
-import { Candidate, MarketType, UserRole } from '../../types';
-import { formatDateOnly } from '../../utils/formatters';
+import { candidatesApi, clientsApi } from '../../services/apiClient';
+import { CandidateDto, ClientDto, MarketType } from '../../types';
 
 export const CandidatesPage: React.FC = () => {
-  const { candidates, clients, departments, addCandidate, updateCandidate, requestEvaluation } = useAppState();
-  const { currentUser } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
-  const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
 
-  const [marketFilter, setMarketFilter] = useState<string>('All');
-  const [deptFilter, setDeptFilter] = useState<string>('All');
-  const [statusFilter, setStatusFilter] = useState<string>('All');
+  const [candidates, setCandidates] = useState<CandidateDto[]>([]);
+  const [clients, setClients] = useState<ClientDto[]>([]);
+  const [clientFilter, setClientFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
 
-  // Add/Edit Candidate Dialog
+  // Add / Edit Candidate Dialog
   const [formOpen, setFormOpen] = useState(false);
-  const [editingCandidate, setEditingCandidate] = useState<Candidate | null>(null);
+  const [editing, setEditing] = useState<CandidateDto | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [position, setPosition] = useState('');
-  const [skillsText, setSkillsText] = useState('');
-  const [experienceYears, setExperienceYears] = useState<number>(5);
-  const [clientName, setClientName] = useState(clients[0]?.name || 'Veridian Financial');
-  const [department, setDepartment] = useState(departments[0]?.name || 'Backend Engineering');
+  const [appliedPosition, setAppliedPosition] = useState('');
+  const [clientId, setClientId] = useState('');
+  const [primarySkillsText, setPrimarySkillsText] = useState('');
+  const [secondarySkillsText, setSecondarySkillsText] = useState('');
+  const [requiredExperienceYears, setRequiredExperienceYears] = useState(5);
+  const [interviewDurationMins, setInterviewDurationMins] = useState(60);
+  const [preferredDate, setPreferredDate] = useState('2026-12-12');
+  const [preferredTime, setPreferredTime] = useState('10:00');
+  const [jobDescription, setJobDescription] = useState('');
+  const [resumeName, setResumeName] = useState('');
   const [market, setMarket] = useState<MarketType>('Domestic');
-  const [location, setLocation] = useState('');
-  const [currentCompany, setCurrentCompany] = useState('');
-  const [resumeFile, setResumeFile] = useState('');
   const [formError, setFormError] = useState('');
 
-  // Request Evaluation Dialog
-  const [reqCandidate, setReqCandidate] = useState<Candidate | null>(null);
-  const [reqInstructions, setReqInstructions] = useState('');
-  const [reqPriority, setReqPriority] = useState<'Standard' | 'Priority' | 'Urgent'>('Standard');
+  const loadData = useCallback(async () => {
+    try {
+      const [cRes, clRes] = await Promise.all([candidatesApi.list(), clientsApi.list()]);
+      setCandidates(cRes.candidates);
+      setClients(clRes.clients);
+      if (!clientId && clRes.clients.length > 0) {
+        setClientId(clRes.clients[0].id);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to load candidates', 'error');
+    }
+  }, [clientId, showToast]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
 
   const filteredCandidates = useMemo(() => {
     return candidates.filter((c) => {
-      if (marketFilter !== 'All' && c.market !== marketFilter) return false;
-      if (deptFilter !== 'All' && c.department !== deptFilter) return false;
+      if (clientFilter !== 'All' && c.clientId !== clientFilter) return false;
       if (statusFilter !== 'All' && c.evaluationStatus !== statusFilter) return false;
       return true;
     });
-  }, [candidates, marketFilter, deptFilter, statusFilter]);
+  }, [candidates, clientFilter, statusFilter]);
 
   const openAddDialog = () => {
-    setEditingCandidate(null);
+    setEditing(null);
     setName('');
     setEmail('');
-    setPhone('');
-    setPosition('');
-    setSkillsText('');
-    setExperienceYears(5);
-    setClientName(clients[0]?.name || 'Veridian Financial');
-    setDepartment(departments[0]?.name || 'Backend Engineering');
+    setPhone('+91 98100 00000');
+    setAppliedPosition('');
+    setClientId(clients.find((c) => c.active)?.id || clients[0]?.id || '');
+    setPrimarySkillsText('Python, FastAPI');
+    setSecondarySkillsText('PostgreSQL, Docker');
+    setRequiredExperienceYears(5);
+    setInterviewDurationMins(60);
+    setPreferredDate('2026-12-12');
+    setPreferredTime('10:00');
+    setJobDescription('');
+    setResumeName('');
     setMarket('Domestic');
-    setLocation('');
-    setCurrentCompany('');
-    setResumeFile('');
     setFormError('');
     setFormOpen(true);
   };
 
-  const openEditDialog = (c: Candidate) => {
-    setEditingCandidate(c);
+  const openEditDialog = (c: CandidateDto) => {
+    setEditing(c);
     setName(c.name);
     setEmail(c.email);
     setPhone(c.phone);
-    setPosition(c.appliedPosition);
-    setSkillsText(c.skills.join(', '));
-    setExperienceYears(c.experienceYears);
-    setClientName(c.clientName);
-    setDepartment(c.department);
+    setAppliedPosition(c.appliedPosition);
+    setClientId(c.clientId);
+    setPrimarySkillsText(c.primarySkills.join(', '));
+    setSecondarySkillsText(c.secondarySkills.join(', '));
+    setRequiredExperienceYears(c.requiredExperienceYears);
+    setInterviewDurationMins(c.interviewDurationMins);
+    setPreferredDate(c.preferredDate || '2026-12-12');
+    setPreferredTime(c.preferredTime || '10:00');
+    setJobDescription(c.jobDescription || '');
+    setResumeName(c.resumeName || '');
     setMarket(c.market);
-    setLocation(c.location);
-    setCurrentCompany(c.currentCompany);
-    setResumeFile(c.documents[0]?.name || '');
     setFormError('');
     setFormOpen(true);
   };
 
-  const handleSaveCandidate = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.includes('@') || !position.trim() || !skillsText.trim()) {
-      setFormError('Please fill in candidate name, valid email, applied position, and technical skills.');
+    const primarySkills = primarySkillsText.split(',').map((s) => s.trim()).filter(Boolean);
+    const secondarySkills = secondarySkillsText.split(',').map((s) => s.trim()).filter(Boolean);
+
+    if (!name.trim() || !email.includes('@') || !appliedPosition.trim() || primarySkills.length === 0) {
+      setFormError('Candidate name, valid email, position, and at least one primary skill are required.');
       return;
     }
-    const clientObj = clients.find((cl) => cl.name === clientName) || clients[0];
-    const deptObj = departments.find((d) => d.name === department) || departments[0];
-    const skills = skillsText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
 
-    if (editingCandidate) {
-      updateCandidate(editingCandidate.id, {
-        name: name.trim(),
-        email: email.trim(),
-        phone: phone.trim(),
-        appliedPosition: position.trim(),
-        skills,
-        experienceYears: Number(experienceYears),
-        clientId: clientObj.id,
-        clientName: clientObj.name,
-        department: deptObj.name,
-        market,
-        location: location.trim() || editingCandidate.location,
-        currentCompany: currentCompany.trim() || editingCandidate.currentCompany,
-      });
-      showToast(`Updated candidate ${name}`, 'success');
-    } else {
-      addCandidate(
-        {
+    try {
+      if (editing) {
+        await candidatesApi.update(editing.id, {
           name: name.trim(),
           email: email.trim(),
-          phone: phone.trim() || '+91 98000 00000',
-          skills,
-          experienceYears: Number(experienceYears),
-          appliedPosition: position.trim(),
-          clientId: clientObj.id,
-          clientName: clientObj.name,
-          department: deptObj.name,
-          team: deptObj.teams[0] || 'Core Team',
+          phone: phone.trim(),
+          appliedPosition: appliedPosition.trim(),
+          clientId,
+          requiredExperienceYears: Number(requiredExperienceYears),
+          interviewDurationMins: Number(interviewDurationMins),
+          preferredDate,
+          preferredTime,
+          jobDescription,
+          resumeName,
+          primarySkills,
+          secondarySkills,
+        });
+        showToast(`Updated candidate ${name.trim()}`, 'success');
+      } else {
+        const created = await candidatesApi.create({
+          name: name.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          appliedPosition: appliedPosition.trim(),
+          clientId,
           market,
-          recruiterId: currentUser?.id || 'USR-02',
-          recruiterName: currentUser?.name || 'Ananya Sharma',
-          evaluationStatus: 'Draft',
-          currentCompany: currentCompany.trim() || 'Enterprise Tech Corp',
-          noticePeriod: '30 Days',
-          location: location.trim() || (market === 'Domestic' ? 'Bengaluru, IN' : market === 'US' ? 'New York, US' : 'London, UK'),
-          summary: `${experienceYears} years of experience across ${skills.join(', ')}.`,
-        },
-        resumeFile || `${name.trim().replace(/\s+/g, '_')}_Resume.pdf`
-      );
-      showToast(`Added candidate ${name}`, 'success');
+          requiredExperienceYears: Number(requiredExperienceYears),
+          interviewDurationMins: Number(interviewDurationMins),
+          preferredDate,
+          preferredTime,
+          jobDescription,
+          resumeName: resumeName || `${name.trim().replace(/\s+/g, '_')}_Resume.pdf`,
+          primarySkills,
+          secondarySkills,
+          createInterviewRequest: true,
+        });
+        showToast(`Registered ${created.candidate.name} — ready for evaluator matching`, 'success');
+      }
+      setFormOpen(false);
+      await loadData();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save candidate.');
     }
-    setFormOpen(false);
   };
 
-  const handleConfirmRequestEval = () => {
-    if (!reqCandidate) return;
-    requestEvaluation(
-      reqCandidate.id,
-      reqInstructions || `Technical assessment for ${reqCandidate.appliedPosition} (${reqCandidate.skills.join(', ')}).`,
-      reqPriority
-    );
-    showToast(`Evaluation requested for ${reqCandidate.name}`, 'success');
-    setReqCandidate(null);
-    setReqInstructions('');
-  };
-
-  const columns: ColumnDef<Candidate>[] = [
-    {
-      id: 'id',
-      label: 'Candidate ID',
-      sortable: true,
-      sortValue: (r) => r.id,
-      render: (r) => (
-        <Typography variant="caption" className="font-mono-tabular" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
-          {r.id}
-        </Typography>
-      ),
-    },
+  const columns: ColumnDef<CandidateDto>[] = [
     {
       id: 'name',
-      label: 'Candidate',
+      label: 'Candidate & Position',
       sortable: true,
       sortValue: (r) => r.name,
-      minWidth: 165,
+      minWidth: 195,
       render: (r) => (
         <Box>
-          <Typography
-            variant="body2"
-            onClick={(e) => {
-              e.stopPropagation();
-              navigate(`/candidates/${r.id}`);
-            }}
-            sx={{ fontWeight: 700, color: 'var(--color-text-primary)', cursor: 'pointer', '&:hover': { color: 'var(--color-primary)', textDecoration: 'underline' } }}
-          >
-            {r.name}
-          </Typography>
-          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-            {r.email}
-          </Typography>
-        </Box>
-      ),
-    },
-    {
-      id: 'phone',
-      label: 'Contact',
-      render: (r) => (
-        <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-text-muted)' }}>
-          {r.phone}
-        </Typography>
-      ),
-    },
-    {
-      id: 'skills',
-      label: 'Technical Skills',
-      minWidth: 180,
-      render: (r) => (
-        <Typography variant="caption" sx={{ color: 'var(--color-text-primary)', fontWeight: 500 }}>
-          {r.skills.slice(0, 3).join(' · ')}
-          {r.skills.length > 3 ? ` +${r.skills.length - 3}` : ''}
-        </Typography>
-      ),
-    },
-    {
-      id: 'experience',
-      label: 'Exp.',
-      align: 'right',
-      sortable: true,
-      sortValue: (r) => r.experienceYears,
-      render: (r) => (
-        <Typography variant="caption" className="tabular-nums" sx={{ fontWeight: 600 }}>
-          {r.experienceYears} yrs
-        </Typography>
-      ),
-    },
-    {
-      id: 'position',
-      label: 'Applied Position',
-      minWidth: 160,
-      render: (r) => (
-        <Box>
-          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>{r.appliedPosition}</Typography>
-          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>{r.department}</Typography>
+          <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.name}</Typography>
+          <Typography variant="caption" color="text.secondary">{r.appliedPosition}</Typography>
         </Box>
       ),
     },
     {
       id: 'client',
-      label: 'Client / Market',
-      minWidth: 145,
+      label: 'Client Name',
+      sortable: true,
+      sortValue: (r) => r.clientName,
+      render: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.clientName}</Typography>,
+    },
+    {
+      id: 'skills',
+      label: 'Required Skillsets',
+      minWidth: 220,
       render: (r) => (
-        <Box>
-          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>{r.clientName}</Typography>
-          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>{r.market}</Typography>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+          {r.primarySkills.map((s) => (
+            <Chip key={s} size="small" color="primary" label={s} />
+          ))}
+          {r.secondarySkills.slice(0, 2).map((s) => (
+            <Chip key={s} size="small" variant="outlined" label={s} />
+          ))}
         </Box>
       ),
     },
     {
-      id: 'recruiter',
-      label: 'Recruiter',
-      render: (r) => <Typography variant="caption">{r.recruiterName}</Typography>,
+      id: 'exp',
+      label: 'Req. Exp & Duration',
+      render: (r) => (
+        <Typography variant="caption" className="tabular-nums" sx={{ fontWeight: 600 }}>
+          {r.requiredExperienceYears} yrs · {r.interviewDurationMins}m
+        </Typography>
+      ),
+    },
+    {
+      id: 'resume',
+      label: 'Resume',
+      render: (r) => (
+        <Typography variant="caption" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+          {r.resumeName || '—'}
+        </Typography>
+      ),
+    },
+    {
+      id: 'evaluator',
+      label: 'Assigned Evaluator',
+      render: (r) => (
+        <Typography variant="body2" sx={{ fontWeight: r.assignedEvaluatorName ? 600 : 400, color: r.assignedEvaluatorName ? 'var(--color-text-primary)' : 'var(--color-text-secondary)' }}>
+          {r.assignedEvaluatorName || 'Unassigned'}
+        </Typography>
+      ),
     },
     {
       id: 'status',
-      label: 'Status',
-      sortable: true,
-      sortValue: (r) => r.evaluationStatus,
+      label: 'Interview Status',
       render: (r) => <StatusBadge status={r.evaluationStatus} />,
-    },
-    {
-      id: 'created',
-      label: 'Created',
-      sortable: true,
-      sortValue: (r) => r.createdDate,
-      render: (r) => (
-        <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-text-secondary)' }}>
-          {formatDateOnly(r.createdDate)}
-        </Typography>
-      ),
     },
     {
       id: 'actions',
       label: 'Actions',
       align: 'right',
       render: (r) => (
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }} onClick={(e) => e.stopPropagation()}>
-          <Tooltip title="View Profile">
-            <IconButton size="small" onClick={() => navigate(`/candidates/${r.id}`)}>
-              <VisibilityOutlinedIcon fontSize="small" />
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.75 }} onClick={(e) => e.stopPropagation()}>
+          <Tooltip title="Edit candidate">
+            <IconButton size="small" onClick={() => openEditDialog(r)}>
+              <EditOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          {!isMainAdmin && (
-            <>
-              <Tooltip title="Edit Candidate">
-                <IconButton size="small" onClick={() => openEditDialog(r)}>
-                  <EditOutlinedIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              {r.evaluationStatus === 'Draft' && (
-                <Tooltip title="Request Evaluation">
-                  <IconButton
-                    size="small"
-                    sx={{ color: 'var(--color-primary)' }}
-                    onClick={() => {
-                      setReqCandidate(r);
-                      setReqInstructions(`Assess production engineering skills in ${r.skills.join(', ')}.`);
-                    }}
-                  >
-                    <PlaylistAddCheckOutlinedIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-              )}
-            </>
-          )}
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<AutoAwesomeOutlinedIcon fontSize="small" />}
+            onClick={() => navigate(`/matching?candidateId=${r.id}`)}
+          >
+            Match
+          </Button>
         </Box>
       ),
     },
@@ -332,191 +270,131 @@ export const CandidatesPage: React.FC = () => {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            Candidate Management
+            Candidate & Technical Requirement Management
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            {isMainAdmin
-              ? 'Read-only directory of candidate profiles, statuses, and technical evaluation progress'
-              : 'Manage candidate profiles, resumes, evaluation requests, and approved technical reports'}
+            Register candidates, analyze required primary/secondary skillsets, and launch intelligent evaluator matching
           </Typography>
         </Box>
-        {!isMainAdmin && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
-            Add Candidate
-          </Button>
-        )}
+        <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
+          Add Candidate
+        </Button>
       </Box>
 
       <DataTable
         rows={filteredCandidates}
         columns={columns}
         getRowId={(r) => r.id}
-        searchPlaceholder="Search by ID, name, skills, or client..."
+        searchPlaceholder="Search candidate, client, position, or skillset..."
         searchFilter={(r, q) =>
           r.name.toLowerCase().includes(q) ||
-          r.id.toLowerCase().includes(q) ||
-          r.appliedPosition.toLowerCase().includes(q) ||
           r.clientName.toLowerCase().includes(q) ||
-          r.skills.some((s) => s.toLowerCase().includes(q))
+          r.appliedPosition.toLowerCase().includes(q) ||
+          [...r.primarySkills, ...r.secondarySkills].some((s) => s.toLowerCase().includes(q))
         }
-        onRowClick={(r) => navigate(`/candidates/${r.id}`)}
         toolbarExtras={
-          <>
-            <TextField
-              select
-              size="small"
-              label="Market"
-              value={marketFilter}
-              onChange={(e) => setMarketFilter(e.target.value)}
-              sx={{ minWidth: 120 }}
-            >
-              <MenuItem value="All">All Markets</MenuItem>
-              <MenuItem value="Domestic">Domestic</MenuItem>
-              <MenuItem value="US">US</MenuItem>
-              <MenuItem value="UK">UK</MenuItem>
-            </TextField>
-            <TextField
-              select
-              size="small"
-              label="Department"
-              value={deptFilter}
-              onChange={(e) => setDeptFilter(e.target.value)}
-              sx={{ minWidth: 165 }}
-            >
-              <MenuItem value="All">All Departments</MenuItem>
-              {departments.map((d) => (
-                <MenuItem key={d.id} value={d.name}>
-                  {d.name}
-                </MenuItem>
+          <Box sx={{ display: 'flex', gap: 1.25 }}>
+            <TextField select size="small" label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} sx={{ minWidth: 180 }}>
+              <MenuItem value="All">All Clients</MenuItem>
+              {clients.map((cl) => (
+                <MenuItem key={cl.id} value={cl.id}>{cl.name}</MenuItem>
               ))}
             </TextField>
-            <TextField
-              select
-              size="small"
-              label="Status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              sx={{ minWidth: 165 }}
-            >
-              <MenuItem value="All">All Statuses</MenuItem>
-              {[
-                'Draft',
-                'Evaluation Requested',
-                'Pending Assignment',
-                'Assigned',
-                'Scheduled',
-                'Awaiting Feedback',
-                'Feedback Submitted',
-                'Under Review',
-                'Correction Required',
-                'Approved',
-                'Report Generated',
-                'Completed',
-                'Cancelled',
-              ].map((st) => (
-                <MenuItem key={st} value={st}>
-                  {st}
-                </MenuItem>
+            <TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 170 }}>
+              {['All', 'Evaluation Requested', 'Pending Assignment', 'Scheduled', 'In Progress', 'Completed', 'Cancelled'].map((st) => (
+                <MenuItem key={st} value={st}>{st}</MenuItem>
               ))}
             </TextField>
-          </>
+          </Box>
         }
       />
 
-      {/* Add / Edit Candidate Modal */}
       <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="sm" fullWidth>
-        <form onSubmit={handleSaveCandidate}>
-          <DialogTitle sx={{ fontWeight: 700 }}>
-            {editingCandidate ? `Edit Candidate — ${editingCandidate.id}` : 'Add New Candidate'}
-          </DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+        <form onSubmit={handleSave}>
+          <DialogTitle sx={{ fontWeight: 700 }}>{editing ? 'Edit Candidate' : 'Register Candidate for Technical Interview'}</DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, pt: '12px !important' }}>
             {formError && (
-              <Typography variant="caption" sx={{ color: 'var(--color-error)', fontWeight: 600 }}>
+              <Typography variant="caption" color="error" sx={{ fontWeight: 700 }}>
                 {formError}
               </Typography>
             )}
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-              <TextField label="Full Name" value={name} onChange={(e) => setName(e.target.value)} required />
-              <TextField label="Email Address" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+              <TextField label="Candidate Name" value={name} onChange={(e) => setName(e.target.value)} required />
+              <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
               <TextField label="Contact Number" value={phone} onChange={(e) => setPhone(e.target.value)} />
-              <TextField
-                label="Experience (Years)"
-                type="number"
-                value={experienceYears}
-                onChange={(e) => setExperienceYears(Number(e.target.value))}
-                slotProps={{ htmlInput: { min: 0, max: 35 } }}
-              />
-              <TextField label="Applied Position" value={position} onChange={(e) => setPosition(e.target.value)} required />
-              <TextField label="Current Company" value={currentCompany} onChange={(e) => setCurrentCompany(e.target.value)} />
-              <TextField select label="Client" value={clientName} onChange={(e) => setClientName(e.target.value)}>
-                {clients.map((cl) => (
-                  <MenuItem key={cl.id} value={cl.name}>{cl.name}</MenuItem>
+              <TextField select label="Client" value={clientId} onChange={(e) => setClientId(e.target.value)} required>
+                {clients.filter((c) => c.active || c.id === clientId).map((cl) => (
+                  <MenuItem key={cl.id} value={cl.id}>{cl.name}</MenuItem>
                 ))}
               </TextField>
-              <TextField select label="Department" value={department} onChange={(e) => setDepartment(e.target.value)}>
-                {departments.map((d) => (
-                  <MenuItem key={d.id} value={d.name}>{d.name}</MenuItem>
-                ))}
-              </TextField>
-              <TextField select label="Market" value={market} onChange={(e) => setMarket(e.target.value as MarketType)}>
-                <MenuItem value="Domestic">Domestic</MenuItem>
-                <MenuItem value="US">US</MenuItem>
-                <MenuItem value="UK">UK</MenuItem>
-              </TextField>
-              <TextField label="Location" value={location} onChange={(e) => setLocation(e.target.value)} />
             </Box>
+
+            <TextField label="Job Position" value={appliedPosition} onChange={(e) => setAppliedPosition(e.target.value)} required />
+
             <TextField
-              label="Technical Skills (comma-separated)"
-              placeholder="e.g. React, TypeScript, GraphQL, Node.js"
-              value={skillsText}
-              onChange={(e) => setSkillsText(e.target.value)}
+              label="Primary Technical Skills (comma-separated)"
+              value={primarySkillsText}
+              onChange={(e) => setPrimarySkillsText(e.target.value)}
               required
-              fullWidth
             />
+            <TextField
+              label="Secondary Technical Skills (comma-separated)"
+              value={secondarySkillsText}
+              onChange={(e) => setSecondarySkillsText(e.target.value)}
+            />
+
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1.5 }}>
+              <TextField
+                label="Req. Exp (Yrs)"
+                type="number"
+                value={requiredExperienceYears}
+                onChange={(e) => setRequiredExperienceYears(Number(e.target.value))}
+                slotProps={{ htmlInput: { min: 0, max: 30, step: 0.5 } }}
+              />
+              <TextField
+                select
+                label="Duration"
+                value={interviewDurationMins}
+                onChange={(e) => setInterviewDurationMins(Number(e.target.value))}
+              >
+                {[30, 45, 60, 90].map((m) => (
+                  <MenuItem key={m} value={m}>{m}m</MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                label="Pref. Date"
+                type="date"
+                slotProps={{ inputLabel: { shrink: true } }}
+                value={preferredDate}
+                onChange={(e) => setPreferredDate(e.target.value)}
+              />
+              <TextField
+                label="Pref. Time"
+                type="time"
+                value={preferredTime}
+                onChange={(e) => setPreferredTime(e.target.value)}
+              />
+            </Box>
+
+            <TextField
+              label="Job Description"
+              multiline
+              minRows={2}
+              value={jobDescription}
+              onChange={(e) => setJobDescription(e.target.value)}
+            />
+
             <FileUploadField
-              selectedFileName={resumeFile}
-              onFileSelected={(fn) => setResumeFile(fn)}
+              label="Candidate Resume"
+              selectedFileName={resumeName}
+              onFileSelected={(fileName) => setResumeName(fileName)}
             />
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
             <Button onClick={() => setFormOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="contained">
-              {editingCandidate ? 'Save Changes' : 'Create Candidate'}
-            </Button>
+            <Button type="submit" variant="contained">{editing ? 'Save Changes' : 'Register Candidate'}</Button>
           </DialogActions>
         </form>
-      </Dialog>
-
-      {/* Request Evaluation Modal */}
-      <Dialog open={Boolean(reqCandidate)} onClose={() => setReqCandidate(null)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>
-          Request Technical Evaluation — {reqCandidate?.name}
-        </DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
-          <TextField
-            select
-            label="Priority Level"
-            value={reqPriority}
-            onChange={(e) => setReqPriority(e.target.value as 'Standard' | 'Priority' | 'Urgent')}
-          >
-            <MenuItem value="Standard">Standard</MenuItem>
-            <MenuItem value="Priority">Priority</MenuItem>
-            <MenuItem value="Urgent">Urgent</MenuItem>
-          </TextField>
-          <TextField
-            label="Evaluation Focus & Instructions"
-            multiline
-            minRows={3}
-            value={reqInstructions}
-            onChange={(e) => setReqInstructions(e.target.value)}
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button onClick={() => setReqCandidate(null)}>Cancel</Button>
-          <Button variant="contained" onClick={handleConfirmRequestEval}>
-            Submit Evaluation Request
-          </Button>
-        </DialogActions>
       </Dialog>
     </PageTransition>
   );

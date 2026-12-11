@@ -1,0 +1,394 @@
+import express from 'express';
+import { getDb, runInImmediateTransaction } from '../db/connection.ts';
+import { isAdminRole, requireAuth, requireRole } from '../middleware/auth.ts';
+import { createNotification, recordAudit } from '../services/auditService.ts';
+import { generateId } from '../utils/crypto.ts';
+
+export const candidateRouter = express.Router();
+
+function hydrateCandidate(candidateId: string) {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT c.*, i.id as interview_id, i.evaluator_id, ep.name as evaluator_name,
+              i.scheduled_start, i.scheduled_end, i.meeting_platform, i.meeting_link, i.status as interview_status
+       FROM candidates c
+       LEFT JOIN interview_schedules i ON i.candidate_id = c.id AND i.status != 'Cancelled'
+       LEFT JOIN evaluator_profiles ep ON ep.id = i.evaluator_id
+       WHERE c.id = ?
+       ORDER BY i.requested_at DESC
+       LIMIT 1`
+    )
+    .get(candidateId) as Record<string, unknown> | undefined;
+
+  if (!row) return null;
+
+  const reqSkills = db
+    .prepare('SELECT skill_name, is_primary, min_experience_years FROM candidate_required_skillsets WHERE candidate_id = ?')
+    .all(candidateId) as Array<{ skill_name: string; is_primary: number; min_experience_years: number }>;
+
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    email: String(row.email),
+    phone: String(row.phone || ''),
+    appliedPosition: String(row.applied_position),
+    clientId: String(row.client_id),
+    clientName: String(row.client_name),
+    department: String(row.department),
+    team: String(row.team),
+    market: String(row.market),
+    requiredExperienceYears: Number(row.required_experience_years),
+    interviewDurationMins: Number(row.interview_duration_mins),
+    preferredDate: row.preferred_date ? String(row.preferred_date) : '',
+    preferredTime: row.preferred_time ? String(row.preferred_time) : '',
+    jobDescription: String(row.job_description || ''),
+    resumeName: String(row.resume_name || ''),
+    resumeText: String(row.resume_text || ''),
+    evaluationStatus: String(row.evaluation_status),
+    currentCompany: String(row.current_company || ''),
+    noticePeriod: String(row.notice_period || ''),
+    location: String(row.location || ''),
+    summary: String(row.summary || ''),
+    createdDate: String(row.created_at),
+    interviewId: row.interview_id ? String(row.interview_id) : null,
+    assignedEvaluatorId: row.evaluator_id ? String(row.evaluator_id) : null,
+    assignedEvaluatorName: row.evaluator_name ? String(row.evaluator_name) : null,
+    scheduledStart: row.scheduled_start ? String(row.scheduled_start) : null,
+    meetingPlatform: row.meeting_platform ? String(row.meeting_platform) : null,
+    primarySkills: reqSkills.filter((s) => s.is_primary === 1).map((s) => s.skill_name),
+    secondarySkills: reqSkills.filter((s) => s.is_primary === 0).map((s) => s.skill_name),
+    requiredSkillsets: reqSkills.map((s) => ({
+      skillName: s.skill_name,
+      isPrimary: Boolean(s.is_primary),
+      minExperienceYears: Number(s.min_experience_years),
+    })),
+  };
+}
+
+candidateRouter.get('/', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+
+  let rows: Array<{ id: string }>;
+  if (user.role === 'EVALUATOR') {
+    if (!user.evaluatorId) {
+      res.json({ candidates: [] });
+      return;
+    }
+    rows = db
+      .prepare(
+        `SELECT DISTINCT c.id FROM candidates c
+         JOIN interview_schedules i ON i.candidate_id = c.id
+         WHERE i.evaluator_id = ?
+         ORDER BY c.created_at DESC`
+      )
+      .all(user.evaluatorId) as Array<{ id: string }>;
+  } else if (isAdminRole(user.role) || user.role === 'RECRUITER') {
+    rows = db.prepare('SELECT id FROM candidates ORDER BY created_at DESC').all() as Array<{ id: string }>;
+  } else {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  const candidates = rows.map((r) => hydrateCandidate(r.id)).filter(Boolean);
+  res.json({ candidates });
+});
+
+candidateRouter.get('/:id', requireAuth, (req, res) => {
+  const id = String(req.params.id);
+  const user = req.authUser!;
+  if (user.role === 'EVALUATOR') {
+    const db = getDb();
+    const assigned = db
+      .prepare('SELECT 1 FROM interview_schedules WHERE candidate_id = ? AND evaluator_id = ?')
+      .get(id, user.evaluatorId || '');
+    if (!assigned) {
+      res.status(403).json({ error: 'Forbidden: candidate is not assigned to you.' });
+      return;
+    }
+  }
+  const cand = hydrateCandidate(id);
+  if (!cand) {
+    res.status(404).json({ error: 'Candidate not found.' });
+    return;
+  }
+  res.json({ candidate: cand });
+});
+
+candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'RECRUITER'), (req, res) => {
+  const body = req.body as {
+    name?: string;
+    email?: string;
+    phone?: string;
+    appliedPosition?: string;
+    clientId?: string;
+    clientName?: string;
+    department?: string;
+    team?: string;
+    market?: string;
+    requiredExperienceYears?: number;
+    interviewDurationMins?: number;
+    preferredDate?: string;
+    preferredTime?: string;
+    jobDescription?: string;
+    resumeName?: string;
+    resumeText?: string;
+    primarySkills?: string[];
+    secondarySkills?: string[];
+    currentCompany?: string;
+    location?: string;
+    summary?: string;
+    createInterviewRequest?: boolean;
+    priority?: 'Standard' | 'Priority' | 'Urgent';
+    instructions?: string;
+  };
+
+  if (!body.name?.trim() || !body.email?.includes('@') || !body.appliedPosition?.trim()) {
+    res.status(400).json({ error: 'Candidate name, valid email, and appliedPosition are required.' });
+    return;
+  }
+  const primarySkills = (body.primarySkills || []).map((s) => s.trim()).filter(Boolean);
+  const secondarySkills = (body.secondarySkills || []).map((s) => s.trim()).filter(Boolean);
+  if (primarySkills.length === 0 && secondarySkills.length === 0) {
+    res.status(400).json({ error: 'At least one required technical skill is required.' });
+    return;
+  }
+
+  const db = getDb();
+  let clientRow: { id: string; name: string; market: string } | undefined;
+  if (body.clientId) {
+    clientRow = db.prepare('SELECT id, name, market FROM clients WHERE id = ?').get(body.clientId) as
+      | { id: string; name: string; market: string }
+      | undefined;
+  } else if (body.clientName) {
+    clientRow = db.prepare('SELECT id, name, market FROM clients WHERE name = ?').get(body.clientName) as
+      | { id: string; name: string; market: string }
+      | undefined;
+  } else {
+    clientRow = db.prepare('SELECT id, name, market FROM clients WHERE active = 1 LIMIT 1').get() as
+      | { id: string; name: string; market: string }
+      | undefined;
+  }
+
+  if (!clientRow) {
+    res.status(400).json({ error: 'Valid client is required.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const candId = generateId('CND');
+  const shouldCreateRequest = body.createInterviewRequest !== false;
+  const initialStatus = shouldCreateRequest ? 'Evaluation Requested' : 'Draft';
+  const reqExp = Number(body.requiredExperienceYears ?? 3);
+  const durationMins = Number(body.interviewDurationMins ?? 60);
+
+  runInImmediateTransaction((tx) => {
+    tx.prepare(`
+      INSERT INTO candidates (
+        id, name, email, phone, applied_position, client_id, client_name, department, team, market,
+        required_experience_years, interview_duration_mins, preferred_date, preferred_time,
+        job_description, resume_name, resume_text, evaluation_status, current_company,
+        notice_period, location, summary, recruiter_id, recruiter_name, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '30 Days', ?, ?, ?, ?, ?, ?)
+    `).run(
+      candId,
+      body.name!.trim(),
+      body.email!.trim(),
+      body.phone?.trim() || '',
+      body.appliedPosition!.trim(),
+      clientRow!.id,
+      clientRow!.name,
+      body.department || 'Backend Engineering',
+      body.team || 'Core APIs',
+      body.market || clientRow!.market || 'Domestic',
+      reqExp,
+      durationMins,
+      body.preferredDate || null,
+      body.preferredTime || null,
+      body.jobDescription || '',
+      body.resumeName || `${body.name!.trim().replace(/\s+/g, '_')}_Resume.pdf`,
+      body.resumeText || '',
+      initialStatus,
+      body.currentCompany || '',
+      body.location || '',
+      body.summary || `${reqExp}+ yrs required across ${[...primarySkills, ...secondarySkills].join(', ')}`,
+      req.authUser!.id,
+      req.authUser!.name,
+      now,
+      now
+    );
+
+    const insertSkill = tx.prepare(`
+      INSERT INTO candidate_required_skillsets (id, candidate_id, skill_name, is_primary, min_experience_years)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    const seen = new Set<string>();
+    for (const s of primarySkills) {
+      if (seen.has(s.toLowerCase())) continue;
+      seen.add(s.toLowerCase());
+      insertSkill.run(generateId('CS'), candId, s, 1, reqExp);
+    }
+    for (const s of secondarySkills) {
+      if (seen.has(s.toLowerCase())) continue;
+      seen.add(s.toLowerCase());
+      insertSkill.run(generateId('CS'), candId, s, 0, Math.max(1, reqExp - 2));
+    }
+
+    if (shouldCreateRequest) {
+      const intId = generateId('INT');
+      tx.prepare(`
+        INSERT INTO interview_schedules (
+          id, candidate_id, evaluator_id, client_id, applied_position, required_skills_json,
+          required_experience_years, duration_mins, timezone, status, instructions, priority,
+          workflow_step_index, requested_at, updated_at
+        ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'Asia/Kolkata', 'Evaluation Requested', ?, ?, 1, ?, ?)
+      `).run(
+        intId,
+        candId,
+        clientRow!.id,
+        body.appliedPosition!.trim(),
+        JSON.stringify([...primarySkills, ...secondarySkills]),
+        reqExp,
+        durationMins,
+        body.instructions || `Assess ${[...primarySkills, ...secondarySkills].join(', ')} for ${clientRow!.name}.`,
+        body.priority || 'Standard',
+        now,
+        now
+      );
+
+      createNotification(
+        {
+          title: 'Candidate Awaiting Evaluator Assignment',
+          message: `${body.name!.trim()} (${clientRow!.name} — ${body.appliedPosition!.trim()}) is ready for evaluator matching.`,
+          category: 'Evaluation Request',
+          targetRoles: ['EVALUATOR_ADMIN', 'MAIN_ADMIN'],
+          relatedPath: '/matching',
+          relatedRecordId: candId,
+        },
+        tx
+      );
+    }
+
+    recordAudit(
+      {
+        userId: req.authUser!.id,
+        userName: req.authUser!.name,
+        userRole: req.authUser!.role,
+        action: 'Candidate Registered',
+        module: 'Candidates',
+        recordReference: candId,
+        previousValue: '—',
+        updatedValue: `${body.name!.trim()} (${clientRow!.name})`,
+        details: `Registered candidate ${body.name!.trim()} for ${body.appliedPosition!.trim()} (${clientRow!.name})`,
+      },
+      tx
+    );
+  });
+
+  res.status(201).json({ candidate: hydrateCandidate(candId) });
+});
+
+candidateRouter.patch('/:id', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'RECRUITER'), (req, res) => {
+  const id = String(req.params.id);
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM candidates WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Candidate not found.' });
+    return;
+  }
+
+  const body = req.body as Partial<{
+    name: string;
+    email: string;
+    phone: string;
+    appliedPosition: string;
+    clientId: string;
+    requiredExperienceYears: number;
+    interviewDurationMins: number;
+    preferredDate: string;
+    preferredTime: string;
+    jobDescription: string;
+    resumeName: string;
+    resumeText: string;
+    primarySkills: string[];
+    secondarySkills: string[];
+  }>;
+
+  const now = new Date().toISOString();
+  let clientId = String(existing.client_id);
+  let clientName = String(existing.client_name);
+  if (body.clientId) {
+    const cl = db.prepare('SELECT id, name FROM clients WHERE id = ?').get(body.clientId) as
+      | { id: string; name: string }
+      | undefined;
+    if (cl) {
+      clientId = cl.id;
+      clientName = cl.name;
+    }
+  }
+
+  runInImmediateTransaction((tx) => {
+    tx.prepare(`
+      UPDATE candidates
+      SET name = ?, email = ?, phone = ?, applied_position = ?, client_id = ?, client_name = ?,
+          required_experience_years = ?, interview_duration_mins = ?, preferred_date = ?,
+          preferred_time = ?, job_description = ?, resume_name = ?, resume_text = ?, updated_at = ?
+      WHERE id = ?
+    `).run(
+      body.name?.trim() || String(existing.name),
+      body.email?.trim() || String(existing.email),
+      body.phone !== undefined ? body.phone.trim() : String(existing.phone),
+      body.appliedPosition?.trim() || String(existing.applied_position),
+      clientId,
+      clientName,
+      body.requiredExperienceYears ?? Number(existing.required_experience_years),
+      body.interviewDurationMins ?? Number(existing.interview_duration_mins),
+      body.preferredDate !== undefined ? body.preferredDate : (existing.preferred_date ? String(existing.preferred_date) : null),
+      body.preferredTime !== undefined ? body.preferredTime : (existing.preferred_time ? String(existing.preferred_time) : null),
+      body.jobDescription !== undefined ? body.jobDescription : String(existing.job_description),
+      body.resumeName !== undefined ? body.resumeName : String(existing.resume_name),
+      body.resumeText !== undefined ? body.resumeText : String(existing.resume_text),
+      now,
+      id
+    );
+
+    if (body.primarySkills || body.secondarySkills) {
+      tx.prepare('DELETE FROM candidate_required_skillsets WHERE candidate_id = ?').run(id);
+      const ins = tx.prepare(
+        'INSERT INTO candidate_required_skillsets (id, candidate_id, skill_name, is_primary, min_experience_years) VALUES (?, ?, ?, ?, ?)'
+      );
+      const reqExp = body.requiredExperienceYears ?? Number(existing.required_experience_years);
+      const seen = new Set<string>();
+      for (const s of body.primarySkills || []) {
+        const clean = s.trim();
+        if (!clean || seen.has(clean.toLowerCase())) continue;
+        seen.add(clean.toLowerCase());
+        ins.run(generateId('CS'), id, clean, 1, reqExp);
+      }
+      for (const s of body.secondarySkills || []) {
+        const clean = s.trim();
+        if (!clean || seen.has(clean.toLowerCase())) continue;
+        seen.add(clean.toLowerCase());
+        ins.run(generateId('CS'), id, clean, 0, Math.max(1, reqExp - 2));
+      }
+    }
+
+    recordAudit(
+      {
+        userId: req.authUser!.id,
+        userName: req.authUser!.name,
+        userRole: req.authUser!.role,
+        action: 'Candidate Updated',
+        module: 'Candidates',
+        recordReference: id,
+        previousValue: String(existing.name),
+        updatedValue: body.name?.trim() || String(existing.name),
+        details: `Updated candidate ${id}`,
+      },
+      tx
+    );
+  });
+
+  res.json({ candidate: hydrateCandidate(id) });
+});

@@ -456,3 +456,288 @@ export const WORKFLOW_STAGES = [
   'Billing Verified',
   'Billing Approved',
 ] as const;
+
+export type ExpertiseLevel = 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
+export type EvaluatorAvailabilityStatus = 'Available' | 'Unavailable' | 'Busy';
+export type MeetingPlatformType = 'Zoom' | 'Microsoft Teams' | 'Google Meet';
+
+export interface EvaluatorSkillsetDto {
+  id: string;
+  evaluatorId: string;
+  skillName: string;
+  category: string;
+  experienceYears: number;
+  expertiseLevel: ExpertiseLevel;
+  isPrimary: boolean;
+  preferenceRank: number;
+}
+
+export interface WeeklyAvailabilityDto {
+  id: string;
+  dayOfWeek: string;
+  startTime: string;
+  endTime: string;
+  isAvailable: boolean;
+  timezone: string;
+}
+
+export interface AvailabilitySlotDto {
+  id: string;
+  evaluatorId: string;
+  title: string;
+  slotType: 'available' | 'unavailable' | 'leave' | 'holiday' | 'booked';
+  start: string;
+  end: string;
+  recurring: 'none' | 'weekly';
+  timezone: string;
+  evaluationId?: string;
+  reason?: string;
+}
+
+export interface EvaluatorProfileDto {
+  id: string;
+  userId: string;
+  employeeId: string;
+  name: string;
+  email: string;
+  contactNumber: string;
+  department: string;
+  team: string;
+  market: MarketType;
+  timezone: string;
+  overallExperienceYears: number;
+  expertiseLevel: ExpertiseLevel;
+  workingDays: string[];
+  workingHoursStart: string;
+  workingHoursEnd: string;
+  availabilityStatus: EvaluatorAvailabilityStatus;
+  maxWeeklyLoad: number;
+  currentLoad: number;
+  ratePerEvaluation: number;
+  currency: CurrencyType;
+  rating: number;
+  completedCount: number;
+  bio: string;
+  timesheetAccess: TimesheetAccess;
+  skillsets: EvaluatorSkillsetDto[];
+  weeklyAvailability: WeeklyAvailabilityDto[];
+  slots: AvailabilitySlotDto[];
+}
+
+export interface CandidateDto {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  appliedPosition: string;
+  clientId: string;
+  clientName: string;
+  department: string;
+  team: string;
+  market: MarketType;
+  requiredExperienceYears: number;
+  interviewDurationMins: number;
+  preferredDate: string;
+  preferredTime: string;
+  jobDescription: string;
+  resumeName: string;
+  resumeText: string;
+  evaluationStatus: string;
+  currentCompany: string;
+  noticePeriod: string;
+  location: string;
+  summary: string;
+  createdDate: string;
+  interviewId: string | null;
+  assignedEvaluatorId: string | null;
+  assignedEvaluatorName: string | null;
+  scheduledStart: string | null;
+  meetingPlatform: MeetingPlatformType | null;
+  primarySkills: string[];
+  secondarySkills: string[];
+  requiredSkillsets: Array<{ skillName: string; isPrimary: boolean; minExperienceYears: number }>;
+}
+
+export interface EvaluatorRecommendationDto {
+  evaluatorId: string;
+  evaluatorName: string;
+  employeeId: string;
+  department: string;
+  timezone: string;
+  availabilityStatus: EvaluatorAvailabilityStatus;
+  totalScore: number;
+  skillMatchScore: number;
+  experienceScore: number;
+  preferenceScore: number;
+  availabilityScore: number;
+  matchedSkills: Array<{
+    skillName: string;
+    isPrimary: boolean;
+    evaluatorExperienceYears: number;
+    expertiseLevel: string;
+    preferenceRank: number;
+  }>;
+  missingSkills: string[];
+  nextAvailableSlot: string | null;
+  reason: string;
+  isEligible: boolean;
+  disqualifierReason: string | null;
+}
+
+export interface InterviewDto {
+  id: string;
+  candidateId: string;
+  candidateName: string;
+  candidateEmail: string;
+  candidatePhone: string;
+  resumeName: string;
+  resumeText: string;
+  jobDescription: string;
+  department: string;
+  market: MarketType;
+  evaluatorId: string | null;
+  evaluatorName: string | null;
+  evaluatorEmployeeId: string | null;
+  clientId: string;
+  clientName: string;
+  clientIndustry: string;
+  appliedPosition: string;
+  requiredSkills: string[];
+  requiredExperienceYears: number;
+  durationMins: number;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  bufferMins: number;
+  bufferEnd: string | null;
+  timezone: string;
+  meetingPlatform: MeetingPlatformType | null;
+  meetingLink: string | null;
+  meetingProviderStatus: string | null;
+  meetingErrorMessage: string | null;
+  meetingManualFallback: boolean;
+  status: string;
+  instructions: string;
+  notes: string;
+  cancellationReason: string | null;
+  priority: 'Standard' | 'Priority' | 'Urgent';
+  workflowStepIndex: number;
+  requestedAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  transcriptId: string | null;
+  transcriptStatus: string | null;
+}
+
+export interface TranscriptQuestionDto {
+  id: string;
+  transcriptId: string;
+  parentQuestionId: string | null;
+  questionNumber: string;
+  displayOrder: number;
+  questionText: string;
+  questionTimestamp: string;
+  speakerName: string;
+  status: 'Answered' | 'Unanswered' | 'Partial' | 'Clarification';
+  originalText: string;
+  isEdited: boolean;
+  answer: {
+    id: string;
+    answerText: string;
+    answerStartTimestamp: string;
+    answerEndTimestamp: string;
+    answerDurationSecs: number;
+    speakerName: string;
+    originalText: string;
+    isEdited: boolean;
+  } | null;
+}
+
+export interface TranscriptBundleDto {
+  id: string;
+  interview_id: string;
+  candidate_id: string;
+  evaluator_id: string | null;
+  provider: string;
+  status: 'Pending' | 'In Progress' | 'Draft Review' | 'Finalized' | 'Failed';
+  consentObtained: boolean;
+  consent_timestamp: string | null;
+  summary_notes: string;
+  created_at: string;
+  updated_at: string;
+  finalized_at: string | null;
+  applied_position: string;
+  scheduled_start: string | null;
+  duration_mins: number;
+  interview_status: string;
+  meeting_platform: MeetingPlatformType | null;
+  candidate_name: string;
+  client_name: string;
+  evaluator_name: string | null;
+  evaluator_employee_id: string | null;
+  rawUtterances: Array<{
+    speakerRole: 'evaluator' | 'candidate';
+    speakerName: string;
+    text: string;
+    startTime: string;
+    endTime: string;
+  }>;
+  editHistory: Array<{
+    target: string;
+    questionId: string;
+    questionNumber: string;
+    previousText: string;
+    newText: string;
+    editedBy: string;
+    editedAt: string;
+  }>;
+  questions: TranscriptQuestionDto[];
+}
+
+export interface CalendarEventDto {
+  id: string;
+  interviewId: string | null;
+  evaluatorId: string;
+  evaluatorName: string;
+  evaluatorAvailabilityStatus: string;
+  evaluatorTimezone: string;
+  clientId: string | null;
+  clientName: string;
+  candidateName: string | null;
+  appliedPosition: string | null;
+  durationMins: number | null;
+  requiredSkills: string[];
+  title: string;
+  eventType: 'interview' | 'buffer' | 'available' | 'unavailable' | 'leave' | 'holiday';
+  start: string;
+  end: string;
+  status: string;
+  meetingPlatform: MeetingPlatformType | null;
+  meetingLink: string | null;
+}
+
+export interface SchedulingConfigDto {
+  bufferMinutes: number;
+  defaultInterviewDurationMins: number;
+  skillWeight: number;
+  experienceWeight: number;
+  preferenceWeight: number;
+  availabilityWeight: number;
+  defaultMeetingPlatform: MeetingPlatformType;
+  sttProvider: string;
+  requireRecordingConsent: boolean;
+  conflictLock: boolean;
+  autoReminderHours: number;
+}
+
+export interface ClientDto {
+  id: string;
+  name: string;
+  market: MarketType;
+  industry: string;
+  accountManager: string;
+  contactEmail: string;
+  active: boolean;
+  activeRoles: number;
+  candidateCount?: number;
+  interviewCount?: number;
+}

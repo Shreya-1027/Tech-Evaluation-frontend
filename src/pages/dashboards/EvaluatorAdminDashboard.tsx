@@ -1,140 +1,180 @@
-import React from 'react';
-import { Alert, Box, Button, Paper, Typography } from '@mui/material';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Box, Button, Chip, Paper, Typography } from '@mui/material';
 import SupervisorAccountOutlinedIcon from '@mui/icons-material/SupervisorAccountOutlined';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
-import PlaylistAddCheckOutlinedIcon from '@mui/icons-material/PlaylistAddCheckOutlined';
-import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
+import PersonOffOutlinedIcon from '@mui/icons-material/PersonOffOutlined';
+import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
-import PendingActionsOutlinedIcon from '@mui/icons-material/PendingActionsOutlined';
-import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
+import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
+import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import { useNavigate } from 'react-router-dom';
-import { useAppState } from '../../context/AppStateContext';
-import { useAuth } from '../../context/AuthContext';
-import { useToast } from '../../context/ToastContext';
 import { StatCard } from '../../components/StatCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
+import { useToast } from '../../context/ToastContext';
+import { adminApi, candidatesApi, interviewsApi } from '../../services/apiClient';
+import { CandidateDto, InterviewDto } from '../../types';
+import { formatDateTime } from '../../utils/formatters';
 
 export const EvaluatorAdminDashboard: React.FC = () => {
-  const { currentUser } = useAuth();
-  const { evaluators, evaluations, feedbacks, updateEvaluatorTimesheetAccess } = useAppState();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  // Enforce Technical Evaluator Admin scope restriction by assigned departments, clients, and markets
-  const scopedEvaluators = evaluators.filter(
-    (e) =>
-      !currentUser ||
-      (currentUser.assignedDepartments.includes(e.department) &&
-        currentUser.assignedMarkets.includes(e.market))
-  );
+  const [metrics, setMetrics] = useState<{
+    evaluatorOverview: Record<string, number>;
+    interviewOverview: Record<string, number>;
+    matchingOverview: Record<string, number>;
+    calendarOverview: Record<string, number>;
+  } | null>(null);
+  const [candidates, setCandidates] = useState<CandidateDto[]>([]);
+  const [interviews, setInterviews] = useState<InterviewDto[]>([]);
 
-  const scopedEvaluations = evaluations.filter(
-    (ev) =>
-      !currentUser ||
-      (currentUser.assignedDepartments.includes(ev.department) &&
-        currentUser.assignedMarkets.includes(ev.market) &&
-        currentUser.assignedClients.includes(ev.clientName))
-  );
+  const loadDashboard = useCallback(async () => {
+    try {
+      const [dashRes, candRes, intRes] = await Promise.all([
+        adminApi.getDashboard(),
+        candidatesApi.list(),
+        interviewsApi.list(),
+      ]);
+      setMetrics(dashRes);
+      setCandidates(candRes.candidates);
+      setInterviews(intRes.interviews);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to load dashboard', 'error');
+    }
+  }, [showToast]);
 
-  const scopedFeedbacks = feedbacks.filter(
-    (f) =>
-      !currentUser ||
-      (currentUser.assignedDepartments.includes(f.department) &&
-        currentUser.assignedMarkets.includes(f.market))
-  );
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
 
-  const availableEvaluators = scopedEvaluators.filter((e) => e.availableToday).length;
-  const pendingRequests = scopedEvaluations.filter((e) =>
-    ['Evaluation Requested', 'Pending Assignment'].includes(e.status)
-  ).length;
-  const assignedEvals = scopedEvaluations.filter((e) => e.status === 'Assigned').length;
-  const upcomingEvals = scopedEvaluations.filter((e) => e.status === 'Scheduled').length;
-  const pendingFeedback = scopedEvaluations.filter((e) => e.status === 'Awaiting Feedback').length;
-  const pendingApprovals = scopedFeedbacks.filter((f) =>
-    ['Feedback Submitted', 'Under Review'].includes(f.status)
-  ).length;
-  const completedEvals = scopedEvaluations.filter((e) =>
-    ['Approved', 'Report Generated', 'Completed'].includes(e.status)
-  ).length;
+  const ev = metrics?.evaluatorOverview || {};
+  const iv = metrics?.interviewOverview || {};
+  const mt = metrics?.matchingOverview || {};
+  const cal = metrics?.calendarOverview || {};
+
+  const awaitingCandidates = candidates.filter((c) =>
+    ['Draft', 'Evaluation Requested', 'Pending Assignment'].includes(c.evaluationStatus)
+  );
+  const upcomingInterviews = interviews.filter((i) =>
+    ['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(i.status)
+  );
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            Technical Evaluator Admin Portal
+            Technical Evaluator Admin Dashboard
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Assign evaluators, prevent booking overlaps, and oversee feedback quality
+            Centralized evaluator capacity, intelligent matching, buffer-protected schedules, and interview progress
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
+          <Button variant="outlined" onClick={() => navigate('/calendar')}>
+            All Evaluator Calendars
+          </Button>
           <Button variant="outlined" onClick={() => navigate('/evaluators')}>
-            Manage Evaluators ({scopedEvaluators.length})
+            Manage Evaluators ({ev.totalEvaluators ?? 0})
           </Button>
-          <Button variant="outlined" onClick={() => navigate('/feedback-review')}>
-            Review Feedback ({pendingApprovals})
-          </Button>
-          <Button variant="contained" onClick={() => navigate('/assignments')}>
-            Assign Evaluators ({pendingRequests})
+          <Button variant="contained" startIcon={<AutoAwesomeOutlinedIcon />} onClick={() => navigate('/matching')}>
+            Evaluator Matching ({mt.awaitingAssignment ?? 0})
           </Button>
         </Box>
       </Box>
 
-      {currentUser && (
-        <Alert
-          severity="info"
-          sx={{
-            mb: 3,
-            borderRadius: '8px',
-            border: '1px solid var(--color-border)',
-            background: 'var(--color-primary-soft-bg)',
-            color: 'var(--color-text-primary)',
-            '& .MuiAlert-icon': { color: 'var(--color-primary)' },
-          }}
-        >
-          <Typography variant="caption" sx={{ fontWeight: 700, display: 'block' }}>
-            Active Admin Scope Restriction
-          </Typography>
-          <Typography variant="caption">
-            Markets: <strong>{currentUser.assignedMarkets.join(', ')}</strong> · Departments:{' '}
-            <strong>{currentUser.assignedDepartments.join(', ')}</strong> · Clients:{' '}
-            <strong>{currentUser.assignedClients.join(', ')}</strong>
-          </Typography>
-        </Alert>
-      )}
-
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' },
-          gap: 2,
-          mb: 3,
-        }}
-      >
-        <StatCard label="Assigned Evaluators" value={scopedEvaluators.length} icon={<SupervisorAccountOutlinedIcon fontSize="small" />} onClick={() => navigate('/evaluators')} />
-        <StatCard label="Available Evaluators" value={availableEvaluators} icon={<EventAvailableOutlinedIcon fontSize="small" />} accentTone="success" onClick={() => navigate('/availability')} />
-        <StatCard label="Pending Requests" value={pendingRequests} icon={<PlaylistAddCheckOutlinedIcon fontSize="small" />} accentTone="pending" onClick={() => navigate('/assignments')} />
-        <StatCard label="Assigned Evaluations" value={assignedEvals} icon={<AssignmentTurnedInOutlinedIcon fontSize="small" />} />
-        <StatCard label="Upcoming Evaluations" value={upcomingEvals} icon={<CalendarMonthOutlinedIcon fontSize="small" />} onClick={() => navigate('/calendar')} />
-        <StatCard label="Pending Feedback" value={pendingFeedback} icon={<PendingActionsOutlinedIcon fontSize="small" />} accentTone="pending" />
-        <StatCard label="Pending Approvals" value={pendingApprovals} icon={<RateReviewOutlinedIcon fontSize="small" />} accentTone="pending" onClick={() => navigate('/feedback-review')} />
-        <StatCard label="Completed Evaluations" value={completedEvals} icon={<CheckCircleOutlineIcon fontSize="small" />} accentTone="success" />
+      {/* Section 12.1: Evaluator Overview */}
+      <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25, color: 'var(--color-text-secondary)' }}>
+        Evaluator Overview
+      </Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(5, 1fr)' }, gap: 2, mb: 3 }}>
+        <StatCard label="Total Evaluators" value={ev.totalEvaluators ?? 0} icon={<SupervisorAccountOutlinedIcon fontSize="small" />} onClick={() => navigate('/evaluators')} />
+        <StatCard label="Available Evaluators" value={ev.availableEvaluators ?? 0} icon={<EventAvailableOutlinedIcon fontSize="small" />} accentTone="success" onClick={() => navigate('/availability')} />
+        <StatCard label="Unavailable Evaluators" value={ev.unavailableEvaluators ?? 0} icon={<PersonOffOutlinedIcon fontSize="small" />} accentTone="error" />
+        <StatCard label="Currently Interviewing" value={ev.currentlyInterviewing ?? 0} icon={<VideoCameraFrontOutlinedIcon fontSize="small" />} accentTone="pending" onClick={() => navigate('/interviews')} />
+        <StatCard label="With Upcoming Interviews" value={ev.evaluatorsWithUpcoming ?? 0} icon={<CalendarMonthOutlinedIcon fontSize="small" />} onClick={() => navigate('/calendar')} />
       </Box>
 
+      {/* Section 12.2: Interview Overview */}
+      <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25, color: 'var(--color-text-secondary)' }}>
+        Interview Overview
+      </Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(6, 1fr)' }, gap: 2, mb: 3 }}>
+        <StatCard label="Total Scheduled" value={iv.totalScheduled ?? 0} icon={<CalendarMonthOutlinedIcon fontSize="small" />} onClick={() => navigate('/interviews')} />
+        <StatCard label="Today's Interviews" value={iv.todaysInterviews ?? 0} icon={<VideoCameraFrontOutlinedIcon fontSize="small" />} />
+        <StatCard label="Upcoming" value={iv.upcomingInterviews ?? 0} icon={<EventAvailableOutlinedIcon fontSize="small" />} />
+        <StatCard label="Completed" value={iv.completedInterviews ?? 0} icon={<CheckCircleOutlineIcon fontSize="small" />} accentTone="success" />
+        <StatCard label="Cancelled" value={iv.cancelledInterviews ?? 0} icon={<CancelOutlinedIcon fontSize="small" />} accentTone="error" />
+        <StatCard label="Requiring Assignment" value={iv.requiringAssignment ?? 0} icon={<AssignmentTurnedInOutlinedIcon fontSize="small" />} accentTone="pending" onClick={() => navigate('/matching')} />
+      </Box>
+
+      {/* Section 12.3 & 12.4: Matching & Calendar Overview */}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2.5, mb: 3 }}>
+        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
+            Matching Overview
+          </Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1.5 }}>
+            <Box sx={{ p: 1.5, borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+              <Typography variant="caption" color="text.secondary">Awaiting Assignment</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 700 }}>{mt.awaitingAssignment ?? 0}</Typography>
+            </Box>
+            <Box sx={{ p: 1.5, borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+              <Typography variant="caption" color="text.secondary">Candidates w/ Matches</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 700 }}>{mt.recommendedCount ?? 0}</Typography>
+            </Box>
+            <Box sx={{ p: 1.5, borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+              <Typography variant="caption" color="text.secondary">Successfully Assigned</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 700 }}>{mt.successfullyAssigned ?? 0}</Typography>
+            </Box>
+            <Box sx={{ p: 1.5, borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+              <Typography variant="caption" color="text.secondary">Without Match Yet</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 700 }}>{mt.withoutMatchingEvaluators ?? 0}</Typography>
+            </Box>
+          </Box>
+        </Paper>
+
+        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
+            Calendar Overview
+          </Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1.5 }}>
+            <Box sx={{ p: 1.5, borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+              <Typography variant="caption" color="text.secondary">Available Windows</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 700 }}>{cal.availableSlots ?? 0}</Typography>
+            </Box>
+            <Box sx={{ p: 1.5, borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+              <Typography variant="caption" color="text.secondary">Occupied Interview Slots</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 700 }}>{cal.occupiedSlots ?? 0}</Typography>
+            </Box>
+            <Box sx={{ p: 1.5, borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+              <Typography variant="caption" color="text.secondary">Reserved Buffer Periods</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 700 }}>{cal.bufferPeriods ?? 0}</Typography>
+            </Box>
+            <Box sx={{ p: 1.5, borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+              <Typography variant="caption" color="text.secondary">Unavailable / Leave Blocks</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 700 }}>{cal.unavailableBlocks ?? 0}</Typography>
+            </Box>
+          </Box>
+        </Paper>
+      </Box>
+
+      {/* Queues */}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1fr 1fr' }, gap: 2.5 }}>
         <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
-            Incoming Requests Requiring Assignment
+            Candidates Awaiting Evaluator Assignment
           </Typography>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-            {scopedEvaluations
-              .filter((e) => ['Evaluation Requested', 'Pending Assignment'].includes(e.status))
-              .map((ev) => (
+            {awaitingCandidates.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">All candidates currently have evaluator assignments.</Typography>
+            ) : (
+              awaitingCandidates.map((c) => (
                 <Box
-                  key={ev.id}
+                  key={c.id}
                   sx={{
                     p: 1.5,
                     borderRadius: '8px',
@@ -147,30 +187,32 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                   }}
                 >
                   <Box>
-                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{ev.candidateName}</Typography>
-                    <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-                      {ev.appliedPosition} · {ev.department} · {ev.market}
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{c.name}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {c.appliedPosition} · <strong>{c.clientName}</strong> · {c.primarySkills.join(', ')}
                     </Typography>
                   </Box>
-                  <Button size="small" variant="contained" onClick={() => navigate('/assignments')}>
-                    Assign
+                  <Button size="small" variant="contained" onClick={() => navigate(`/matching?candidateId=${c.id}`)}>
+                    Recommend
                   </Button>
                 </Box>
-              ))}
+              ))
+            )}
           </Box>
         </Paper>
 
         <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
-            Feedback Queue for Approval
+            Scheduled & In-Progress Interviews
           </Typography>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-            {scopedFeedbacks
-              .filter((f) => ['Feedback Submitted', 'Under Review', 'Correction Required'].includes(f.status))
-              .map((fb) => (
+            {upcomingInterviews.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">No upcoming interviews scheduled.</Typography>
+            ) : (
+              upcomingInterviews.map((item) => (
                 <Box
-                  key={fb.id}
-                  onClick={() => navigate('/feedback-review')}
+                  key={item.id}
+                  onClick={() => navigate(`/interviews?id=${item.id}`)}
                   sx={{
                     p: 1.5,
                     borderRadius: '8px',
@@ -178,127 +220,30 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
+                    gap: 1.5,
                     cursor: 'pointer',
                     '&:hover': { backgroundColor: 'var(--color-bg-hover)' },
                   }}
                 >
                   <Box>
-                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{fb.candidateName}</Typography>
-                    <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-                      Evaluator: {fb.evaluatorName} · Version {fb.currentVersion}
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{item.candidateName}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                      Evaluator: <strong>{item.evaluatorName || 'TBD'}</strong> · Client: <strong>{item.clientName}</strong>
+                    </Typography>
+                    <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-primary)' }}>
+                      {item.scheduledStart ? formatDateTime(item.scheduledStart, item.timezone) : 'TBD'} · {item.meetingPlatform}
                     </Typography>
                   </Box>
-                  <StatusBadge status={fb.status} />
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Chip size="small" label={item.meetingPlatform || 'TBD'} variant="outlined" />
+                    <StatusBadge status={item.status} />
+                  </Box>
                 </Box>
-              ))}
+              ))
+            )}
           </Box>
         </Paper>
       </Box>
-
-      {/* Evaluator Timesheet Read / Write Access Control */}
-      <Paper sx={{ p: 2.5, mt: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 2 }}>
-          <Box>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-              Evaluator Timesheet Access Permissions
-            </Typography>
-            <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-              Grant Read-Only or Read & Write permission per evaluator. Only evaluators with Write access can modify their timesheet slots.
-            </Typography>
-          </Box>
-          <Button size="small" variant="outlined" onClick={() => navigate('/evaluators')}>
-            All Evaluators
-          </Button>
-        </Box>
-
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.25 }}>
-          {scopedEvaluators.map((ev) => (
-            <Box
-              key={ev.id}
-              sx={{
-                p: 1.5,
-                borderRadius: '8px',
-                border: '1px solid var(--color-border-subtle)',
-                backgroundColor: 'var(--color-bg-subtle)',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 1.25,
-              }}
-            >
-              <Box sx={{ minWidth: 0 }}>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  {ev.name}
-                </Typography>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-                  {ev.department} · {ev.market} ·{' '}
-                  <strong style={{ color: ev.timesheetAccess === 'write' ? 'var(--color-success-text)' : 'var(--color-text-secondary)' }}>
-                    {ev.timesheetAccess === 'write' ? 'Write Enabled' : 'Read-Only'}
-                  </strong>
-                </Typography>
-              </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Box
-                  sx={{
-                    display: 'inline-flex',
-                    p: 0.3,
-                    borderRadius: '7px',
-                    border: '1px solid var(--color-border)',
-                    backgroundColor: 'var(--color-bg-card)',
-                    gap: 0.35,
-                  }}
-                >
-                  {(['read', 'write'] as const).map((perm) => {
-                    const active = ev.timesheetAccess === perm;
-                    return (
-                      <Button
-                        key={perm}
-                        size="small"
-                        onClick={() => {
-                          if (ev.timesheetAccess === perm) return;
-                          updateEvaluatorTimesheetAccess(ev.id, perm);
-                          showToast(
-                            `${ev.name}: timesheet set to ${perm === 'write' ? 'Read & Write' : 'Read-Only'}`,
-                            perm === 'write' ? 'success' : 'info'
-                          );
-                        }}
-                        sx={{
-                          minWidth: 52,
-                          px: 1,
-                          py: 0.25,
-                          fontSize: '0.72rem',
-                          fontWeight: active ? 700 : 500,
-                          borderRadius: '5px',
-                          whiteSpace: 'nowrap',
-                          color: active ? '#FFFFFF' : 'var(--color-text-secondary)',
-                          background: active
-                            ? perm === 'write'
-                              ? 'var(--color-success)'
-                              : 'var(--color-primary-gloss)'
-                            : 'transparent',
-                          '&:hover': {
-                            background: active
-                              ? perm === 'write'
-                                ? 'var(--color-success)'
-                                : 'var(--color-primary-gloss)'
-                              : 'var(--color-bg-hover)',
-                          },
-                        }}
-                      >
-                        {perm === 'read' ? 'Read' : 'Write'}
-                      </Button>
-                    );
-                  })}
-                </Box>
-                <Button size="small" variant="text" onClick={() => navigate(`/availability?evaluatorId=${ev.id}`)}>
-                  Timesheet
-                </Button>
-              </Box>
-            </Box>
-          ))}
-        </Box>
-      </Paper>
     </PageTransition>
   );
 };

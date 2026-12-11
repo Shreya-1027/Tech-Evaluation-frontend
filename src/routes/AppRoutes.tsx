@@ -10,10 +10,13 @@ import { CandidatesPage } from '../pages/candidates/CandidatesPage';
 import { CandidateProfilePage } from '../pages/candidates/CandidateProfilePage';
 import { EvaluatorsPage } from '../pages/evaluators/EvaluatorsPage';
 import { EvaluatorAvailabilityPage } from '../pages/evaluators/EvaluatorAvailabilityPage';
+import { SkillsetManagementPage } from '../pages/evaluators/SkillsetManagementPage';
 import { EvaluationRequestsPage } from '../pages/evaluations/EvaluationRequestsPage';
 import { AssignmentManagementPage } from '../pages/evaluations/AssignmentManagementPage';
+import { EvaluatorMatchingPage } from '../pages/evaluations/EvaluatorMatchingPage';
 import { SchedulingCalendarPage } from '../pages/evaluations/SchedulingCalendarPage';
-import { MyEvaluationsPage } from '../pages/evaluations/MyEvaluationsPage';
+import { InterviewWorkspacePage } from '../pages/evaluations/InterviewWorkspacePage';
+import { TranscriptsPage } from '../pages/evaluations/TranscriptsPage';
 import { FeedbackSubmitPage } from '../pages/feedback/FeedbackSubmitPage';
 import { FeedbackReviewPage } from '../pages/feedback/FeedbackReviewPage';
 import { TechEvaluationSheetPage } from '../pages/evaluations/TechEvaluationSheetPage';
@@ -23,6 +26,7 @@ import { UserManagementPage } from '../pages/admin/UserManagementPage';
 import { AuditLogsPage } from '../pages/admin/AuditLogsPage';
 import { SettingsPage } from '../pages/admin/SettingsPage';
 import { NotificationsPage } from '../pages/admin/NotificationsPage';
+import { ClientsManagementPage } from '../pages/admin/ClientsManagementPage';
 import { ProfilePage } from '../pages/ProfilePage';
 import { AppearancePage } from '../pages/AppearancePage';
 
@@ -70,7 +74,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="candidates"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN]}>
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
               <CandidatesPage />
             </ProtectedRoute>
           }
@@ -78,13 +82,13 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="candidates/:id"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
               <CandidateProfilePage />
             </ProtectedRoute>
           }
         />
 
-        {/* Evaluators & Availability */}
+        {/* Evaluators, Skillsets & Availability */}
         <Route
           path="evaluators"
           element={
@@ -94,19 +98,43 @@ export const AppRoutes: React.FC = () => {
           }
         />
         <Route
+          path="skillsets"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
+              <SkillsetManagementPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="my-skillsets"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]}>
+              <SkillsetManagementPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="availability"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
               <EvaluatorAvailabilityPage />
             </ProtectedRoute>
           }
         />
 
-        {/* Evaluation Requests, Assignments & Calendar */}
+        {/* Matching, Assignments, Interviews, Transcripts & Calendar */}
+        <Route
+          path="matching"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
+              <EvaluatorMatchingPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="evaluation-requests"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN]}>
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
               <EvaluationRequestsPage />
             </ProtectedRoute>
           }
@@ -114,39 +142,55 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="assignments"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR_ADMIN]}>
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
               <AssignmentManagementPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="interviews"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
+              <InterviewWorkspacePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="my-evaluations"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]}>
+              <InterviewWorkspacePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="transcripts"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
+              <TranscriptsPage />
             </ProtectedRoute>
           }
         />
         <Route
           path="calendar"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
               <SchedulingCalendarPage />
             </ProtectedRoute>
           }
         />
 
-        {/* Evaluator-focused routes */}
+        {/* Clients */}
         <Route
-          path="my-evaluations"
+          path="clients"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]}>
-              <MyEvaluationsPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="evaluation-history"
-          element={
-            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]}>
-              <MyEvaluationsPage historyOnly />
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
+              <ClientsManagementPage />
             </ProtectedRoute>
           }
         />
 
-        {/* Feedback */}
+        {/* Existing Evaluation Sheet / Feedback / Reports routes preserved */}
         <Route
           path="submit-feedback"
           element={
@@ -179,8 +223,16 @@ export const AppRoutes: React.FC = () => {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="reports"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR_ADMIN, UserRole.FINANCE_AUDITOR]}>
+              <ReportsPage />
+            </ProtectedRoute>
+          }
+        />
 
-        {/* Billing */}
+        {/* Billing (existing) */}
         <Route
           path="billing"
           element={
@@ -214,16 +266,6 @@ export const AppRoutes: React.FC = () => {
           }
         />
 
-        {/* Reports */}
-        <Route
-          path="reports"
-          element={
-            <ProtectedRoute allowedRoles={[UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.FINANCE_AUDITOR]}>
-              <ReportsPage />
-            </ProtectedRoute>
-          }
-        />
-
         {/* Admin & System */}
         <Route
           path="users"
@@ -236,7 +278,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="audit-logs"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.FINANCE_AUDITOR]}>
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN, UserRole.FINANCE_AUDITOR]}>
               <AuditLogsPage />
             </ProtectedRoute>
           }
@@ -244,7 +286,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="settings"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN]}>
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
               <SettingsPage />
             </ProtectedRoute>
           }

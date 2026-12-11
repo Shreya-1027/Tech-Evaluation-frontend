@@ -1,0 +1,972 @@
+import fs from 'fs';
+import path from 'path';
+import { getDb } from './connection.ts';
+import { hashPassword } from '../utils/crypto.ts';
+
+const WORKING_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+export function runMigrations(): void {
+  const db = getDb();
+  const migrationsDir = path.resolve(process.cwd(), 'server', 'db', 'migrations');
+  const files = fs
+    .readdirSync(migrationsDir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+  `);
+
+  const appliedRows = db.prepare('SELECT version FROM schema_migrations').all() as { version: string }[];
+  const applied = new Set(appliedRows.map((r) => r.version));
+
+  for (const file of files) {
+    if (applied.has(file)) continue;
+    const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
+    db.exec('BEGIN;');
+    try {
+      db.exec(sql);
+      db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(
+        file,
+        new Date().toISOString()
+      );
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    }
+  }
+}
+
+export function seedInitialData(): void {
+  const db = getDb();
+  const existingUserCount = (db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number }).cnt;
+  if (existingUserCount > 0) {
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const defaultPasswordHash = hashPassword('demo1234');
+
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    // 1. Default scheduling configuration
+    db.prepare(`
+      INSERT INTO scheduling_configurations (
+        id, buffer_minutes, default_interview_duration_mins,
+        skill_weight, experience_weight, preference_weight, availability_weight,
+        default_meeting_platform, stt_provider, require_recording_consent,
+        conflict_lock, auto_reminder_hours, updated_by, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      'CFG-DEFAULT',
+      15,
+      60,
+      40,
+      25,
+      15,
+      20,
+      'Zoom',
+      'diarized-engine',
+      1,
+      1,
+      24,
+      'System Initialization',
+      now
+    );
+
+    // 2. Skills master
+    const masterSkills: Array<[string, string, string]> = [
+      ['SK-01', 'Python', 'Backend'],
+      ['SK-02', 'Java', 'Backend'],
+      ['SK-03', 'JavaScript', 'Frontend'],
+      ['SK-04', 'React.js', 'Frontend'],
+      ['SK-05', 'Node.js', 'Backend'],
+      ['SK-06', 'FastAPI', 'Backend'],
+      ['SK-07', 'Django', 'Backend'],
+      ['SK-08', 'PostgreSQL', 'Data & AI'],
+      ['SK-09', 'MongoDB', 'Data & AI'],
+      ['SK-10', 'MySQL', 'Data & AI'],
+      ['SK-11', 'AWS', 'Cloud & DevOps'],
+      ['SK-12', 'Azure', 'Cloud & DevOps'],
+      ['SK-13', 'Docker', 'Cloud & DevOps'],
+      ['SK-14', 'Kubernetes', 'Cloud & DevOps'],
+      ['SK-15', 'Machine Learning', 'Data & AI'],
+      ['SK-16', 'Deep Learning', 'Data & AI'],
+      ['SK-17', 'Generative AI', 'Data & AI'],
+      ['SK-18', 'Data Engineering', 'Data & AI'],
+      ['SK-19', 'Data Science', 'Data & AI'],
+      ['SK-20', 'TypeScript', 'Frontend'],
+      ['SK-21', 'Spring Boot', 'Backend'],
+      ['SK-22', 'Kafka', 'Backend'],
+      ['SK-23', 'Terraform', 'Cloud & DevOps'],
+      ['SK-24', 'System Design', 'Architecture'],
+    ];
+
+    const insertSkillMaster = db.prepare(
+      'INSERT INTO skills_master (id, name, category, proficiency_levels_json, active) VALUES (?, ?, ?, ?, 1)'
+    );
+    for (const [id, name, category] of masterSkills) {
+      insertSkillMaster.run(id, name, category, JSON.stringify(['Beginner', 'Intermediate', 'Advanced', 'Expert']));
+    }
+
+    // 3. Users (Evaluator Admin, Evaluators, and legacy Admin/Finance accounts)
+    const users = [
+      {
+        id: 'USR-03',
+        name: 'Meera Nair',
+        email: 'meera.nair@sylvaeval.com',
+        username: 'evaladmin',
+        role: 'EVALUATOR_ADMIN',
+        initials: 'MN',
+        phone: '+91 97400 33190',
+        timezone: 'Asia/Kolkata',
+        depts: ['Backend Engineering', 'Cloud Infrastructure', 'Frontend & Design Systems', 'Data & Analytics', 'Quality & Security'],
+        clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Morgan Stanley', 'Veridian Financial', 'Oakridge Health', 'Solis Energy Grid'],
+        markets: ['Domestic', 'US', 'UK'],
+        mfa: 0,
+      },
+      {
+        id: 'USR-04',
+        name: 'Siddharth Verma',
+        email: 'siddharth.verma@sylvaeval.com',
+        username: 'evaluator',
+        role: 'EVALUATOR',
+        initials: 'SV',
+        phone: '+91 99001 77210',
+        timezone: 'Asia/Kolkata',
+        depts: ['Backend Engineering', 'Cloud Infrastructure'],
+        clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Veridian Financial', 'Solis Energy Grid'],
+        markets: ['Domestic', 'US'],
+        mfa: 0,
+      },
+      {
+        id: 'USR-EV02',
+        name: 'Priya Subramanian',
+        email: 'priya.subramanian@sylvaeval.com',
+        username: 'priya.evaluator',
+        role: 'EVALUATOR',
+        initials: 'PS',
+        phone: '+91 98451 60921',
+        timezone: 'Asia/Kolkata',
+        depts: ['Frontend & Design Systems'],
+        clients: ['Infosys', 'Morgan Stanley'],
+        markets: ['Domestic', 'UK'],
+        mfa: 0,
+      },
+      {
+        id: 'USR-EV03',
+        name: 'Marcus Vance',
+        email: 'marcus.vance@sylvaeval.com',
+        username: 'marcus.evaluator',
+        role: 'EVALUATOR',
+        initials: 'MV',
+        phone: '+1 415 555 0192',
+        timezone: 'America/Los_Angeles',
+        depts: ['Cloud Infrastructure'],
+        clients: ['JPMorgan Chase (JPMC)', 'Veridian Financial'],
+        markets: ['US'],
+        mfa: 0,
+      },
+      {
+        id: 'USR-EV04',
+        name: 'Elena Rostova',
+        email: 'elena.rostova@sylvaeval.com',
+        username: 'elena.evaluator',
+        role: 'EVALUATOR',
+        initials: 'ER',
+        phone: '+1 212 555 0134',
+        timezone: 'America/New_York',
+        depts: ['Backend Engineering', 'Data & Analytics'],
+        clients: ['JPMorgan Chase (JPMC)', 'Morgan Stanley', 'Oakridge Health'],
+        markets: ['US'],
+        mfa: 0,
+      },
+      {
+        id: 'USR-EV05',
+        name: 'Nikhil Chatterjee',
+        email: 'nikhil.chatterjee@sylvaeval.com',
+        username: 'nikhil.evaluator',
+        role: 'EVALUATOR',
+        initials: 'NC',
+        phone: '+91 98112 99034',
+        timezone: 'Asia/Kolkata',
+        depts: ['Data & Analytics'],
+        clients: ['Infosys', 'Morgan Stanley'],
+        markets: ['Domestic'],
+        mfa: 0,
+      },
+      {
+        id: 'USR-01',
+        name: 'Arjun Menon',
+        email: 'arjun.menon@sylvaeval.com',
+        username: 'admin',
+        role: 'MAIN_ADMIN',
+        initials: 'AM',
+        phone: '+91 98450 21401',
+        timezone: 'Asia/Kolkata',
+        depts: ['Backend Engineering', 'Cloud Infrastructure', 'Frontend & Design Systems', 'Data & Analytics', 'Quality & Security'],
+        clients: ['Infosys', 'JPMorgan Chase (JPMC)', 'Morgan Stanley', 'Veridian Financial', 'Oakridge Health'],
+        markets: ['Domestic', 'US', 'UK'],
+        mfa: 1,
+      },
+    ];
+
+    const insertUser = db.prepare(`
+      INSERT INTO users (
+        id, name, email, username, password_hash, role, active, avatar_initials,
+        phone, timezone, assigned_departments_json, assigned_teams_json,
+        assigned_clients_json, assigned_markets_json, mfa_enabled, last_active, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    for (const u of users) {
+      insertUser.run(
+        u.id,
+        u.name,
+        u.email,
+        u.username,
+        defaultPasswordHash,
+        u.role,
+        u.initials,
+        u.phone,
+        u.timezone,
+        JSON.stringify(u.depts),
+        JSON.stringify(['Core Team']),
+        JSON.stringify(u.clients),
+        JSON.stringify(u.markets),
+        u.mfa,
+        now,
+        now,
+        now
+      );
+    }
+
+    // 4. Evaluator Profiles & Individual Skillsets + Preferences + Weekly Availability
+    const evaluatorSeeds = [
+      {
+        id: 'EV-01',
+        userId: 'USR-04',
+        employeeId: 'EMP-TE-101',
+        name: 'Siddharth Verma',
+        email: 'siddharth.verma@sylvaeval.com',
+        contactNumber: '+91 99001 77210',
+        department: 'Backend Engineering',
+        team: 'Distributed Systems',
+        market: 'Domestic',
+        timezone: 'Asia/Kolkata',
+        overallExp: 11,
+        expertiseLevel: 'Expert',
+        status: 'Available',
+        bio: 'Principal backend evaluator specializing in Python APIs, distributed Java systems, PostgreSQL, and AWS.',
+        skills: [
+          { id: 'ES-01', name: 'Python', cat: 'Backend', exp: 8, level: 'Expert', primary: 1, rank: 1 },
+          { id: 'ES-02', name: 'FastAPI', cat: 'Backend', exp: 5, level: 'Advanced', primary: 1, rank: 2 },
+          { id: 'ES-03', name: 'PostgreSQL', cat: 'Data & AI', exp: 6, level: 'Expert', primary: 1, rank: 3 },
+          { id: 'ES-04', name: 'Java', cat: 'Backend', exp: 7, level: 'Expert', primary: 0, rank: 4 },
+          { id: 'ES-05', name: 'AWS', cat: 'Cloud & DevOps', exp: 4, level: 'Advanced', primary: 0, rank: 5 },
+          { id: 'ES-06', name: 'Docker', cat: 'Cloud & DevOps', exp: 5, level: 'Advanced', primary: 0, rank: 6 },
+        ],
+      },
+      {
+        id: 'EV-02',
+        userId: 'USR-EV02',
+        employeeId: 'EMP-TE-102',
+        name: 'Priya Subramanian',
+        email: 'priya.subramanian@sylvaeval.com',
+        contactNumber: '+91 98451 60921',
+        department: 'Frontend & Design Systems',
+        team: 'Enterprise Web',
+        market: 'Domestic',
+        timezone: 'Asia/Kolkata',
+        overallExp: 9,
+        expertiseLevel: 'Expert',
+        status: 'Available',
+        bio: 'Staff frontend evaluator focused on React.js, TypeScript, JavaScript, and Node.js full-stack engineering.',
+        skills: [
+          { id: 'ES-07', name: 'React.js', cat: 'Frontend', exp: 7, level: 'Expert', primary: 1, rank: 1 },
+          { id: 'ES-08', name: 'JavaScript', cat: 'Frontend', exp: 9, level: 'Expert', primary: 1, rank: 2 },
+          { id: 'ES-09', name: 'TypeScript', cat: 'Frontend', exp: 6, level: 'Expert', primary: 1, rank: 3 },
+          { id: 'ES-10', name: 'Node.js', cat: 'Backend', exp: 5, level: 'Advanced', primary: 0, rank: 4 },
+          { id: 'ES-11', name: 'MongoDB', cat: 'Data & AI', exp: 4, level: 'Intermediate', primary: 0, rank: 5 },
+        ],
+      },
+      {
+        id: 'EV-03',
+        userId: 'USR-EV03',
+        employeeId: 'EMP-TE-103',
+        name: 'Marcus Vance',
+        email: 'marcus.vance@sylvaeval.com',
+        contactNumber: '+1 415 555 0192',
+        department: 'Cloud Infrastructure',
+        team: 'Kubernetes & SRE',
+        market: 'US',
+        timezone: 'America/Los_Angeles',
+        overallExp: 13,
+        expertiseLevel: 'Expert',
+        status: 'Available',
+        bio: 'Cloud & Kubernetes architect evaluating AWS, Azure, Docker, Kubernetes, and Terraform platforms.',
+        skills: [
+          { id: 'ES-12', name: 'Kubernetes', cat: 'Cloud & DevOps', exp: 7, level: 'Expert', primary: 1, rank: 1 },
+          { id: 'ES-13', name: 'AWS', cat: 'Cloud & DevOps', exp: 9, level: 'Expert', primary: 1, rank: 2 },
+          { id: 'ES-14', name: 'Docker', cat: 'Cloud & DevOps', exp: 8, level: 'Expert', primary: 1, rank: 3 },
+          { id: 'ES-15', name: 'Azure', cat: 'Cloud & DevOps', exp: 5, level: 'Advanced', primary: 0, rank: 4 },
+          { id: 'ES-16', name: 'Terraform', cat: 'Cloud & DevOps', exp: 6, level: 'Expert', primary: 0, rank: 5 },
+        ],
+      },
+      {
+        id: 'EV-04',
+        userId: 'USR-EV04',
+        employeeId: 'EMP-TE-104',
+        name: 'Elena Rostova',
+        email: 'elena.rostova@sylvaeval.com',
+        contactNumber: '+1 212 555 0134',
+        department: 'Backend Engineering',
+        team: 'Core APIs',
+        market: 'US',
+        timezone: 'America/New_York',
+        overallExp: 10,
+        expertiseLevel: 'Expert',
+        status: 'Available',
+        bio: 'Senior Python, FastAPI, Django, and Generative AI evaluator for enterprise financial platforms.',
+        skills: [
+          { id: 'ES-17', name: 'Python', cat: 'Backend', exp: 9, level: 'Expert', primary: 1, rank: 1 },
+          { id: 'ES-18', name: 'Django', cat: 'Backend', exp: 6, level: 'Expert', primary: 1, rank: 2 },
+          { id: 'ES-19', name: 'FastAPI', cat: 'Backend', exp: 4, level: 'Advanced', primary: 1, rank: 3 },
+          { id: 'ES-20', name: 'PostgreSQL', cat: 'Data & AI', exp: 7, level: 'Expert', primary: 0, rank: 4 },
+          { id: 'ES-21', name: 'Generative AI', cat: 'Data & AI', exp: 3, level: 'Advanced', primary: 0, rank: 5 },
+        ],
+      },
+      {
+        id: 'EV-05',
+        userId: 'USR-EV05',
+        employeeId: 'EMP-TE-105',
+        name: 'Nikhil Chatterjee',
+        email: 'nikhil.chatterjee@sylvaeval.com',
+        contactNumber: '+91 98112 99034',
+        department: 'Data & Analytics',
+        team: 'AI & Data Engineering',
+        market: 'Domestic',
+        timezone: 'Asia/Kolkata',
+        overallExp: 9,
+        expertiseLevel: 'Expert',
+        status: 'Unavailable',
+        bio: 'Machine Learning, Deep Learning, Generative AI, and Data Engineering evaluator (currently on scheduled leave).',
+        skills: [
+          { id: 'ES-22', name: 'Machine Learning', cat: 'Data & AI', exp: 7, level: 'Expert', primary: 1, rank: 1 },
+          { id: 'ES-23', name: 'Deep Learning', cat: 'Data & AI', exp: 5, level: 'Advanced', primary: 1, rank: 2 },
+          { id: 'ES-24', name: 'Generative AI', cat: 'Data & AI', exp: 3, level: 'Advanced', primary: 1, rank: 3 },
+          { id: 'ES-25', name: 'Python', cat: 'Backend', exp: 8, level: 'Expert', primary: 0, rank: 4 },
+          { id: 'ES-26', name: 'Data Engineering', cat: 'Data & AI', exp: 6, level: 'Advanced', primary: 0, rank: 5 },
+        ],
+      },
+    ];
+
+    const insertEvaluator = db.prepare(`
+      INSERT INTO evaluator_profiles (
+        id, user_id, employee_id, name, email, contact_number, department, team, market, timezone,
+        overall_experience_years, expertise_level, working_days_json, working_hours_start, working_hours_end,
+        availability_status, max_weekly_load, current_load, rate_per_evaluation, currency, rating,
+        completed_count, bio, timesheet_access, timesheet_access_updated_by, timesheet_access_updated_at,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const insertEvalSkill = db.prepare(`
+      INSERT INTO evaluator_skillsets (
+        id, evaluator_id, skill_name, category, experience_years, expertise_level, is_primary, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const insertSkillPref = db.prepare(`
+      INSERT INTO skillset_preferences (id, evaluator_id, skillset_id, preference_rank, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+
+    const insertWeeklyAvail = db.prepare(`
+      INSERT INTO evaluator_availability (id, evaluator_id, day_of_week, start_time, end_time, is_available, timezone, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    for (const ev of evaluatorSeeds) {
+      insertEvaluator.run(
+        ev.id,
+        ev.userId,
+        ev.employeeId,
+        ev.name,
+        ev.email,
+        ev.contactNumber,
+        ev.department,
+        ev.team,
+        ev.market,
+        ev.timezone,
+        ev.overallExp,
+        ev.expertiseLevel,
+        JSON.stringify(WORKING_DAYS),
+        '09:30',
+        '18:30',
+        ev.status,
+        8,
+        ev.id === 'EV-01' ? 2 : 1,
+        ev.market === 'Domestic' ? 3500 : 125,
+        ev.market === 'Domestic' ? 'INR' : 'USD',
+        4.9,
+        ev.id === 'EV-01' ? 64 : 40,
+        ev.bio,
+        'write',
+        'Meera Nair',
+        now,
+        now,
+        now
+      );
+
+      for (const sk of ev.skills) {
+        insertEvalSkill.run(sk.id, ev.id, sk.name, sk.cat, sk.exp, sk.level, sk.primary, now, now);
+        insertSkillPref.run(`PREF-${sk.id}`, ev.id, sk.id, sk.rank, now);
+      }
+
+      for (const day of ALL_DAYS) {
+        const isWorking = WORKING_DAYS.includes(day);
+        insertWeeklyAvail.run(
+          `WKD-${ev.id}-${day.slice(0, 3).toUpperCase()}`,
+          ev.id,
+          day,
+          '09:30',
+          '18:30',
+          isWorking ? 1 : 0,
+          ev.timezone,
+          now
+        );
+      }
+    }
+
+    // Seed explicit availability & blocked slots
+    const insertSlot = db.prepare(`
+      INSERT INTO evaluator_blocked_slots (
+        id, evaluator_id, title, slot_type, start_iso, end_iso, recurring, timezone, evaluation_id, reason, created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertSlot.run('AV-01', 'EV-01', 'Morning Evaluation Window', 'available', '2026-12-11T04:00:00.000Z', '2026-12-11T08:00:00.000Z', 'none', 'Asia/Kolkata', null, 'Open for backend interviews', 'Siddharth Verma', now);
+    insertSlot.run('AV-02', 'EV-01', 'Afternoon Evaluation Window', 'available', '2026-12-12T04:00:00.000Z', '2026-12-12T12:00:00.000Z', 'none', 'Asia/Kolkata', null, 'Open for Python/FastAPI panels', 'Siddharth Verma', now);
+    insertSlot.run('AV-03', 'EV-01', 'Team Architecture Sync (Blocked)', 'unavailable', '2026-12-14T09:00:00.000Z', '2026-12-14T11:00:00.000Z', 'none', 'Asia/Kolkata', null, 'Internal sprint review', 'Siddharth Verma', now);
+    insertSlot.run('AV-04', 'EV-05', 'Annual Leave', 'leave', '2026-12-10T00:00:00.000Z', '2026-12-18T23:59:00.000Z', 'none', 'Asia/Kolkata', null, 'Approved annual leave', 'Nikhil Chatterjee', now);
+
+    // 5. Clients (including Infosys, JPMorgan Chase (JPMC), Morgan Stanley)
+    const clientSeeds = [
+      { id: 'CL-01', name: 'Infosys', market: 'Domestic', industry: 'IT Services & Consulting', manager: 'Meera Nair', email: 'talent-ops@infosys.example', active: 1, roles: 12 },
+      { id: 'CL-02', name: 'JPMorgan Chase (JPMC)', market: 'US', industry: 'Investment Banking & FinTech', manager: 'Meera Nair', email: 'tech-panels@jpmc.example', active: 1, roles: 9 },
+      { id: 'CL-03', name: 'Morgan Stanley', market: 'US', industry: 'Financial Services', manager: 'Meera Nair', email: 'eng-hiring@morganstanley.example', active: 1, roles: 7 },
+      { id: 'CL-04', name: 'Veridian Financial', market: 'US', industry: 'FinTech', manager: 'Meera Nair', email: 'hiring@veridian.example', active: 1, roles: 5 },
+      { id: 'CL-05', name: 'Solis Energy Grid', market: 'Domestic', industry: 'CleanTech', manager: 'Meera Nair', email: 'tech@solisgrid.example', active: 1, roles: 4 },
+    ];
+    const insertClient = db.prepare(`
+      INSERT INTO clients (id, name, market, industry, account_manager, contact_email, active, active_roles, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const c of clientSeeds) {
+      insertClient.run(c.id, c.name, c.market, c.industry, c.manager, c.email, c.active, c.roles, now, now);
+    }
+
+    // 6. Candidates & Required Skillsets
+    const candidateSeeds = [
+      {
+        id: 'CND-2026-001',
+        name: 'Aarav Kulkarni',
+        email: 'aarav.kulkarni@example-candidate.org',
+        phone: '+91 98101 44512',
+        position: 'Senior Python & FastAPI Engineer',
+        clientId: 'CL-01',
+        clientName: 'Infosys',
+        dept: 'Backend Engineering',
+        team: 'Core APIs',
+        market: 'Domestic',
+        reqExp: 5,
+        duration: 60,
+        prefDate: '2026-12-12',
+        prefTime: '10:00',
+        jd: 'Design and build low-latency Python/FastAPI microservices backed by PostgreSQL and Docker on AWS.',
+        resumeName: 'Aarav_Kulkarni_Resume.pdf',
+        resumeText: '6 years of Python backend development, 4 years FastAPI, 5 years PostgreSQL, Docker & AWS.',
+        status: 'Evaluation Requested',
+        company: 'GridPulse Labs',
+        location: 'Bengaluru, IN',
+        primarySkills: ['Python', 'FastAPI'],
+        secondarySkills: ['PostgreSQL', 'Docker', 'AWS'],
+      },
+      {
+        id: 'CND-2026-002',
+        name: 'Sophia Alvarez',
+        email: 'sophia.alvarez@example-candidate.org',
+        phone: '+1 212 555 0188',
+        position: 'Lead React & Node.js Engineer',
+        clientId: 'CL-02',
+        clientName: 'JPMorgan Chase (JPMC)',
+        dept: 'Frontend & Design Systems',
+        team: 'Enterprise Web',
+        market: 'US',
+        reqExp: 6,
+        duration: 60,
+        prefDate: '2026-12-12',
+        prefTime: '14:00',
+        jd: 'Lead modern trading portal UI in React.js and TypeScript with Node.js BFF services.',
+        resumeName: 'Sophia_Alvarez_Resume.pdf',
+        resumeText: '7 years React.js & JavaScript, 5 years TypeScript, 4 years Node.js.',
+        status: 'Scheduled',
+        company: 'MedCore Systems',
+        location: 'New York, US',
+        primarySkills: ['React.js', 'JavaScript'],
+        secondarySkills: ['TypeScript', 'Node.js'],
+      },
+      {
+        id: 'CND-2026-003',
+        name: 'Liam Henderson',
+        email: 'liam.henderson@example-candidate.org',
+        phone: '+1 415 555 0175',
+        position: 'Principal Cloud & Kubernetes Architect',
+        clientId: 'CL-03',
+        clientName: 'Morgan Stanley',
+        dept: 'Cloud Infrastructure',
+        team: 'Kubernetes & SRE',
+        market: 'US',
+        reqExp: 7,
+        duration: 60,
+        prefDate: '2026-12-13',
+        prefTime: '17:00',
+        jd: 'Architect multi-cluster Kubernetes and AWS/Azure hybrid cloud deployments with Terraform.',
+        resumeName: 'Liam_Henderson_Resume.pdf',
+        resumeText: '8 years AWS & Docker, 6 years Kubernetes, 4 years Azure.',
+        status: 'Pending Assignment',
+        company: 'ClearBridge Cloud',
+        location: 'Austin, US',
+        primarySkills: ['Kubernetes', 'AWS'],
+        secondarySkills: ['Docker', 'Azure'],
+      },
+      {
+        id: 'CND-2026-004',
+        name: 'Rohan Malhotra',
+        email: 'rohan.malhotra@example-candidate.org',
+        phone: '+91 98202 88321',
+        position: 'Staff Python Backend Engineer',
+        clientId: 'CL-01',
+        clientName: 'Infosys',
+        dept: 'Backend Engineering',
+        team: 'Distributed Systems',
+        market: 'Domestic',
+        reqExp: 6,
+        duration: 60,
+        prefDate: '2026-12-11',
+        prefTime: '10:00',
+        jd: 'High-throughput Python/FastAPI financial telemetry services and PostgreSQL optimization.',
+        resumeName: 'Rohan_Malhotra_Resume.pdf',
+        resumeText: '7 years Python, 5 years PostgreSQL, 4 years FastAPI.',
+        status: 'Completed',
+        company: 'RouteIQ',
+        location: 'Hyderabad, IN',
+        primarySkills: ['Python', 'PostgreSQL'],
+        secondarySkills: ['FastAPI', 'AWS'],
+      },
+    ];
+
+    const insertCandidate = db.prepare(`
+      INSERT INTO candidates (
+        id, name, email, phone, applied_position, client_id, client_name, department, team, market,
+        required_experience_years, interview_duration_mins, preferred_date, preferred_time,
+        job_description, resume_name, resume_text, evaluation_status, current_company, notice_period,
+        location, summary, recruiter_id, recruiter_name, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const insertCandSkill = db.prepare(`
+      INSERT INTO candidate_required_skillsets (id, candidate_id, skill_name, is_primary, min_experience_years)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+
+    for (const c of candidateSeeds) {
+      insertCandidate.run(
+        c.id,
+        c.name,
+        c.email,
+        c.phone,
+        c.position,
+        c.clientId,
+        c.clientName,
+        c.dept,
+        c.team,
+        c.market,
+        c.reqExp,
+        c.duration,
+        c.prefDate,
+        c.prefTime,
+        c.jd,
+        c.resumeName,
+        c.resumeText,
+        c.status,
+        c.company,
+        '30 Days',
+        c.location,
+        c.resumeText,
+        'USR-03',
+        'Meera Nair',
+        now,
+        now
+      );
+      let sIdx = 1;
+      for (const s of c.primarySkills) {
+        insertCandSkill.run(`CS-${c.id}-${sIdx++}`, c.id, s, 1, c.reqExp);
+      }
+      for (const s of c.secondarySkills) {
+        insertCandSkill.run(`CS-${c.id}-${sIdx++}`, c.id, s, 0, Math.max(1, c.reqExp - 2));
+      }
+    }
+
+    // 7. Interview Schedules + Calendar Events + Sample Transcript
+    const insertInterview = db.prepare(`
+      INSERT INTO interview_schedules (
+        id, candidate_id, evaluator_id, client_id, applied_position, required_skills_json,
+        required_experience_years, duration_mins, scheduled_start, scheduled_end,
+        buffer_mins, buffer_end, timezone, meeting_platform, meeting_link, meeting_external_id,
+        status, instructions, notes, priority, workflow_step_index, requested_at, started_at, completed_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const insertCalEvent = db.prepare(`
+      INSERT INTO calendar_events (
+        id, interview_id, evaluator_id, client_id, client_name, title, event_type,
+        start_iso, end_iso, status, meeting_platform, meeting_link, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const insertTranscript = db.prepare(`
+      INSERT INTO interview_transcripts (
+        id, interview_id, candidate_id, evaluator_id, provider, status, consent_obtained,
+        consent_timestamp, raw_utterances_json, summary_notes, edit_history_json, created_at, updated_at, finalized_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    // Unassigned request for Aarav Kulkarni (ready for Matching & Assignment!)
+    insertInterview.run(
+      'INT-2026-001',
+      'CND-2026-001',
+      null,
+      'CL-01',
+      'Senior Python & FastAPI Engineer',
+      JSON.stringify(['Python', 'FastAPI', 'PostgreSQL', 'Docker', 'AWS']),
+      5,
+      60,
+      null,
+      null,
+      15,
+      null,
+      'Asia/Kolkata',
+      null,
+      null,
+      null,
+      'Evaluation Requested',
+      'Evaluate Python concurrency, FastAPI dependency injection, PostgreSQL indexing, and AWS deployment tradeoffs.',
+      '',
+      'Priority',
+      1,
+      now,
+      null,
+      null,
+      now
+    );
+
+    // Unassigned request for Liam Henderson
+    insertInterview.run(
+      'INT-2026-003',
+      'CND-2026-003',
+      null,
+      'CL-03',
+      'Principal Cloud & Kubernetes Architect',
+      JSON.stringify(['Kubernetes', 'AWS', 'Docker', 'Azure']),
+      7,
+      60,
+      null,
+      null,
+      15,
+      null,
+      'America/Los_Angeles',
+      null,
+      null,
+      null,
+      'Pending Assignment',
+      'Assess multi-region Kubernetes cluster security, ingress, and hybrid AWS/Azure networking.',
+      '',
+      'Urgent',
+      2,
+      now,
+      null,
+      null,
+      now
+    );
+
+    // Scheduled interview for Sophia Alvarez with Priya Subramanian (EV-02)
+    insertInterview.run(
+      'INT-2026-002',
+      'CND-2026-002',
+      'EV-02',
+      'CL-02',
+      'Lead React & Node.js Engineer',
+      JSON.stringify(['React.js', 'JavaScript', 'TypeScript', 'Node.js']),
+      6,
+      60,
+      '2026-12-12T10:00:00.000Z',
+      '2026-12-12T11:00:00.000Z',
+      15,
+      '2026-12-12T11:15:00.000Z',
+      'Asia/Kolkata',
+      'Zoom',
+      null,
+      null,
+      'Scheduled',
+      'Assess React rendering optimization, TypeScript type narrowing, and Node.js event loop internals.',
+      '',
+      'Standard',
+      4,
+      now,
+      null,
+      null,
+      now
+    );
+
+    db.prepare(`
+      INSERT INTO meeting_integrations (
+        id, interview_id, platform, provider_status, external_meeting_id, join_url, host_url,
+        passcode, is_manual_fallback, error_message, created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      'MTG-002',
+      'INT-2026-002',
+      'Zoom',
+      'Not Configured',
+      null,
+      null,
+      null,
+      null,
+      0,
+      'Zoom OAuth credentials (ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET) are not configured. Use manual meeting link fallback or configure Zoom OAuth.',
+      'Meera Nair',
+      now,
+      now
+    );
+
+    insertCalEvent.run(
+      'CAL-002-INT',
+      'INT-2026-002',
+      'EV-02',
+      'CL-02',
+      'JPMorgan Chase (JPMC)',
+      'Sophia Alvarez — JPMorgan Chase (JPMC)',
+      'interview',
+      '2026-12-12T10:00:00.000Z',
+      '2026-12-12T11:00:00.000Z',
+      'Scheduled',
+      'Zoom',
+      null,
+      now,
+      now
+    );
+    insertCalEvent.run(
+      'CAL-002-BUF',
+      'INT-2026-002',
+      'EV-02',
+      'CL-02',
+      'JPMorgan Chase (JPMC)',
+      'Buffer Period (15m) — JPMorgan Chase (JPMC)',
+      'buffer',
+      '2026-12-12T11:00:00.000Z',
+      '2026-12-12T11:15:00.000Z',
+      'Buffer',
+      null,
+      null,
+      now,
+      now
+    );
+    insertSlot.run(
+      'BK-002',
+      'EV-02',
+      'Booked: Sophia Alvarez (JPMorgan Chase (JPMC))',
+      'booked',
+      '2026-12-12T10:00:00.000Z',
+      '2026-12-12T11:15:00.000Z',
+      'none',
+      'Asia/Kolkata',
+      'INT-2026-002',
+      'Interview + 15m buffer',
+      'Meera Nair',
+      now
+    );
+
+    insertTranscript.run(
+      'TR-2026-002',
+      'INT-2026-002',
+      'CND-2026-002',
+      'EV-02',
+      'diarized-engine',
+      'Pending',
+      0,
+      null,
+      '[]',
+      '',
+      '[]',
+      now,
+      now,
+      null
+    );
+
+    // Completed interview for Rohan Malhotra with Siddharth Verma (EV-01) + Full Structured Q&A Transcript
+    insertInterview.run(
+      'INT-2026-004',
+      'CND-2026-004',
+      'EV-01',
+      'CL-01',
+      'Staff Python Backend Engineer',
+      JSON.stringify(['Python', 'PostgreSQL', 'FastAPI', 'AWS']),
+      6,
+      60,
+      '2026-12-11T04:30:00.000Z',
+      '2026-12-11T05:30:00.000Z',
+      15,
+      '2026-12-11T05:45:00.000Z',
+      'Asia/Kolkata',
+      'Microsoft Teams',
+      null,
+      null,
+      'Completed',
+      'Deep-dive on Python internals, REST API design, concurrency, and PostgreSQL performance tuning.',
+      'Strong systems fundamentals; concise explanation of Python GIL vs multiprocessing.',
+      'Standard',
+      12,
+      now,
+      '2026-12-11T04:30:00.000Z',
+      '2026-12-11T05:28:00.000Z',
+      now
+    );
+
+    insertCalEvent.run(
+      'CAL-004-INT',
+      'INT-2026-004',
+      'EV-01',
+      'CL-01',
+      'Infosys',
+      'Rohan Malhotra — Infosys',
+      'interview',
+      '2026-12-11T04:30:00.000Z',
+      '2026-12-11T05:30:00.000Z',
+      'Completed',
+      'Microsoft Teams',
+      null,
+      now,
+      now
+    );
+
+    insertTranscript.run(
+      'TR-2026-004',
+      'INT-2026-004',
+      'CND-2026-004',
+      'EV-01',
+      'diarized-engine',
+      'Finalized',
+      1,
+      '2026-12-11T04:30:10.000Z',
+      JSON.stringify([
+        { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'Explain the difference between Python lists and tuples.', startTime: '00:01:10', endTime: '00:01:18' },
+        { speakerRole: 'candidate', speakerName: 'Rohan Malhotra', text: 'Lists are mutable sequences allowing in-place updates, whereas tuples are immutable, hashable when elements are hashable, and generally more memory-efficient.', startTime: '00:01:19', endTime: '00:01:48' },
+        { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'What is a REST API?', startTime: '00:03:20', endTime: '00:03:25' },
+        { speakerRole: 'candidate', speakerName: 'Rohan Malhotra', text: 'REST API is an architectural style for designing stateless networked applications over HTTP resources.', startTime: '00:03:26', endTime: '00:03:52' },
+        { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'What HTTP methods are commonly used in REST APIs?', startTime: '00:04:05', endTime: '00:04:12' },
+        { speakerRole: 'candidate', speakerName: 'Rohan Malhotra', text: 'GET, POST, PUT, PATCH, and DELETE, with idempotency guarantees on GET, PUT, and DELETE.', startTime: '00:04:13', endTime: '00:04:40' },
+        { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'Explain the difference between multiprocessing and multithreading in Python.', startTime: '00:05:45', endTime: '00:05:54' },
+        { speakerRole: 'candidate', speakerName: 'Rohan Malhotra', text: 'Multiprocessing spawns separate OS processes each with its own Python interpreter and memory space bypassing the GIL for CPU-bound work, while multithreading runs threads within one process and suits I/O-bound workloads.', startTime: '00:05:55', endTime: '00:06:35' },
+      ]),
+      'Candidate answered all primary and follow-up questions thoroughly.',
+      '[]',
+      now,
+      now,
+      '2026-12-11T05:32:00.000Z'
+    );
+
+    const insertQ = db.prepare(`
+      INSERT INTO transcript_questions (
+        id, transcript_id, parent_question_id, question_number, display_order,
+        question_text, question_timestamp, speaker_name, status, original_text, is_edited, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+    `);
+    const insertA = db.prepare(`
+      INSERT INTO transcript_answers (
+        id, question_id, answer_text, answer_start_timestamp, answer_end_timestamp,
+        answer_duration_secs, speaker_name, original_text, is_edited, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+    `);
+
+    insertQ.run('TQ-004-1', 'TR-2026-004', null, '1', 1, 'Explain the difference between Python lists and tuples.', '00:01:10', 'Siddharth Verma', 'Answered', 'Explain the difference between Python lists and tuples.', now, now);
+    insertA.run('TA-004-1', 'TQ-004-1', 'Lists are mutable sequences allowing in-place updates, whereas tuples are immutable, hashable when elements are hashable, and generally more memory-efficient.', '00:01:19', '00:01:48', 29, 'Rohan Malhotra', 'Lists are mutable sequences allowing in-place updates, whereas tuples are immutable, hashable when elements are hashable, and generally more memory-efficient.', now, now);
+
+    insertQ.run('TQ-004-2', 'TR-2026-004', null, '2', 2, 'What is a REST API?', '00:03:20', 'Siddharth Verma', 'Answered', 'What is a REST API?', now, now);
+    insertA.run('TA-004-2', 'TQ-004-2', 'REST API is an architectural style for designing stateless networked applications over HTTP resources.', '00:03:26', '00:03:52', 26, 'Rohan Malhotra', 'REST API is an architectural style for designing stateless networked applications over HTTP resources.', now, now);
+
+    insertQ.run('TQ-004-2-1', 'TR-2026-004', 'TQ-004-2', '2.1', 3, 'What HTTP methods are commonly used in REST APIs?', '00:04:05', 'Siddharth Verma', 'Answered', 'What HTTP methods are commonly used in REST APIs?', now, now);
+    insertA.run('TA-004-2-1', 'TQ-004-2-1', 'GET, POST, PUT, PATCH, and DELETE, with idempotency guarantees on GET, PUT, and DELETE.', '00:04:13', '00:04:40', 27, 'Rohan Malhotra', 'GET, POST, PUT, PATCH, and DELETE, with idempotency guarantees on GET, PUT, and DELETE.', now, now);
+
+    insertQ.run('TQ-004-3', 'TR-2026-004', null, '3', 4, 'Explain the difference between multiprocessing and multithreading in Python.', '00:05:45', 'Siddharth Verma', 'Answered', 'Explain the difference between multiprocessing and multithreading in Python.', now, now);
+    insertA.run('TA-004-3', 'TQ-004-3', 'Multiprocessing spawns separate OS processes each with its own Python interpreter and memory space bypassing the GIL for CPU-bound work, while multithreading runs threads within one process and suits I/O-bound workloads.', '00:05:55', '00:06:35', 40, 'Rohan Malhotra', 'Multiprocessing spawns separate OS processes each with its own Python interpreter and memory space bypassing the GIL for CPU-bound work, while multithreading runs threads within one process and suits I/O-bound workloads.', now, now);
+
+    // 8. Seed initial Audit Log & Notification
+    db.prepare(`
+      INSERT INTO audit_logs (id, user_id, user_name, user_role, action, module, record_reference, previous_value, updated_value, details, ip_address, timestamp)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      'AUD-INIT-01',
+      'USR-03',
+      'Meera Nair',
+      'EVALUATOR_ADMIN',
+      'Interview Scheduled',
+      'Scheduling',
+      'INT-2026-002',
+      'Pending Assignment',
+      'Scheduled (Priya Subramanian)',
+      'Scheduled Sophia Alvarez (JPMorgan Chase (JPMC)) with Priya Subramanian including 15m buffer period.',
+      '127.0.0.1',
+      now
+    );
+
+    db.prepare(`
+      INSERT INTO notifications (id, title, message, category, target_roles_json, target_user_id, related_path, related_record_id, is_read, email_status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'Delivered', ?)
+    `).run(
+      'NOTIF-INIT-01',
+      'Candidate Awaiting Evaluator Assignment',
+      'Aarav Kulkarni (Infosys — Senior Python & FastAPI Engineer) is awaiting evaluator matching and assignment.',
+      'Evaluation Request',
+      JSON.stringify(['EVALUATOR_ADMIN', 'MAIN_ADMIN']),
+      null,
+      '/matching',
+      'CND-2026-001',
+      now
+    );
+
+    db.prepare(`
+      INSERT INTO notifications (id, title, message, category, target_roles_json, target_user_id, related_path, related_record_id, is_read, email_status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'Delivered', ?)
+    `).run(
+      'NOTIF-INIT-02',
+      'New Interview Assignment',
+      'You have been assigned Sophia Alvarez (JPMorgan Chase (JPMC) — Lead React & Node.js Engineer) on 2026-12-12.',
+      'Assignment',
+      JSON.stringify(['EVALUATOR']),
+      'USR-EV02',
+      '/my-evaluations',
+      'INT-2026-002',
+      now
+    );
+
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  }
+}

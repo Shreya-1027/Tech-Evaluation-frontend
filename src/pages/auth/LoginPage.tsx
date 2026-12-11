@@ -31,11 +31,8 @@ import { useAppTheme } from '../../context/ThemeContext';
 type AuthViewMode = 'login' | 'mfa' | 'forgot' | 'reset';
 
 const DEMO_ACCOUNTS: { role: UserRole; username: string; note: string }[] = [
-  { role: UserRole.MAIN_ADMIN, username: 'admin', note: 'Full System · MFA' },
-  { role: UserRole.RECRUITER, username: 'recruiter', note: 'Candidate & Requests' },
-  { role: UserRole.EVALUATOR_ADMIN, username: 'evaladmin', note: 'Scoped Dept/Market · MFA' },
-  { role: UserRole.EVALUATOR, username: 'evaluator', note: 'Calendar & Feedback' },
-  { role: UserRole.FINANCE_AUDITOR, username: 'finance', note: 'Billing & Audit · MFA' },
+  { role: UserRole.EVALUATOR_ADMIN, username: 'evaladmin', note: 'Matching, Scheduling, Calendars' },
+  { role: UserRole.EVALUATOR, username: 'evaluator', note: 'Skillsets, Availability, Interviews' },
 ];
 
 export const LoginPage: React.FC = () => {
@@ -45,7 +42,7 @@ export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [viewMode, setViewMode] = useState<AuthViewMode>('login');
-  const [identifier, setIdentifier] = useState('recruiter');
+  const [identifier, setIdentifier] = useState('evaladmin');
   const [password, setPassword] = useState('demo1234');
   const [showPassword, setShowPassword] = useState(false);
   const [keepSignedIn, setKeepSignedIn] = useState(true);
@@ -373,7 +370,7 @@ export const LoginPage: React.FC = () => {
               {/* Demo Role Switcher for rapid inspection of all 5 portals */}
               <Divider sx={{ my: 3.5, borderColor: 'var(--color-border)' }}>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>
-                  Quick Portal Preview (5 Roles)
+                  Quick Portal Preview (Primary Roles)
                 </Typography>
               </Divider>
 
