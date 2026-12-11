@@ -7,7 +7,7 @@ interface FileUploadFieldProps {
   label?: string;
   accept?: string;
   selectedFileName?: string;
-  onFileSelected: (fileName: string) => void;
+  onFileSelected: (fileName: string, file: File) => void;
 }
 
 export const FileUploadField: React.FC<FileUploadFieldProps> = ({
@@ -21,7 +21,8 @@ export const FileUploadField: React.FC<FileUploadFieldProps> = ({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      onFileSelected(file.name);
+      onFileSelected(file.name, file);
+      e.target.value = '';
     }
   };
 
@@ -74,7 +75,7 @@ export const FileUploadField: React.FC<FileUploadFieldProps> = ({
             {selectedFileName || label}
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-            {selectedFileName ? 'Ready for private S3 storage simulation' : 'Click to attach PDF or DOCX (max 10 MB)'}
+            {selectedFileName ? 'Resume selected' : 'Click to attach PDF or DOCX (max 10 MB)'}
           </Typography>
         </Box>
       </Box>

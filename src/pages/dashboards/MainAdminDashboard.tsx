@@ -12,11 +12,6 @@ import PeopleOutlineIcon from '@mui/icons-material/PeopleOutlineOutlined';
 import SupervisorAccountOutlinedIcon from '@mui/icons-material/SupervisorAccountOutlined';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
-import PendingActionsOutlinedIcon from '@mui/icons-material/PendingActionsOutlined';
-import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
-import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
-import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import {
   Area,
@@ -33,14 +28,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAppTheme } from '../../context/ThemeContext';
 import { StatCard } from '../../components/StatCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { CurrencyType, UserRole } from '../../types';
-import { formatCurrency, formatDateTime } from '../../utils/formatters';
 
 export const MainAdminDashboard: React.FC = () => {
   const {
@@ -48,10 +42,7 @@ export const MainAdminDashboard: React.FC = () => {
     candidates,
     evaluators,
     evaluations,
-    feedbacks,
-    reports,
     billingRecords,
-    auditLogs,
   } = useAppState();
   const { tokens } = useAppTheme();
   const navigate = useNavigate();
@@ -69,31 +60,17 @@ export const MainAdminDashboard: React.FC = () => {
   const recruiterCount = users.filter((u) => u.role === UserRole.RECRUITER).length;
   const availableEvaluators = evaluators.filter((e) => e.availableToday).length;
   const scheduledEvals = evaluations.filter((e) => e.status === 'Scheduled').length;
-  const completedEvals = evaluations.filter((e) =>
-    ['Approved', 'Report Generated', 'Completed'].includes(e.status)
-  ).length;
-  const pendingFeedback = evaluations.filter((e) => e.status === 'Awaiting Feedback').length;
-  const pendingApprovals = feedbacks.filter((f) =>
-    ['Feedback Submitted', 'Under Review'].includes(f.status)
-  ).length;
-  const generatedReports = reports.filter((r) => r.status === 'Completed').length;
-
-  const billingTotals = useMemo(() => {
-    const totals: Record<CurrencyType, number> = { INR: 0, USD: 0, GBP: 0 };
-    billingRecords.forEach((b) => {
-      totals[b.currency] += b.totalPayable;
+  const monthlyTrendData = useMemo(() => {
+    const counts = new Map<string, number>();
+    evaluations.forEach(({ requestedAt }) => {
+      const month = requestedAt.slice(0, 7);
+      counts.set(month, (counts.get(month) ?? 0) + 1);
     });
-    return totals;
-  }, [billingRecords]);
-
-  const monthlyTrendData = [
-    { month: 'Jul', scheduled: 24, completed: 21 },
-    { month: 'Aug', scheduled: 31, completed: 27 },
-    { month: 'Sep', scheduled: 35, completed: 32 },
-    { month: 'Oct', scheduled: 42, completed: 38 },
-    { month: 'Nov', scheduled: 48, completed: 44 },
-    { month: 'Dec', scheduled: evaluations.length, completed: completedEvals },
-  ];
+    return [...counts.entries()]
+      .sort(([first], [second]) => first.localeCompare(second))
+      .slice(-6)
+      .map(([month, count]) => ({ month, count }));
+  }, [evaluations]);
 
   const statusDistData = useMemo(() => {
     const groups: Record<string, number> = {
@@ -144,79 +121,34 @@ export const MainAdminDashboard: React.FC = () => {
     capacity: e.maxWeeklyLoad,
   }));
 
-  const billingTrendByCurrency: Record<CurrencyType, { month: string; amount: number }[]> = {
-    INR: [
-      { month: 'Jul', amount: 88000 },
-      { month: 'Aug', amount: 96500 },
-      { month: 'Sep', amount: 104000 },
-      { month: 'Oct', amount: 112500 },
-      { month: 'Nov', amount: billingTotals.INR },
-    ],
-    USD: [
-      { month: 'Jul', amount: 1950 },
-      { month: 'Aug', amount: 2240 },
-      { month: 'Sep', amount: 2380 },
-      { month: 'Oct', amount: 2510 },
-      { month: 'Nov', amount: billingTotals.USD },
-    ],
-    GBP: [
-      { month: 'Jul', amount: 1620 },
-      { month: 'Aug', amount: 1890 },
-      { month: 'Sep', amount: 2050 },
-      { month: 'Oct', amount: 2280 },
-      { month: 'Nov', amount: billingTotals.GBP },
-    ],
-  };
+  const billingTrend = useMemo(() => {
+    const totals = new Map<string, number>();
+    billingRecords.forEach(({ billingMonth, currency, totalPayable }) => {
+      if (currency !== billingCurrencyView) return;
+      totals.set(billingMonth, (totals.get(billingMonth) ?? 0) + totalPayable);
+    });
+    return [...totals.entries()]
+      .sort(([first], [second]) => first.localeCompare(second))
+      .map(([month, amount]) => ({ month, amount }));
+  }, [billingCurrencyView, billingRecords]);
 
-  const upcomingEvaluations = evaluations
-    .filter((e) => e.status === 'Scheduled')
-    .slice(0, 5);
-
-  const pendingActions = [
-    ...evaluations
-      .filter((e) => ['Evaluation Requested', 'Pending Assignment'].includes(e.status))
-      .slice(0, 3)
-      .map((e) => ({
-        id: e.id,
-        title: `Assign evaluator for ${e.candidateName}`,
-        subtitle: `${e.department} · ${e.market} · ${e.clientName}`,
-        status: e.status,
-        path: '/assignments',
-      })),
-    ...feedbacks
-      .filter((f) => ['Feedback Submitted', 'Under Review'].includes(f.status))
-      .slice(0, 2)
-      .map((f) => ({
-        id: f.id,
-        title: `Review feedback for ${f.candidateName}`,
-        subtitle: `By ${f.evaluatorName} · ${f.clientName}`,
-        status: f.status,
-        path: '/feedback-review',
-      })),
-  ];
+  const requests = evaluations.filter(
+    ({ status }) => status === 'Evaluation Requested' || status === 'Pending Assignment',
+  );
 
   return (
     <PageTransition>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
         <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+          <Typography variant="h4" component="h1" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
             Executive Operations Dashboard
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Real-time overview across Domestic, US, and UK technical evaluation workflows
+            Evaluation activity, evaluator capacity, and billing across Domestic, US, and UK markets
           </Typography>
-        </Box>
-        <Box sx={{ display: 'flex', gap: 1.25 }}>
-          <Button variant="outlined" onClick={() => navigate('/users')}>
-            User Management
-          </Button>
-          <Button variant="contained" onClick={() => navigate('/settings')}>
-            Settings & RBAC
-          </Button>
         </Box>
       </Box>
 
-      {/* 10 Primary KPIs */}
       <Box
         sx={{
           display: 'grid',
@@ -263,39 +195,6 @@ export const MainAdminDashboard: React.FC = () => {
           helper="Confirmed slots"
           icon={<CalendarMonthOutlinedIcon fontSize="small" />}
         />
-        <StatCard
-          label="Completed Evaluations"
-          value={completedEvals}
-          helper="Approved & reported"
-          icon={<CheckCircleOutlineIcon fontSize="small" />}
-          accentTone="success"
-        />
-        <StatCard
-          label="Pending Feedback"
-          value={pendingFeedback}
-          helper="Awaiting evaluator rubric"
-          icon={<PendingActionsOutlinedIcon fontSize="small" />}
-          accentTone="pending"
-        />
-        <StatCard
-          label="Pending Approvals"
-          value={pendingApprovals}
-          helper="Ready for review sign-off"
-          icon={<RateReviewOutlinedIcon fontSize="small" />}
-          accentTone="pending"
-        />
-        <StatCard
-          label="Generated Reports"
-          value={generatedReports}
-          helper="PDF & Excel outputs"
-          icon={<AssessmentOutlinedIcon fontSize="small" />}
-        />
-        <StatCard
-          label={`Monthly Billing (${billingCurrencyView})`}
-          value={formatCurrency(billingTotals[billingCurrencyView], billingCurrencyView)}
-          helper={`INR · USD · GBP tracked separately`}
-          icon={<ReceiptLongOutlinedIcon fontSize="small" />}
-        />
       </Box>
 
       {/* Interactive Charts Row 1 */}
@@ -309,10 +208,10 @@ export const MainAdminDashboard: React.FC = () => {
       >
         <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
-            Monthly Evaluation Trends
+            Monthly Evaluation Requests
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mb: 2 }}>
-            Scheduled vs. Completed evaluations over the past 6 months
+            Request volume by month
           </Typography>
           <Box sx={{ height: 260 }}>
             <ResponsiveContainer width="100%" height="100%">
@@ -324,20 +223,11 @@ export const MainAdminDashboard: React.FC = () => {
                 <Legend />
                 <Area
                   type="monotone"
-                  dataKey="scheduled"
-                  name="Scheduled"
+                  dataKey="count"
+                  name="Requests"
                   stroke={tokens.primary}
                   fill={tokens.secondary}
                   fillOpacity={0.38}
-                  strokeWidth={2}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="completed"
-                  name="Completed"
-                  stroke={tokens.success}
-                  fill={tokens.success}
-                  fillOpacity={0.22}
                   strokeWidth={2}
                 />
               </AreaChart>
@@ -456,14 +346,14 @@ export const MainAdminDashboard: React.FC = () => {
               onChange={(e) => setBillingCurrencyView(e.target.value as CurrencyType)}
               sx={{ minWidth: 92 }}
             >
-              <MenuItem value="INR">INR (₹)</MenuItem>
+              <MenuItem value="INR">INR</MenuItem>
               <MenuItem value="USD">USD ($)</MenuItem>
-              <MenuItem value="GBP">GBP (£)</MenuItem>
+              <MenuItem value="GBP">GBP</MenuItem>
             </TextField>
           </Box>
           <Box sx={{ height: 235 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={billingTrendByCurrency[billingCurrencyView]}>
+              <BarChart data={billingTrend}>
                 <CartesianGrid strokeDasharray="3 3" stroke={tokens.border} />
                 <XAxis dataKey="month" stroke={tokens.textSecondary} fontSize={11} />
                 <YAxis stroke={tokens.textSecondary} fontSize={11} />
@@ -475,89 +365,39 @@ export const MainAdminDashboard: React.FC = () => {
         </Paper>
       </Box>
 
-      {/* Bottom Operational Lists */}
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', lg: 'repeat(3, 1fr)' },
-          gap: 2.5,
-        }}
-      >
-        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
-            Upcoming Evaluations
-          </Typography>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-            {upcomingEvaluations.map((ev) => (
-              <Box
-                key={ev.id}
-                sx={{
-                  p: 1.5,
-                  borderRadius: '8px',
-                  border: '1px solid var(--color-border-subtle)',
-                  backgroundColor: 'var(--color-bg-subtle)',
-                }}
-              >
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.4 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{ev.candidateName}</Typography>
-                  <StatusBadge status={ev.status} />
-                </Box>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>
-                  {ev.evaluatorName} · {ev.market}
-                </Typography>
-                <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-                  {formatDateTime(ev.scheduledStart, ev.timezone)}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
-        </Paper>
-
-        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
-            Pending Actions
-          </Typography>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-            {pendingActions.map((act) => (
-              <Box
-                key={act.id}
-                sx={{
-                  p: 1.5,
-                  borderRadius: '8px',
-                  border: '1px solid var(--color-border-subtle)',
-                }}
-              >
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 0.4 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{act.title}</Typography>
-                  <StatusBadge status={act.status} />
-                </Box>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>{act.subtitle}</Typography>
-              </Box>
-            ))}
-          </Box>
-        </Paper>
-
-        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
-            Recent System Activities
-          </Typography>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-            {auditLogs.slice(0, 5).map((log) => (
-              <Box key={log.id} sx={{ pb: 1.25, borderBottom: '1px solid var(--color-border-subtle)' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 600 }}>{log.action}</Typography>
-                  <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-text-secondary)' }}>
-                    {log.recordReference}
-                  </Typography>
-                </Box>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>
-                  {log.userName} · {log.details}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
-        </Paper>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 1.5 }}>
+        <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
+          Evaluation Requests
+        </Typography>
+        <Button component={Link} to="/assignments" variant="outlined">
+          Manage Assignments
+        </Button>
       </Box>
+      <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        {requests.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            No evaluation requests are awaiting assignment.
+          </Typography>
+        ) : (
+          <Box component="ul" sx={{ display: 'grid', gap: 1.5, listStyle: 'none', m: 0, p: 0 }}>
+            {requests.map((request) => (
+              <Box
+                component="li"
+                key={request.id}
+                sx={{ p: 1.5, borderRadius: '8px', border: '1px solid var(--color-border-subtle)' }}
+              >
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{request.candidateName}</Typography>
+                  <StatusBadge status={request.status} />
+                </Box>
+                <Typography variant="caption" color="text.secondary">
+                  {request.department} &middot; {request.market} &middot; {request.clientName}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+        )}
+      </Paper>
     </PageTransition>
   );
 };

@@ -1,134 +1,77 @@
-import React, { useEffect, useState } from 'react';
-import { Box, Tab, Tabs, Typography } from '@mui/material';
-import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
-import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
-import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined';
-import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined';
-import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
-import { useSearchParams } from 'react-router-dom';
+﻿import React from 'react';
+import { Box, Button, ButtonBase, Paper, Typography } from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import { Link, useSearchParams } from 'react-router-dom';
 import { PageTransition } from '../../components/PageTransition';
 import { AppearanceGeneralTab } from './settings/AppearanceGeneralTab';
 import { RolesTab } from './settings/RolesTab';
 import { RbacPermissionsTab } from './settings/RbacPermissionsTab';
 import { MastersTab } from './settings/MastersTab';
 import { WorkflowSecurityTab } from './settings/WorkflowSecurityTab';
+import { PermissionReference, RoleAssignments, RolePermissionDetail } from './settings/AccessSettings';
 
-type SettingsTabId = 'general' | 'roles' | 'rbac' | 'masters' | 'workflow';
-
-const VALID_TABS: SettingsTabId[] = ['general', 'roles', 'rbac', 'masters', 'workflow'];
+const groups = [
+  { title: 'Organization', cards: [
+    { id: 'masters', title: 'Master Management', detail: 'Departments, clients, skillsets, and master catalogs' },
+    { id: 'general', title: 'General & Localization', detail: 'Organization defaults and regional settings' },
+  ] },
+  { title: 'Operations', cards: [
+    { id: 'workflow', title: 'Workflow & Security', detail: 'Scheduling, integrations, and security policies' },
+  ] },
+  { title: 'Access Management', cards: [
+    { id: 'roles', title: 'Roles', detail: 'Manage role templates and edit their permissions' },
+    { id: 'permissions', title: 'Permission Reference', detail: 'Search and browse permissions by module' },
+    { id: 'assignments', title: 'Role Assignments', detail: 'Review and change users’ portal roles' },
+    { id: 'rbac', title: 'Permission Overrides', detail: 'Manage individual access and scope' },
+  ] },
+];
 
 export const SettingsPage: React.FC = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const tabParam = searchParams.get('tab') as SettingsTabId | null;
-
-  const [activeTab, setActiveTab] = useState<SettingsTabId>(
-    tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'workflow'
-  );
-  const [rbacRoleFocusId, setRbacRoleFocusId] = useState<string | undefined>(undefined);
-
-  useEffect(() => {
-    if (tabParam && VALID_TABS.includes(tabParam) && tabParam !== activeTab) {
-      setActiveTab(tabParam);
-    }
-  }, [tabParam, activeTab]);
-
-  const handleTabChange = (_: React.SyntheticEvent, nextTab: SettingsTabId) => {
-    setActiveTab(nextTab);
-    setSearchParams({ tab: nextTab }, { replace: true });
-  };
-
-  const handleOpenRolePermissions = (roleId: string) => {
-    setRbacRoleFocusId(roleId);
-    setActiveTab('rbac');
-    setSearchParams({ tab: 'rbac' }, { replace: true });
-  };
+  const [params] = useSearchParams();
+  const section = groups.flatMap(({ cards }) => cards).find(({ id }) => id === params.get('tab'));
+  const roleId = section?.id === 'roles' ? params.get('role') : null;
 
   return (
     <PageTransition>
-      <Box sx={{ mb: 2.5 }}>
-        <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-          System Settings, RBAC & Masters
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-          Manage organization defaults, roles, RBAC permission matrices, master catalogs, and workflow security policies
-        </Typography>
-      </Box>
-
-      {/* Unified Settings Navigation Tabs */}
-      <Box
-        sx={{
-          mb: 2.5,
-          px: 1,
-          borderRadius: '10px',
-          border: '1px solid var(--color-border)',
-          background: 'var(--color-bg-card-gloss)',
-          backdropFilter: 'blur(14px)',
-        }}
-      >
-        <Tabs
-          value={activeTab}
-          onChange={handleTabChange}
-          variant="scrollable"
-          scrollButtons="auto"
-          sx={{
-            minHeight: 46,
-            '& .MuiTabs-indicator': {
-              height: 2.5,
-              borderRadius: '2px',
-              backgroundColor: 'var(--color-primary)',
-            },
-            '& .MuiTab-root': {
-              minHeight: 46,
-              textTransform: 'none',
-              fontWeight: 600,
-              fontSize: '0.84rem',
-              color: 'var(--color-text-secondary)',
-              whiteSpace: 'nowrap',
-              '&.Mui-selected': {
-                color: 'var(--color-primary)',
-                fontWeight: 700,
-              },
-            },
-          }}
-        >
-          <Tab
-            value="general"
-            icon={<PaletteOutlinedIcon fontSize="small" />}
-            iconPosition="start"
-            label="General & Localization"
-          />
-          <Tab
-            value="roles"
-            icon={<BadgeOutlinedIcon fontSize="small" />}
-            iconPosition="start"
-            label="Roles"
-          />
-          <Tab
-            value="rbac"
-            icon={<AdminPanelSettingsOutlinedIcon fontSize="small" />}
-            iconPosition="start"
-            label="RBAC & Permissions"
-          />
-          <Tab
-            value="masters"
-            icon={<StorageOutlinedIcon fontSize="small" />}
-            iconPosition="start"
-            label="Masters"
-          />
-          <Tab
-            value="workflow"
-            icon={<TuneOutlinedIcon fontSize="small" />}
-            iconPosition="start"
-            label="Workflow & Security"
-          />
-        </Tabs>
-      </Box>
-
-      {activeTab === 'general' && <AppearanceGeneralTab />}
-      {activeTab === 'roles' && <RolesTab onOpenRolePermissions={handleOpenRolePermissions} />}
-      {activeTab === 'rbac' && <RbacPermissionsTab initialRoleId={rbacRoleFocusId} />}
-      {activeTab === 'masters' && <MastersTab />}
-      {activeTab === 'workflow' && <WorkflowSecurityTab />}
+      {section && (
+        <Button component={Link} to={roleId ? '/settings?tab=roles' : '/settings'} startIcon={<ArrowBackIcon />} sx={{ mb: 2 }}>
+          {roleId ? 'Back to Roles' : 'All Settings'}
+        </Button>
+      )}
+      {!roleId && (
+        <Box sx={{ mb: section ? 3 : 2 }}>
+          <Typography variant="h4" component="h1" sx={{ fontWeight: 750 }}>{section?.title ?? 'Settings'}</Typography>
+          {section && <Typography variant="body2" color="text.secondary">{section.detail}</Typography>}
+        </Box>
+      )}
+      {!section && groups.map(({ title, cards }) => (
+        <Box component="section" key={title} sx={{ mb: 2.5 }}>
+          <Typography variant="subtitle1" component="h2" sx={{ mb: 0.75, fontWeight: 700 }}>{title}</Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', maxWidth: 1040, gap: 1 }}>
+            {cards.map((card) => (
+              <Paper key={card.id} variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden', boxShadow: 'none', bgcolor: 'background.paper' }}>
+                <ButtonBase component={Link} to={`/settings?tab=${card.id}`} sx={{
+                  width: '100%', height: '100%', minHeight: 48, px: 1.5, py: 1,
+                  justifyContent: 'space-between', textAlign: 'left', gap: 1,
+                  '&:hover': { bgcolor: 'action.hover' },
+                  '&.Mui-focusVisible': { outline: '2px solid var(--color-primary)', outlineOffset: -2 },
+                }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{card.title}</Typography>
+                  <ChevronRightIcon fontSize="small" color="primary" sx={{ flexShrink: 0 }} />
+                </ButtonBase>
+              </Paper>
+            ))}
+          </Box>
+        </Box>
+      ))}
+      {section?.id === 'general' && <AppearanceGeneralTab />}
+      {section?.id === 'masters' && <MastersTab />}
+      {section?.id === 'workflow' && <WorkflowSecurityTab />}
+      {section?.id === 'roles' && (roleId ? <RolePermissionDetail key={roleId} roleId={roleId} /> : <RolesTab />)}
+      {section?.id === 'permissions' && <PermissionReference />}
+      {section?.id === 'assignments' && <RoleAssignments />}
+      {section?.id === 'rbac' && <RbacPermissionsTab initialMode="user-overrides" />}
     </PageTransition>
   );
 };

@@ -17,15 +17,18 @@ import AddIcon from '@mui/icons-material/Add';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { FileUploadField } from '../../components/FileUploadField';
 import { candidatesApi, clientsApi } from '../../services/apiClient';
-import { CandidateDto, ClientDto, MarketType } from '../../types';
+import { CandidateDto, ClientDto, MarketType, UserRole } from '../../types';
 
 export const CandidatesPage: React.FC = () => {
+  const { currentUser } = useAuth();
+  const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -36,6 +39,7 @@ export const CandidatesPage: React.FC = () => {
 
   // Add / Edit Candidate Dialog
   const [formOpen, setFormOpen] = useState(false);
+  const [resumePreview, setResumePreview] = useState<CandidateDto | null>(null);
   const [editing, setEditing] = useState<CandidateDto | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -50,6 +54,8 @@ export const CandidatesPage: React.FC = () => {
   const [preferredTime, setPreferredTime] = useState('10:00');
   const [jobDescription, setJobDescription] = useState('');
   const [resumeName, setResumeName] = useState('');
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const [location, setLocation] = useState('');
   const [market, setMarket] = useState<MarketType>('Domestic');
   const [formError, setFormError] = useState('');
 
@@ -73,10 +79,10 @@ export const CandidatesPage: React.FC = () => {
   const filteredCandidates = useMemo(() => {
     return candidates.filter((c) => {
       if (clientFilter !== 'All' && c.clientId !== clientFilter) return false;
-      if (statusFilter !== 'All' && c.evaluationStatus !== statusFilter) return false;
+      if (!isAdmin && statusFilter !== 'All' && c.evaluationStatus !== statusFilter) return false;
       return true;
     });
-  }, [candidates, clientFilter, statusFilter]);
+  }, [candidates, clientFilter, isAdmin, statusFilter]);
 
   const openAddDialog = () => {
     setEditing(null);
@@ -93,6 +99,8 @@ export const CandidatesPage: React.FC = () => {
     setPreferredTime('10:00');
     setJobDescription('');
     setResumeName('');
+    setResumeFile(null);
+    setLocation('');
     setMarket('Domestic');
     setFormError('');
     setFormOpen(true);
@@ -113,9 +121,25 @@ export const CandidatesPage: React.FC = () => {
     setPreferredTime(c.preferredTime || '10:00');
     setJobDescription(c.jobDescription || '');
     setResumeName(c.resumeName || '');
+    setResumeFile(null);
+    setLocation(c.location);
     setMarket(c.market);
     setFormError('');
     setFormOpen(true);
+  };
+
+  const downloadResume = async (candidate: CandidateDto) => {
+    try {
+      const file = await candidatesApi.resume(candidate.id);
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = candidate.resumeName;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to download resume.', 'error');
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -129,6 +153,15 @@ export const CandidatesPage: React.FC = () => {
     }
 
     try {
+      const resumeBase64 = resumeFile
+        ? await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(',')[1]);
+            reader.onerror = () => reject(new Error('Unable to read resume file.'));
+            reader.readAsDataURL(resumeFile);
+          })
+        : undefined;
+
       if (editing) {
         await candidatesApi.update(editing.id, {
           name: name.trim(),
@@ -141,6 +174,8 @@ export const CandidatesPage: React.FC = () => {
           preferredDate,
           preferredTime,
           jobDescription,
+          location: location.trim(),
+          resumeBase64,
           resumeName,
           primarySkills,
           secondarySkills,
@@ -159,7 +194,9 @@ export const CandidatesPage: React.FC = () => {
           preferredDate,
           preferredTime,
           jobDescription,
-          resumeName: resumeName || `${name.trim().replace(/\s+/g, '_')}_Resume.pdf`,
+          location: location.trim(),
+          resumeBase64,
+          resumeName,
           primarySkills,
           secondarySkills,
           createInterviewRequest: true,
@@ -195,6 +232,26 @@ export const CandidatesPage: React.FC = () => {
       render: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.clientName}</Typography>,
     },
     {
+      id: 'location',
+      label: 'Location',
+      render: (r) => <Typography variant="body2">{r.location || '?'}</Typography>,
+    },
+    {
+      id: 'recruiter',
+      label: 'Recruiter',
+      render: (r) => <Typography variant="body2">{r.recruiterName || '?'}</Typography>,
+    },
+    {
+      id: 'jd',
+      label: 'Job Description',
+      minWidth: 230,
+      render: (r) => (
+        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {r.jobDescription || '?'}
+        </Typography>
+      ),
+    },
+    {
       id: 'skills',
       label: 'Required Skillsets',
       minWidth: 220,
@@ -221,10 +278,22 @@ export const CandidatesPage: React.FC = () => {
     {
       id: 'resume',
       label: 'Resume',
-      render: (r) => (
-        <Typography variant="caption" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-          {r.resumeName || '—'}
-        </Typography>
+      render: (r) => r.resumeName ? (
+        <Button
+          size="small"
+          onClick={() => {
+            if (r.hasResumeFile) {
+              void downloadResume(r);
+            } else {
+              setResumePreview(r);
+            }
+          }}
+          sx={{ p: 0, textAlign: 'left', textDecoration: 'underline', overflowWrap: 'anywhere' }}
+        >
+          {r.resumeName}
+        </Button>
+      ) : (
+        <Typography variant="caption" color="text.secondary">No resume</Typography>
       ),
     },
     {
@@ -252,14 +321,14 @@ export const CandidatesPage: React.FC = () => {
               <EditOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          <Button
+          {!isAdmin && <Button
             size="small"
             variant="contained"
             startIcon={<AutoAwesomeOutlinedIcon fontSize="small" />}
             onClick={() => navigate(`/matching?candidateId=${r.id}`)}
           >
             Match
-          </Button>
+          </Button>}
         </Box>
       ),
     },
@@ -273,23 +342,28 @@ export const CandidatesPage: React.FC = () => {
             Candidate & Technical Requirement Management
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Register candidates, analyze required primary/secondary skillsets, and launch intelligent evaluator matching
+            {isAdmin ? 'Review candidate details submitted by recruiters' : 'Register candidates, analyze required skills, and launch evaluator matching'}
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
-          Add Candidate
-        </Button>
+        {currentUser?.role === UserRole.RECRUITER && (
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
+            Add Candidate
+          </Button>
+        )}
       </Box>
 
       <DataTable
         rows={filteredCandidates}
-        columns={columns}
+        columns={columns.filter(({ id }) => isAdmin
+          ? id !== 'evaluator' && id !== 'status'
+          : id !== 'location' && id !== 'recruiter' && id !== 'jd')}
         getRowId={(r) => r.id}
         searchPlaceholder="Search candidate, client, position, or skillset..."
         searchFilter={(r, q) =>
           r.name.toLowerCase().includes(q) ||
           r.clientName.toLowerCase().includes(q) ||
           r.appliedPosition.toLowerCase().includes(q) ||
+          (isAdmin && [r.location, r.recruiterName, r.jobDescription, r.resumeName].some((value) => value?.toLowerCase().includes(q))) ||
           [...r.primarySkills, ...r.secondarySkills].some((s) => s.toLowerCase().includes(q))
         }
         toolbarExtras={
@@ -300,14 +374,31 @@ export const CandidatesPage: React.FC = () => {
                 <MenuItem key={cl.id} value={cl.id}>{cl.name}</MenuItem>
               ))}
             </TextField>
-            <TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 170 }}>
+            {!isAdmin && <TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 170 }}>
               {['All', 'Evaluation Requested', 'Pending Assignment', 'Scheduled', 'In Progress', 'Completed', 'Cancelled'].map((st) => (
                 <MenuItem key={st} value={st}>{st}</MenuItem>
               ))}
-            </TextField>
+            </TextField>}
           </Box>
         }
       />
+
+      <Dialog open={Boolean(resumePreview)} onClose={() => setResumePreview(null)} maxWidth="sm" fullWidth aria-labelledby="resume-preview-title">
+        <DialogTitle id="resume-preview-title">{resumePreview?.resumeName}</DialogTitle>
+        <DialogContent>
+          {resumePreview?.resumeText && (
+            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 2 }}>
+              {resumePreview.resumeText}
+            </Typography>
+          )}
+          <Typography variant="body2" color="text.secondary">
+            The original resume file is unavailable for this record.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setResumePreview(null)}>Close</Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="sm" fullWidth>
         <form onSubmit={handleSave}>
@@ -329,6 +420,8 @@ export const CandidatesPage: React.FC = () => {
               </TextField>
             </Box>
 
+            <TextField label="Location" value={location} onChange={(e) => setLocation(e.target.value)} />
+            {isAdmin && editing && <TextField label="Recruiter" value={editing.recruiterName || ''} slotProps={{ input: { readOnly: true } }} />}
             <TextField label="Job Position" value={appliedPosition} onChange={(e) => setAppliedPosition(e.target.value)} required />
 
             <TextField
@@ -387,7 +480,15 @@ export const CandidatesPage: React.FC = () => {
             <FileUploadField
               label="Candidate Resume"
               selectedFileName={resumeName}
-              onFileSelected={(fileName) => setResumeName(fileName)}
+              onFileSelected={(fileName, file) => {
+                if (!file.size || file.size > 10 * 1024 * 1024 || !/\.(pdf|docx?)$/i.test(fileName)) {
+                  setFormError('Attach a PDF, DOC, or DOCX resume up to 10 MB.');
+                  return;
+                }
+                setFormError('');
+                setResumeName(fileName);
+                setResumeFile(file);
+              }}
             />
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>

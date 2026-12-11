@@ -104,11 +104,15 @@ export function validateEvaluatorSlot(
   }
 
   const evaluator = db
-    .prepare('SELECT id, name, timezone, availability_status FROM evaluator_profiles WHERE id = ?')
-    .get(params.evaluatorId) as { id: string; name: string; timezone: string; availability_status: string } | undefined;
+    .prepare('SELECT ep.id, ep.name, ep.timezone, ep.availability_status, u.active FROM evaluator_profiles ep JOIN users u ON u.id = ep.user_id WHERE ep.id = ?')
+    .get(params.evaluatorId) as { id: string; name: string; timezone: string; availability_status: string; active: number } | undefined;
 
   if (!evaluator) {
     return { valid: false, conflictType: 'unavailable_status', reason: 'Evaluator profile not found.' };
+  }
+
+  if (!evaluator.active) {
+    return { valid: false, conflictType: 'unavailable_status', reason: `${evaluator.name} is inactive.` };
   }
 
   if (evaluator.availability_status === 'Unavailable' && !params.allowUnavailableOverride) {

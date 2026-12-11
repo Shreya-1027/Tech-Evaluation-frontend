@@ -497,6 +497,7 @@ export interface AvailabilitySlotDto {
 export interface EvaluatorProfileDto {
   id: string;
   userId: string;
+  active: boolean;
   employeeId: string;
   name: string;
   email: string;
@@ -542,6 +543,8 @@ export interface CandidateDto {
   jobDescription: string;
   resumeName: string;
   resumeText: string;
+  hasResumeFile: boolean;
+  recruiterName: string;
   evaluationStatus: string;
   currentCompany: string;
   noticePeriod: string;

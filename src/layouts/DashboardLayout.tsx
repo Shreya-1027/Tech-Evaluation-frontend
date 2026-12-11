@@ -149,8 +149,8 @@ const BREADCRUMB_TITLES: Record<string, string> = {
   'my-evaluations': 'Interviews',
   'submit-feedback': 'Submit Feedback',
   'evaluation-history': 'Evaluation History',
-  profile: 'Profile',
-  appearance: 'Themes & Appearance',
+  profile: 'My Profile & Preferences',
+  appearance: 'Preferences',
   reports: 'Reports & Analytics',
   billing: 'Finance & Billing',
   monthly: 'Monthly Billing',
@@ -165,7 +165,7 @@ export const DashboardLayout: React.FC = () => {
   const { currentUser, switchRoleDemo, logout, triggerSessionExpired } = useAuth();
   const { notifications } = useAppState();
   const { showToast } = useToast();
-  const { mode, toggleMode, tokens } = useAppTheme();
+  const { mode, toggleMode, tokens, showNotificationBadge } = useAppTheme();
   const location = useLocation();
   const navigate = useNavigate();
   const theme = useTheme();
@@ -641,6 +641,7 @@ export const DashboardLayout: React.FC = () => {
               >
                 <Badge
                   badgeContent={unreadCount}
+                  invisible={!showNotificationBadge}
                   sx={{
                     '& .MuiBadge-badge': {
                       backgroundColor: 'var(--color-error)',
@@ -719,7 +720,7 @@ export const DashboardLayout: React.FC = () => {
                 <ListItemIcon>
                   <PaletteOutlinedIcon fontSize="small" />
                 </ListItemIcon>
-                <Typography variant="body2">Themes & Appearance</Typography>
+                <Typography variant="body2">Preferences</Typography>
               </MenuItem>
               <MenuItem
                 onClick={() => {

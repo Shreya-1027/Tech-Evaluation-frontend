@@ -142,7 +142,7 @@ interface AppStateContextValue {
   updateRole: (id: string, patch: Partial<RoleDefinition>) => void;
   deleteRole: (id: string) => void;
   updateRolePermissions: (roleId: string, permissions: PermissionMatrixEntry[]) => void;
-  applyRolePermissionsToUsers: (roleId: string) => number;
+  applyRolePermissionsToUsers: (roleId: string, permissions?: PermissionMatrixEntry[]) => number;
   addDepartment: (dept: Omit<Department, 'id'>) => void;
   updateDepartment: (id: string, patch: Partial<Department>) => void;
   deleteDepartment: (id: string) => void;
@@ -1230,17 +1230,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const applyRolePermissionsToUsers = useCallback(
-    (roleId: string) => {
+    (roleId: string, permissions?: PermissionMatrixEntry[]) => {
       const targetRole = roles.find((r) => r.id === roleId);
       if (!targetRole) return 0;
-      let count = 0;
+      const count = users.filter((u) => u.role === targetRole.portalRole).length;
       setUsers((prev) =>
         prev.map((u) => {
           if (u.role === targetRole.portalRole) {
-            count += 1;
             return {
               ...u,
-              permissions: targetRole.permissions.map((p) => ({ ...p })),
+              permissions: (permissions ?? targetRole.permissions).map((p) => ({ ...p })),
             };
           }
           return u;
@@ -1256,7 +1255,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
       return count;
     },
-    [roles, pushAudit]
+    [roles, users, pushAudit]
   );
 
   const addDepartment = useCallback(

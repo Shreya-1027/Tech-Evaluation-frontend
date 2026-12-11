@@ -30,6 +30,7 @@ import { MarketType, PermissionMatrixEntry, ROLE_LABELS, UserRole } from '../../
 
 interface RbacPermissionsTabProps {
   initialRoleId?: string;
+  initialMode?: 'role-matrix' | 'user-overrides';
 }
 
 type PermKey = keyof Omit<PermissionMatrixEntry, 'module'>;
@@ -41,7 +42,7 @@ const PERM_KEYS: { key: PermKey; label: string }[] = [
   { key: 'exportData', label: 'Export' },
 ];
 
-export const RbacPermissionsTab: React.FC<RbacPermissionsTabProps> = ({ initialRoleId }) => {
+export const RbacPermissionsTab: React.FC<RbacPermissionsTabProps> = ({ initialRoleId, initialMode = 'role-matrix' }) => {
   const {
     roles,
     users,
@@ -55,7 +56,7 @@ export const RbacPermissionsTab: React.FC<RbacPermissionsTabProps> = ({ initialR
   } = useAppState();
   const { showToast } = useToast();
 
-  const [subMode, setSubMode] = useState<'role-matrix' | 'user-overrides'>('role-matrix');
+  const [subMode, setSubMode] = useState<'role-matrix' | 'user-overrides'>(initialMode);
 
   // Role Matrix state
   const [selectedRoleId, setSelectedRoleId] = useState<string>(initialRoleId || roles[0]?.id || 'ROLE-01');
@@ -150,7 +151,7 @@ export const RbacPermissionsTab: React.FC<RbacPermissionsTabProps> = ({ initialR
     if (!selectedRole) return;
     updateRolePermissions(selectedRole.id, roleMatrixDraft);
     if (syncUsers) {
-      const count = applyRolePermissionsToUsers(selectedRole.id);
+      const count = applyRolePermissionsToUsers(selectedRole.id, roleMatrixDraft);
       showToast(`Saved "${selectedRole.name}" matrix and synced ${count} user(s)`, 'success');
     } else {
       showToast(`Saved permission matrix for "${selectedRole.name}"`, 'success');

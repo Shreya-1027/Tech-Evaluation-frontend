@@ -15,8 +15,16 @@ const MODE_STORAGE_KEY = 'sylvaeval_theme_mode';
 const PRESET_STORAGE_KEY = 'sylvaeval_theme_preset';
 const ROSEWOOD_GLASS_INIT_KEY = 'sylvaeval_non_pbo_glass_v2';
 
+type DisplayDensity = 'comfortable' | 'compact';
+const BADGE_STORAGE_KEY = 'sylvaeval_notification_badge';
+const DENSITY_STORAGE_KEY = 'sylvaeval_display_density';
+
 interface ThemeContextValue {
   mode: ThemeMode;
+  showNotificationBadge: boolean;
+  setShowNotificationBadge: (show: boolean) => void;
+  density: DisplayDensity;
+  setDensity: (density: DisplayDensity) => void;
   presetId: ThemePresetId;
   preset: ThemePresetDefinition;
   tokens: ThemePaletteTokens;
@@ -138,6 +146,14 @@ function applyCssVariables(tokens: ThemePaletteTokens, mode: ThemeMode, presetId
 }
 
 export const AppThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [showNotificationBadge, setShowNotificationBadge] = useState(() => localStorage.getItem(BADGE_STORAGE_KEY) !== 'false');
+  const [density, setDensity] = useState<DisplayDensity>(() => localStorage.getItem(DENSITY_STORAGE_KEY) === 'compact' ? 'compact' : 'comfortable');
+
+  useEffect(() => {
+    localStorage.setItem(BADGE_STORAGE_KEY, String(showNotificationBadge));
+    localStorage.setItem(DENSITY_STORAGE_KEY, density);
+  }, [showNotificationBadge, density]);
+
   const [mode, setModeState] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem(MODE_STORAGE_KEY);
     return isValidMode(saved) ? saved : 'light';
@@ -182,6 +198,10 @@ export const AppThemeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const value = useMemo<ThemeContextValue>(
     () => ({
       mode,
+      showNotificationBadge,
+      setShowNotificationBadge,
+      density,
+      setDensity,
       presetId,
       preset,
       tokens,
@@ -191,7 +211,7 @@ export const AppThemeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toggleMode,
       setPresetId,
     }),
-    [mode, presetId, preset, tokens, muiTheme, setMode, toggleMode, setPresetId]
+    [mode, showNotificationBadge, density, presetId, preset, tokens, muiTheme, setMode, toggleMode, setPresetId]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

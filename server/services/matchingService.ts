@@ -124,7 +124,8 @@ export function recommendEvaluatorsForCandidate(params: {
     slotEndIso = new Date(new Date(slotStartIso).getTime() + durationMins * 60 * 1000).toISOString();
   }
 
-  const evaluators = db.prepare('SELECT * FROM evaluator_profiles').all() as Array<Record<string, unknown>>;
+  const evaluators = db.prepare('SELECT ep.* FROM evaluator_profiles ep JOIN users u ON u.id = ep.user_id WHERE u.active = 1')
+    .all() as Array<Record<string, unknown>>;
   const results: EvaluatorRecommendationItem[] = [];
 
   for (const ev of evaluators) {

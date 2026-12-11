@@ -15,7 +15,7 @@ const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 
 function hydrateEvaluator(evaluatorId: string) {
   const db = getDb();
-  const row = db.prepare('SELECT * FROM evaluator_profiles WHERE id = ?').get(evaluatorId) as
+  const row = db.prepare('SELECT ep.*, u.active FROM evaluator_profiles ep JOIN users u ON u.id = ep.user_id WHERE ep.id = ?').get(evaluatorId) as
     | Record<string, unknown>
     | undefined;
   if (!row) return null;
@@ -43,6 +43,7 @@ function hydrateEvaluator(evaluatorId: string) {
   return {
     id: String(row.id),
     userId: String(row.user_id),
+    active: Boolean(row.active),
     employeeId: String(row.employee_id),
     name: String(row.name),
     email: String(row.email),
@@ -380,6 +381,44 @@ evaluatorRouter.patch('/:id', requireAuth, (req, res) => {
     );
   });
 
+  res.json({ evaluator: hydrateEvaluator(id) });
+});
+
+evaluatorRouter.patch('/:id/active', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (req, res) => {
+  const id = String(req.params.id);
+  const active = req.body?.active;
+  if (typeof active !== 'boolean') {
+    res.status(400).json({ error: 'Active must be a boolean.' });
+    return;
+  }
+
+  const found = runInImmediateTransaction((tx) => {
+    const account = tx.prepare('SELECT u.id, u.active FROM users u JOIN evaluator_profiles ep ON ep.user_id = u.id WHERE ep.id = ?')
+      .get(id) as { id: string; active: number } | undefined;
+    if (!account) return false;
+    if (Boolean(account.active) === active) return true;
+
+    tx.prepare('UPDATE users SET active = ?, updated_at = ? WHERE id = ?')
+      .run(Number(active), new Date().toISOString(), account.id);
+    const actor = req.authUser!;
+    recordAudit({
+      userId: actor.id,
+      userName: actor.name,
+      userRole: actor.role,
+      action: 'Evaluator Account Status Updated',
+      module: 'Evaluations',
+      recordReference: id,
+      previousValue: account.active ? 'Active' : 'Inactive',
+      updatedValue: active ? 'Active' : 'Inactive',
+      details: `Updated account status for evaluator ${id}`,
+    }, tx);
+    return true;
+  });
+
+  if (!found) {
+    res.status(404).json({ error: 'Evaluator not found.' });
+    return;
+  }
   res.json({ evaluator: hydrateEvaluator(id) });
 });
 

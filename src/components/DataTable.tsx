@@ -21,6 +21,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import { EmptyState } from './EmptyState';
 import { TableSkeleton } from './TableSkeleton';
+import { useAppTheme } from '../context/ThemeContext';
 
 export interface ColumnDef<T> {
   id: string;
@@ -65,6 +66,7 @@ export function DataTable<T>({
   onEmptyAction,
   defaultRowsPerPage = 8,
 }: DataTableProps<T>) {
+  const { density } = useAppTheme();
   const [query, setQuery] = useState('');
   const [sortCol, setSortCol] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -199,7 +201,7 @@ export function DataTable<T>({
                         fontSize: '0.76rem',
                         color: 'var(--color-text-primary)',
                         borderBottom: '1px solid var(--color-border)',
-                        py: 1.4,
+                        py: density === 'compact' ? 0.75 : 1.4,
                         whiteSpace: 'nowrap',
                         minWidth: col.minWidth,
                       }}
@@ -235,7 +237,7 @@ export function DataTable<T>({
                         sx={{
                           cursor: onRowClick ? 'pointer' : 'default',
                           '&:hover': { backgroundColor: 'var(--color-bg-hover)' },
-                          '& td': { borderBottom: isExpanded ? 'none' : '1px solid var(--color-border-subtle)', py: 1.35 },
+                          '& td': { borderBottom: isExpanded ? 'none' : '1px solid var(--color-border-subtle)', py: density === 'compact' ? 0.65 : 1.35 },
                         }}
                       >
                         {renderExpandedRow && (

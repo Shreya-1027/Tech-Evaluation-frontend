@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Box,
   Button,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -22,19 +23,15 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import SecurityOutlinedIcon from '@mui/icons-material/SecurityOutlined';
+import { Link } from 'react-router-dom';
 import { useAppState } from '../../../context/AppStateContext';
 import { useToast } from '../../../context/ToastContext';
 import { SYSTEM_PERMISSION_MODULES } from '../../../mock-data/seedData';
 import { MarketType, ROLE_LABELS, RoleDefinition, UserRole } from '../../../types';
 
-interface RolesTabProps {
-  onOpenRolePermissions: (roleId: string) => void;
-}
-
-export const RolesTab: React.FC<RolesTabProps> = ({ onOpenRolePermissions }) => {
+export const RolesTab: React.FC = () => {
   const { roles, users, addRole, updateRole, deleteRole } = useAppState();
   const { showToast } = useToast();
 
@@ -91,21 +88,6 @@ export const RolesTab: React.FC<RolesTabProps> = ({ onOpenRolePermissions }) => 
     setMfaRequired(r.mfaRequired);
     setActive(r.active);
     setModalOpen(true);
-  };
-
-  const handleCloneRole = (r: RoleDefinition) => {
-    const cloned = addRole({
-      name: `${r.name} (Copy)`,
-      code: `${r.code}_COPY`,
-      description: r.description,
-      isSystem: false,
-      portalRole: r.portalRole,
-      defaultMarkets: [...r.defaultMarkets],
-      mfaRequired: r.mfaRequired,
-      active: true,
-      permissions: r.permissions.map((p) => ({ ...p })),
-    });
-    showToast(`Cloned role into "${cloned.name}"`, 'success');
   };
 
   const handleSaveRole = (e: React.FormEvent) => {
@@ -172,7 +154,7 @@ export const RolesTab: React.FC<RolesTabProps> = ({ onOpenRolePermissions }) => 
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
         <Box>
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.35 }}>
-            Roles Directory & Security Templates
+            Role Directory
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>
             {systemCount} System Roles · {customCount} Custom Roles · {mfaCount} MFA-Enforced Profiles · {users.length} Active Identities
@@ -186,6 +168,7 @@ export const RolesTab: React.FC<RolesTabProps> = ({ onOpenRolePermissions }) => 
             onChange={(e) => setSearch(e.target.value)}
             sx={{ minWidth: 210 }}
           />
+          <Button component={Link} to="/settings?tab=assignments" variant="outlined">Assign Users</Button>
           <Button
             variant="contained"
             startIcon={<AddIcon />}
@@ -202,10 +185,10 @@ export const RolesTab: React.FC<RolesTabProps> = ({ onOpenRolePermissions }) => 
         <Table size="small">
           <TableHead>
             <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
-              <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Role & Code</TableCell>
-              <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Portal Mapping</TableCell>
-              <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Default Markets</TableCell>
-              <TableCell align="center" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Users</TableCell>
+              <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Role Name</TableCell>
+              <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Type</TableCell>
+              <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Code</TableCell>
+              <TableCell align="center" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Portal Members</TableCell>
               <TableCell align="center" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>MFA Policy</TableCell>
               <TableCell align="center" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Active</TableCell>
               <TableCell align="right" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Actions</TableCell>
@@ -214,36 +197,16 @@ export const RolesTab: React.FC<RolesTabProps> = ({ onOpenRolePermissions }) => 
           <TableBody>
             {filteredRoles.map((r) => {
               const memberCount = userCountByPortalRole[r.portalRole] || 0;
-              const enabledModules = r.permissions.filter((p) => p.view).length;
               return (
                 <TableRow key={r.id} hover>
-                  <TableCell sx={{ maxWidth: 320 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                      <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                        {r.name}
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        className="font-mono-tabular"
-                        sx={{ color: 'var(--color-primary)', fontWeight: 700 }}
-                      >
-                        {r.code}
-                      </Typography>
-                    </Box>
-                    <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mt: 0.25 }}>
-                      {r.isSystem ? 'System Core' : 'Custom'} · {enabledModules}/{r.permissions.length} modules visible · {r.description}
-                    </Typography>
+                  <TableCell sx={{ minWidth: 170 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.name}</Typography>
+                    <Typography variant="caption" color="text.secondary">{ROLE_LABELS[r.portalRole]}</Typography>
                   </TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    <Typography variant="caption" sx={{ fontWeight: 600 }}>
-                      {ROLE_LABELS[r.portalRole]}
-                    </Typography>
+                  <TableCell>
+                    <Chip size="small" variant="outlined" label={r.isSystem ? 'System' : 'Custom'} />
                   </TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-                      {r.defaultMarkets.join(' · ')}
-                    </Typography>
-                  </TableCell>
+                  <TableCell sx={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{r.code}</TableCell>
                   <TableCell align="center" className="tabular-nums" sx={{ fontWeight: 700 }}>
                     {memberCount}
                   </TableCell>
@@ -274,19 +237,15 @@ export const RolesTab: React.FC<RolesTabProps> = ({ onOpenRolePermissions }) => 
                         size="small"
                         variant="outlined"
                         startIcon={<SecurityOutlinedIcon fontSize="small" />}
-                        onClick={() => onOpenRolePermissions(r.id)}
+                        component={Link}
+                        to={`/settings?tab=roles&role=${encodeURIComponent(r.id)}`}
                         sx={{ whiteSpace: 'nowrap' }}
                       >
-                        Permissions
+                        Edit Permissions
                       </Button>
                       <Tooltip title="Edit Role">
                         <IconButton size="small" onClick={() => openEditModal(r)} aria-label={`Edit ${r.name}`}>
                           <EditOutlinedIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Clone Role">
-                        <IconButton size="small" onClick={() => handleCloneRole(r)} aria-label={`Clone ${r.name}`}>
-                          <ContentCopyOutlinedIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       {!r.isSystem && (

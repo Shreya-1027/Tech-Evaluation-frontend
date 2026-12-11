@@ -40,7 +40,7 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
   const token = getStoredToken();
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body) {
@@ -67,7 +67,11 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     throw new Error(message);
   }
 
-  return (await res.json()) as T;
+  return res;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return (await apiRequest(path, init)).json() as Promise<T>;
 }
 
 export interface ApiResponse<T> {
@@ -116,6 +120,11 @@ export const authApi = {
 
 export const evaluatorsApi = {
   list: () => apiFetch<{ evaluators: EvaluatorProfileDto[] }>('/evaluators'),
+  setActive: (id: string, active: boolean) =>
+    apiFetch<{ evaluator: EvaluatorProfileDto }>(`/evaluators/${encodeURIComponent(id)}/active`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active }),
+    }),
   get: (id: string) => apiFetch<{ evaluator: EvaluatorProfileDto }>(`/evaluators/${encodeURIComponent(id)}`),
   create: (payload: Record<string, unknown>) =>
     apiFetch<{ evaluator: EvaluatorProfileDto }>('/evaluators', { method: 'POST', body: JSON.stringify(payload) }),
@@ -175,6 +184,7 @@ export const evaluatorsApi = {
 };
 
 export const candidatesApi = {
+  resume: async (id: string) => (await apiRequest(`/candidates/${encodeURIComponent(id)}/resume`)).blob(),
   list: () => apiFetch<{ candidates: CandidateDto[] }>('/candidates'),
   get: (id: string) => apiFetch<{ candidate: CandidateDto }>(`/candidates/${encodeURIComponent(id)}`),
   create: (payload: Record<string, unknown>) =>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box,
   Button,
@@ -7,40 +7,37 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Drawer,
+  FormControlLabel,
   IconButton,
   MenuItem,
+  Switch,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
-import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
-import { useNavigate } from 'react-router-dom';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
-import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { evaluatorsApi } from '../../services/apiClient';
-import { EvaluatorProfileDto, ExpertiseLevel, MarketType } from '../../types';
+import { EvaluatorProfileDto, ExpertiseLevel } from '../../types';
 import { ALL_TIMEZONES } from '../../utils/formatters';
 
 export const EvaluatorsPage: React.FC = () => {
   const { showToast } = useToast();
-  const navigate = useNavigate();
 
   const [evaluators, setEvaluators] = useState<EvaluatorProfileDto[]>([]);
-  const [statusFilter, setStatusFilter] = useState('All');
-  const [selectedEvaluator, setSelectedEvaluator] = useState<EvaluatorProfileDto | null>(null);
+  const [editing, setEditing] = useState<EvaluatorProfileDto | null>(null);
+  const [updatingIds, setUpdatingIds] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
 
-  const [addOpen, setAddOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [employeeId, setEmployeeId] = useState('');
   const [contactNumber, setContactNumber] = useState('+91 98100 00000');
   const [department, setDepartment] = useState('Backend Engineering');
-  const [market, setMarket] = useState<MarketType>('Domestic');
   const [timezone, setTimezone] = useState('Asia/Kolkata');
   const [overallExp, setOverallExp] = useState(6);
   const [expertiseLevel, setExpertiseLevel] = useState<ExpertiseLevel>('Advanced');
@@ -60,28 +57,62 @@ export const EvaluatorsPage: React.FC = () => {
     void loadEvaluators();
   }, [loadEvaluators]);
 
-  const filtered = useMemo(
-    () => evaluators.filter((ev) => statusFilter === 'All' || ev.availabilityStatus === statusFilter),
-    [evaluators, statusFilter]
-  );
+  const openForm = (evaluator: EvaluatorProfileDto | null) => {
+    setEditing(evaluator);
+    setName(evaluator?.name ?? '');
+    setEmail(evaluator?.email ?? '');
+    setEmployeeId(evaluator?.employeeId ?? '');
+    setContactNumber(evaluator?.contactNumber ?? '+91 98100 00000');
+    setDepartment(evaluator?.department ?? 'Backend Engineering');
+    setTimezone(evaluator?.timezone ?? 'Asia/Kolkata');
+    setOverallExp(evaluator?.overallExperienceYears ?? 6);
+    setExpertiseLevel(evaluator?.expertiseLevel ?? 'Advanced');
+    setPrimarySkillName('Python');
+    setPrimarySkillExp(5);
+    setFormOpen(true);
+  };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const toggleActive = async (id: string, active: boolean) => {
+    setUpdatingIds((ids) => [...ids, id]);
+    try {
+      await evaluatorsApi.setActive(id, active);
+      setEvaluators((rows) => rows.map((row) => row.id === id ? { ...row, active } : row));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update evaluator status', 'error');
+    } finally {
+      setUpdatingIds((ids) => ids.filter((pendingId) => pendingId !== id));
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !email.includes('@')) {
       showToast('Valid name and email are required', 'error');
       return;
     }
+    const profile = {
+      name: name.trim(),
+      contactNumber: contactNumber.trim(),
+      department,
+      timezone,
+      overallExperienceYears: Number(overallExp),
+      expertiseLevel,
+    };
+    setSaving(true);
     try {
+      if (editing) {
+        const { evaluator } = await evaluatorsApi.updateProfile(editing.id, profile);
+        setEvaluators((rows) => rows.map((row) => row.id === evaluator.id ? { ...evaluator, active: row.active } : row));
+        showToast(`Updated evaluator ${profile.name}`, 'success');
+        setFormOpen(false);
+        return;
+      }
+
       await evaluatorsApi.create({
-        name: name.trim(),
+        ...profile,
         email: email.trim(),
         employeeId: employeeId.trim() || undefined,
-        contactNumber: contactNumber.trim(),
-        department,
-        market,
-        timezone,
-        overallExperienceYears: Number(overallExp),
-        expertiseLevel,
+        market: 'Domestic',
         skillsets: primarySkillName.trim()
           ? [
               {
@@ -95,13 +126,12 @@ export const EvaluatorsPage: React.FC = () => {
           : [],
       });
       showToast(`Added evaluator ${name.trim()}`, 'success');
-      setAddOpen(false);
-      setName('');
-      setEmail('');
-      setEmployeeId('');
+      setFormOpen(false);
       await loadEvaluators();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to create evaluator', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed to save evaluator', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -161,24 +191,29 @@ export const EvaluatorsPage: React.FC = () => {
       ),
     },
     {
-      id: 'status',
-      label: 'Availability',
-      render: (r) => <StatusBadge status={r.availabilityStatus} />,
-    },
-    {
       id: 'actions',
       label: 'Actions',
       align: 'right',
       render: (r) => (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }} onClick={(e) => e.stopPropagation()}>
-          <Tooltip title="Inspect profile & skillsets">
-            <IconButton size="small" onClick={() => setSelectedEvaluator(r)}>
-              <VisibilityOutlinedIcon fontSize="small" />
+          <Tooltip title="Edit evaluator">
+            <IconButton size="small" aria-label={`Edit ${r.name}`} onClick={() => openForm(r)}>
+              <EditOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          <Button size="small" variant="outlined" onClick={() => navigate(`/availability?evaluatorId=${r.id}`)}>
-            Availability
-          </Button>
+          <FormControlLabel
+            sx={{ m: 0, minWidth: 100 }}
+            label={r.active ? 'Active' : 'Inactive'}
+            control={
+              <Switch
+                size="small"
+                checked={r.active}
+                disabled={updatingIds.includes(r.id)}
+                onChange={(_, active) => void toggleActive(r.id, active)}
+                slotProps={{ input: { 'aria-label': `Active status for ${r.name}` } }}
+              />
+            }
+          />
         </Box>
       ),
     },
@@ -192,16 +227,16 @@ export const EvaluatorsPage: React.FC = () => {
             Technical Evaluators Directory
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Manage evaluator profiles, individual skillset experience durations, preference rankings, working hours, and availability
+            Manage evaluator profiles, ranked skills, and account status
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAddOpen(true)}>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={() => openForm(null)}>
           Add Evaluator
         </Button>
       </Box>
 
       <DataTable
-        rows={filtered}
+        rows={evaluators}
         columns={columns}
         getRowId={(r) => r.id}
         searchPlaceholder="Search evaluator name, employee ID, or skillset..."
@@ -210,60 +245,16 @@ export const EvaluatorsPage: React.FC = () => {
           r.employeeId.toLowerCase().includes(q) ||
           r.skillsets.some((s) => s.skillName.toLowerCase().includes(q))
         }
-        toolbarExtras={
-          <TextField select size="small" label="Availability" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 165 }}>
-            {['All', 'Available', 'Unavailable', 'Busy'].map((s) => (
-              <MenuItem key={s} value={s}>{s}</MenuItem>
-            ))}
-          </TextField>
-        }
       />
 
-      <Drawer anchor="right" open={Boolean(selectedEvaluator)} onClose={() => setSelectedEvaluator(null)}>
-        {selectedEvaluator && (
-          <Box sx={{ width: { xs: 330, sm: 440 }, p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Box>
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>{selectedEvaluator.name}</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {selectedEvaluator.employeeId} · {selectedEvaluator.department} · {selectedEvaluator.timezone}
-                </Typography>
-              </Box>
-              <StatusBadge status={selectedEvaluator.availabilityStatus} />
-            </Box>
-            <Typography variant="body2" color="text.secondary">{selectedEvaluator.bio}</Typography>
-            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              Skillsets, Individual Experience & Preference Rankings
-            </Typography>
-            {selectedEvaluator.skillsets.map((s) => (
-              <Box key={s.id} sx={{ p: 1.25, borderRadius: '8px', border: '1px solid var(--color-border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>#{s.preferenceRank} {s.skillName}</Typography>
-                  <Typography variant="caption" color="text.secondary">{s.isPrimary ? 'Primary' : 'Secondary'} · {s.expertiseLevel}</Typography>
-                </Box>
-                <Chip size="small" label={`${s.experienceYears} yrs`} />
-              </Box>
-            ))}
-            <Box sx={{ display: 'flex', gap: 1.25, mt: 1 }}>
-              <Button variant="outlined" fullWidth onClick={() => navigate('/skillsets')}>
-                Manage Skillsets
-              </Button>
-              <Button variant="contained" fullWidth onClick={() => navigate(`/availability?evaluatorId=${selectedEvaluator.id}`)}>
-                Manage Availability
-              </Button>
-            </Box>
-          </Box>
-        )}
-      </Drawer>
-
-      <Dialog open={addOpen} onClose={() => setAddOpen(false)} maxWidth="sm" fullWidth>
-        <form onSubmit={handleCreate}>
-          <DialogTitle sx={{ fontWeight: 700 }}>Add Technical Evaluator</DialogTitle>
+      <Dialog open={formOpen} onClose={() => !saving && setFormOpen(false)} maxWidth="sm" fullWidth>
+        <form onSubmit={handleSave}>
+          <DialogTitle sx={{ fontWeight: 700 }}>{editing ? 'Edit Evaluator' : 'Add Technical Evaluator'}</DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, pt: '12px !important' }}>
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
               <TextField label="Evaluator Name" value={name} onChange={(e) => setName(e.target.value)} required />
-              <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-              <TextField label="Employee ID (Optional)" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} />
+              <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} slotProps={{ input: { readOnly: Boolean(editing) } }} required />
+              <TextField label="Employee ID (Optional)" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} slotProps={{ input: { readOnly: Boolean(editing) } }} />
               <TextField label="Contact Number" value={contactNumber} onChange={(e) => setContactNumber(e.target.value)} />
             </Box>
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
@@ -280,14 +271,16 @@ export const EvaluatorsPage: React.FC = () => {
                 ))}
               </TextField>
             </Box>
+            {!editing && (
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
               <TextField label="Initial #1 Skillset" value={primarySkillName} onChange={(e) => setPrimarySkillName(e.target.value)} />
               <TextField label="Skill Experience (Yrs)" type="number" value={primarySkillExp} onChange={(e) => setPrimarySkillExp(Number(e.target.value))} />
             </Box>
+            )}
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
-            <Button onClick={() => setAddOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="contained">Create Evaluator</Button>
+            <Button disabled={saving} onClick={() => setFormOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="contained" disabled={saving}>{editing ? 'Save Changes' : 'Create Evaluator'}</Button>
           </DialogActions>
         </form>
       </Dialog>

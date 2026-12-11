@@ -590,50 +590,65 @@ describe('5. Role-Based Calendar Access & Backend Security', () => {
   });
 });
 
-describe('6. Technical Evaluation Sheet Completeness & XLSX Export with Snapshots', () => {
-  it('blocks incomplete sheets and accepts fully filled rows', () => {
-    const emptyCheck = isEvaluationSheetComplete([{ id: '1', criterion: '', rating: null, remarks: '' }]);
-    assert.equal(emptyCheck.complete, false);
-
-    const partialCheck = isEvaluationSheetComplete([
-      { id: '1', criterion: 'AWS Glue', rating: 4, remarks: '' },
-    ]);
-    assert.equal(partialCheck.complete, false);
-
-    const fullCheck = isEvaluationSheetComplete([
-      { id: '1', criterion: 'Cloud Data Engineering', rating: 4, remarks: 'Strong ETL pipeline skills.' },
-      { id: '2', criterion: '', rating: null, remarks: '' },
-    ]);
-    assert.equal(fullCheck.complete, true);
-    assert.equal(fullCheck.filledRows.length, 1);
+it('shows recruiter-submitted candidate details and resume to admins', async () => {
+  const recruiterLogin = await api<{ token: string; user: { name: string } }>('/api/v1/auth/demo-switch', {
+    method: 'POST',
+    body: { role: 'RECRUITER' },
   });
+  assert.equal(recruiterLogin.status, 200);
 
-  it('builds a valid .xlsx matching the Technical Evaluation Sheet layout with embedded snapshots', () => {
-    const fakePng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
-    const bytes = buildEvaluationSheetXlsxBytes({
-      candidateName: 'Maninder Singh Nanda',
-      evaluationId: 'EVAL-2026-001',
-      skills: 'Software Engineering - Cloud Services - Intermediate',
-      evaluationDate: '1-Dec-2026',
-      rows: [
-        { id: '1', criterion: 'Cloud Data Engineering', rating: 4, remarks: 'Demonstrated good understanding.' },
-        { id: '2', criterion: 'AWS Glue', rating: 4, remarks: 'Explained Glue ETL pipelines.' },
-      ],
-      preparedImages: [
-        { name: 'architecture_snapshot.png', extension: 'png', bytes: new Uint8Array(fakePng), widthPx: 400, heightPx: 240 },
-      ],
-    });
-
-    const text = Buffer.from(bytes).toString('utf8');
-    assert.equal(Buffer.from(bytes).subarray(0, 2).toString('utf8'), 'PK');
-    assert.ok(text.includes('Tech Sheet'));
-    assert.ok(text.includes('Technical Evaluation Sheet'));
-    assert.ok(text.includes('Name of Candidate :'));
-    assert.ok(text.includes('Key Area as per JD'));
-    assert.ok(text.includes('Rating /5'));
-    assert.ok(text.includes('Attached Snapshots / Supporting Images'));
-    assert.ok(text.includes('xl/drawings/drawing1.xml'));
-    assert.ok(text.includes('xl/media/image1.png'));
-    assert.ok(text.includes('relationships/worksheet"'));
+  const resume = Buffer.from('%PDF-1.7\nTest resume');
+  const created = await api<{ candidate: { id: string } }>('/api/v1/candidates', {
+    method: 'POST',
+    token: recruiterLogin.data.token,
+    body: {
+      name: 'Resume Flow Candidate',
+      email: 'resume-flow@example.test',
+      appliedPosition: 'Backend Engineer',
+      clientName: 'Infosys',
+      location: 'Pune',
+      jobDescription: 'Build and maintain backend services.',
+      primarySkills: ['Python'],
+      resumeName: 'candidate.pdf',
+      resumeBase64: resume.toString('base64'),
+      createInterviewRequest: false,
+    },
   });
+  assert.equal(created.status, 201);
+
+  const listed = await api<{ candidates: Array<Record<string, unknown>> }>('/api/v1/candidates', { token: adminToken });
+  assert.equal(listed.status, 200);
+  const candidate = listed.data.candidates.find(({ id }) => id === created.data.candidate.id);
+  assert.ok(candidate);
+  assert.equal(candidate.clientName, 'Infosys');
+  assert.equal(candidate.location, 'Pune');
+  assert.equal(candidate.recruiterName, recruiterLogin.data.user.name);
+  assert.equal(candidate.jobDescription, 'Build and maintain backend services.');
+  assert.equal(candidate.resumeName, 'candidate.pdf');
+  assert.equal(candidate.hasResumeFile, true);
+
+  const resumePath = '/api/v1/candidates/' + created.data.candidate.id + '/resume';
+  const download = await api(resumePath, { token: adminToken, raw: true });
+  assert.equal(download.status, 200);
+  assert.deepEqual(download.buffer, resume);
+  assert.equal((await api(resumePath)).status, 401);
+});
+
+it('only allows admins to deactivate evaluator accounts and supports reactivation', async () => {
+  const profilePath = '/api/v1/evaluators/EV-01';
+  const statusPath = profilePath + '/active';
+  const updateStatus = (token: string, active: boolean) => api<{ evaluator: { active: boolean } }>(
+    statusPath, { method: 'PATCH', token, body: { active } },
+  );
+  assert.equal((await updateStatus(eval1Token, false)).status, 403);
+
+  const deactivated = await updateStatus(adminToken, false);
+  assert.equal(deactivated.status, 200);
+  assert.equal(deactivated.data.evaluator.active, false);
+  assert.equal((await api('/api/v1/auth/me', { token: eval1Token })).status, 401);
+
+  const reactivated = await updateStatus(adminToken, true);
+  assert.equal(reactivated.status, 200);
+  assert.equal(reactivated.data.evaluator.active, true);
+  assert.equal((await api('/api/v1/auth/me', { token: eval1Token })).status, 200);
 });

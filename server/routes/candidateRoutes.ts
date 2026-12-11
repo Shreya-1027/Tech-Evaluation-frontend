@@ -6,11 +6,24 @@ import { generateId } from '../utils/crypto.ts';
 
 export const candidateRouter = express.Router();
 
+function isValidResume(data: unknown, name: unknown): data is string {
+  const maxBytes = 10 * 1024 * 1024;
+  return typeof data === 'string' && typeof name === 'string' &&
+    /\.(pdf|docx?)$/i.test(name) && data.length <= 4 * Math.ceil(maxBytes / 3) &&
+    data.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(data) &&
+    Buffer.byteLength(data, 'base64') <= maxBytes;
+}
+
 function hydrateCandidate(candidateId: string) {
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT c.*, i.id as interview_id, i.evaluator_id, ep.name as evaluator_name,
+      `SELECT c.id, c.name, c.email, c.phone, c.applied_position, c.client_id, c.client_name,
+              c.department, c.team, c.market, c.required_experience_years, c.interview_duration_mins,
+              c.preferred_date, c.preferred_time, c.job_description, c.resume_name, c.resume_text,
+              c.evaluation_status, c.current_company, c.notice_period, c.location, c.summary,
+              c.created_at, c.recruiter_name, c.resume_file IS NOT NULL as has_resume_file,
+              i.id as interview_id, i.evaluator_id, ep.name as evaluator_name,
               i.scheduled_start, i.scheduled_end, i.meeting_platform, i.meeting_link, i.status as interview_status
        FROM candidates c
        LEFT JOIN interview_schedules i ON i.candidate_id = c.id AND i.status != 'Cancelled'
@@ -45,6 +58,8 @@ function hydrateCandidate(candidateId: string) {
     jobDescription: String(row.job_description || ''),
     resumeName: String(row.resume_name || ''),
     resumeText: String(row.resume_text || ''),
+    hasResumeFile: Boolean(row.has_resume_file),
+    recruiterName: String(row.recruiter_name || ''),
     evaluationStatus: String(row.evaluation_status),
     currentCompany: String(row.current_company || ''),
     noticePeriod: String(row.notice_period || ''),
@@ -116,6 +131,18 @@ candidateRouter.get('/:id', requireAuth, (req, res) => {
   res.json({ candidate: cand });
 });
 
+candidateRouter.get('/:id/resume', requireAuth, requireRole('MAIN_ADMIN', 'EVALUATOR_ADMIN', 'RECRUITER'), (req, res) => {
+  const resume = getDb().prepare('SELECT resume_name, resume_file FROM candidates WHERE id = ?')
+    .get(String(req.params.id)) as { resume_name: string; resume_file: Uint8Array | null } | undefined;
+  if (!resume?.resume_file) {
+    res.status(404).json({ error: 'Resume file is unavailable.' });
+    return;
+  }
+  res.set('Cache-Control', 'private, no-store');
+  res.attachment(resume.resume_name);
+  res.type('application/octet-stream').send(Buffer.from(resume.resume_file));
+});
+
 candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'RECRUITER'), (req, res) => {
   const body = req.body as {
     name?: string;
@@ -134,6 +161,7 @@ candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
     jobDescription?: string;
     resumeName?: string;
     resumeText?: string;
+    resumeBase64?: string;
     primarySkills?: string[];
     secondarySkills?: string[];
     currentCompany?: string;
@@ -143,6 +171,12 @@ candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
     priority?: 'Standard' | 'Priority' | 'Urgent';
     instructions?: string;
   };
+
+  const resumeBase64 = body.resumeBase64;
+  if (resumeBase64 !== undefined && !isValidResume(resumeBase64, body.resumeName)) {
+    res.status(400).json({ error: 'Attach a PDF, DOC, or DOCX resume up to 10 MB.' });
+    return;
+  }
 
   if (!body.name?.trim() || !body.email?.includes('@') || !body.appliedPosition?.trim()) {
     res.status(400).json({ error: 'Candidate name, valid email, and appliedPosition are required.' });
@@ -207,7 +241,7 @@ candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
       body.preferredDate || null,
       body.preferredTime || null,
       body.jobDescription || '',
-      body.resumeName || `${body.name!.trim().replace(/\s+/g, '_')}_Resume.pdf`,
+      body.resumeName ?? '',
       body.resumeText || '',
       initialStatus,
       body.currentCompany || '',
@@ -218,6 +252,10 @@ candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
       now,
       now
     );
+
+    if (resumeBase64 !== undefined) {
+      tx.prepare('UPDATE candidates SET resume_file = ? WHERE id = ?').run(Buffer.from(resumeBase64, 'base64'), candId);
+    }
 
     const insertSkill = tx.prepare(`
       INSERT INTO candidate_required_skillsets (id, candidate_id, skill_name, is_primary, min_experience_years)
@@ -311,9 +349,17 @@ candidateRouter.patch('/:id', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_
     jobDescription: string;
     resumeName: string;
     resumeText: string;
+    resumeBase64: string;
+    location: string;
     primarySkills: string[];
     secondarySkills: string[];
   }>;
+
+  const { resumeBase64 } = body;
+  if (resumeBase64 !== undefined && !isValidResume(resumeBase64, body.resumeName)) {
+    res.status(400).json({ error: 'Attach a PDF, DOC, or DOCX resume up to 10 MB.' });
+    return;
+  }
 
   const now = new Date().toISOString();
   let clientId = String(existing.client_id);
@@ -333,7 +379,7 @@ candidateRouter.patch('/:id', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_
       UPDATE candidates
       SET name = ?, email = ?, phone = ?, applied_position = ?, client_id = ?, client_name = ?,
           required_experience_years = ?, interview_duration_mins = ?, preferred_date = ?,
-          preferred_time = ?, job_description = ?, resume_name = ?, resume_text = ?, updated_at = ?
+          preferred_time = ?, job_description = ?, resume_name = ?, resume_text = ?, location = ?, updated_at = ?
       WHERE id = ?
     `).run(
       body.name?.trim() || String(existing.name),
@@ -349,9 +395,14 @@ candidateRouter.patch('/:id', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_
       body.jobDescription !== undefined ? body.jobDescription : String(existing.job_description),
       body.resumeName !== undefined ? body.resumeName : String(existing.resume_name),
       body.resumeText !== undefined ? body.resumeText : String(existing.resume_text),
+      body.location !== undefined ? body.location.trim() : String(existing.location || ''),
       now,
       id
     );
+
+    if (resumeBase64 !== undefined) {
+      tx.prepare('UPDATE candidates SET resume_file = ? WHERE id = ?').run(Buffer.from(resumeBase64, 'base64'), id);
+    }
 
     if (body.primarySkills || body.secondarySkills) {
       tx.prepare('DELETE FROM candidate_required_skillsets WHERE candidate_id = ?').run(id);
