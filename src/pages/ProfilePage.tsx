@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Avatar, Box, Button, Chip, Divider, MenuItem, Paper, TextField, Typography } from '@mui/material';
-import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useAppState } from '../context/AppStateContext';
 import { useToast } from '../context/ToastContext';
@@ -9,6 +8,7 @@ import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, ExpertiseLevel, ROLE_
 import { PageTransition } from '../components/PageTransition';
 import { EditableProfile, saveUserProfile } from '../services/profileStorage';
 import { evaluatorsApi } from '../services/apiClient';
+import { SkillsetManagementPage } from './evaluators/SkillsetManagementPage';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -16,7 +16,6 @@ export const ProfilePage: React.FC = () => {
   const { currentUser, evaluatorId, updateCurrentUserProfile } = useAuth();
   const { users, updateUser } = useAppState();
   const { showToast } = useToast();
-  const navigate = useNavigate();
 
   const profileUser = currentUser ? users.find((user) => user.id === currentUser.id) || currentUser : null;
   const isEvaluator = currentUser?.role === UserRole.EVALUATOR;
@@ -133,25 +132,19 @@ export const ProfilePage: React.FC = () => {
     }
   };
 
-  const primarySkills = evalProfile?.skillsets.filter((s) => s.isPrimary) || [];
-  const secondarySkills = evalProfile?.skillsets.filter((s) => !s.isPrimary) || [];
-
   return (
     <PageTransition>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            My Profile & Preferences
+            {isEvaluator ? 'Profile & Skillsets' : 'My Profile & Preferences'}
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Manage your evaluator profile, working hours, timezone, availability status, and technical expertise.
+            {isEvaluator
+              ? 'Manage your evaluator profile, working hours, timezone, availability status, and technical skillsets.'
+              : 'Manage your evaluator profile, working hours, timezone, availability status, and technical expertise.'}
           </Typography>
         </Box>
-        {isEvaluator && (
-          <Button variant="outlined" onClick={() => navigate('/my-skillsets')}>
-            Manage My Skillsets & Rankings
-          </Button>
-        )}
       </Box>
 
       <Paper
@@ -318,48 +311,8 @@ export const ProfilePage: React.FC = () => {
               fullWidth
               value={bio}
               onChange={(e) => setBio(e.target.value)}
-              sx={{ mb: 2.5 }}
+              sx={{ mb: 1 }}
             />
-
-            <Divider sx={{ my: 2.5 }} />
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
-              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                Skillsets & Preference Summary
-              </Typography>
-              <Button size="small" variant="outlined" onClick={() => navigate('/my-skillsets')}>
-                Edit Skillsets & Ranks
-              </Button>
-            </Box>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
-              <Box sx={{ p: 1.5, borderRadius: '8px', border: '1px solid var(--color-border-subtle)' }}>
-                <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-primary)', display: 'block', mb: 1 }}>
-                  Primary Skillsets
-                </Typography>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                  {primarySkills.length === 0 ? (
-                    <Typography variant="caption" color="text.secondary">None added</Typography>
-                  ) : (
-                    primarySkills.map((s) => (
-                      <Chip key={s.id} size="small" label={`#${s.preferenceRank} ${s.skillName} (${s.experienceYears}y · ${s.expertiseLevel})`} />
-                    ))
-                  )}
-                </Box>
-              </Box>
-              <Box sx={{ p: 1.5, borderRadius: '8px', border: '1px solid var(--color-border-subtle)' }}>
-                <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)', display: 'block', mb: 1 }}>
-                  Secondary Skillsets
-                </Typography>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                  {secondarySkills.length === 0 ? (
-                    <Typography variant="caption" color="text.secondary">None added</Typography>
-                  ) : (
-                    secondarySkills.map((s) => (
-                      <Chip key={s.id} size="small" variant="outlined" label={`#${s.preferenceRank} ${s.skillName} (${s.experienceYears}y · ${s.expertiseLevel})`} />
-                    ))
-                  )}
-                </Box>
-              </Box>
-            </Box>
           </>
         )}
 
@@ -369,6 +322,12 @@ export const ProfilePage: React.FC = () => {
           </Button>
         </Box>
       </Paper>
+
+      {isEvaluator && (
+        <Box sx={{ maxWidth: 1020, mt: 3 }}>
+          <SkillsetManagementPage embedded />
+        </Box>
+      )}
     </PageTransition>
   );
 };

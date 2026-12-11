@@ -7,6 +7,7 @@ process.env.TECH_EVAL_DB_PATH = ':memory:';
 import { createApp } from '../server/app.ts';
 import { closeDb, getDb } from '../server/db/connection.ts';
 import { runMigrations, seedInitialData } from '../server/db/migrate.ts';
+import { buildEvaluationSheetXlsxBytes, isEvaluationSheetComplete } from '../src/utils/evaluationSheet.ts';
 
 let server: http.Server;
 let baseUrl = '';
@@ -586,5 +587,53 @@ describe('5. Role-Based Calendar Access & Backend Security', () => {
     assert.equal(adminCal.data.scope, 'admin');
     const evalIds = new Set(adminCal.data.events.map((e) => e.evaluatorId));
     assert.ok(evalIds.has('EV-01') && evalIds.has('EV-02'));
+  });
+});
+
+describe('6. Technical Evaluation Sheet Completeness & XLSX Export with Snapshots', () => {
+  it('blocks incomplete sheets and accepts fully filled rows', () => {
+    const emptyCheck = isEvaluationSheetComplete([{ id: '1', criterion: '', rating: null, remarks: '' }]);
+    assert.equal(emptyCheck.complete, false);
+
+    const partialCheck = isEvaluationSheetComplete([
+      { id: '1', criterion: 'AWS Glue', rating: 4, remarks: '' },
+    ]);
+    assert.equal(partialCheck.complete, false);
+
+    const fullCheck = isEvaluationSheetComplete([
+      { id: '1', criterion: 'Cloud Data Engineering', rating: 4, remarks: 'Strong ETL pipeline skills.' },
+      { id: '2', criterion: '', rating: null, remarks: '' },
+    ]);
+    assert.equal(fullCheck.complete, true);
+    assert.equal(fullCheck.filledRows.length, 1);
+  });
+
+  it('builds a valid .xlsx matching the Technical Evaluation Sheet layout with embedded snapshots', () => {
+    const fakePng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+    const bytes = buildEvaluationSheetXlsxBytes({
+      candidateName: 'Maninder Singh Nanda',
+      evaluationId: 'EVAL-2026-001',
+      skills: 'Software Engineering - Cloud Services - Intermediate',
+      evaluationDate: '1-Dec-2026',
+      rows: [
+        { id: '1', criterion: 'Cloud Data Engineering', rating: 4, remarks: 'Demonstrated good understanding.' },
+        { id: '2', criterion: 'AWS Glue', rating: 4, remarks: 'Explained Glue ETL pipelines.' },
+      ],
+      preparedImages: [
+        { name: 'architecture_snapshot.png', extension: 'png', bytes: new Uint8Array(fakePng), widthPx: 400, heightPx: 240 },
+      ],
+    });
+
+    const text = Buffer.from(bytes).toString('utf8');
+    assert.equal(Buffer.from(bytes).subarray(0, 2).toString('utf8'), 'PK');
+    assert.ok(text.includes('Tech Sheet'));
+    assert.ok(text.includes('Technical Evaluation Sheet'));
+    assert.ok(text.includes('Name of Candidate :'));
+    assert.ok(text.includes('Key Area as per JD'));
+    assert.ok(text.includes('Rating /5'));
+    assert.ok(text.includes('Attached Snapshots / Supporting Images'));
+    assert.ok(text.includes('xl/drawings/drawing1.xml'));
+    assert.ok(text.includes('xl/media/image1.png'));
+    assert.ok(text.includes('relationships/worksheet"'));
   });
 });

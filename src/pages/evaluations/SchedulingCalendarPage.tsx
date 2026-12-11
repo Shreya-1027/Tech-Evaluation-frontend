@@ -1,4 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import AddIcon from '@mui/icons-material/Add';
+import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import {
   Alert,
   Box,
@@ -9,9 +13,18 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  IconButton,
   MenuItem,
   Paper,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import FullCalendar from '@fullcalendar/react';
@@ -28,9 +41,17 @@ import { useAppTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
-import { calendarApi, clientsApi, interviewsApi } from '../../services/apiClient';
+import { calendarApi, clientsApi, evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { ThemePaletteTokens } from '../../theme/theme';
-import { CalendarEventDto, ClientDto, MeetingPlatformType, UserRole } from '../../types';
+import {
+  CalendarEventDto,
+  ClientDto,
+  EvaluatorAvailabilityStatus,
+  EvaluatorProfileDto,
+  MeetingPlatformType,
+  UserRole,
+  WeeklyAvailabilityDto,
+} from '../../types';
 import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
 
 /**
@@ -66,8 +87,10 @@ function getStatusEventPalette(
   }
 }
 
+const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
 export const SchedulingCalendarPage: React.FC = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, evaluatorId } = useAuth();
   const { tokens } = useAppTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -78,6 +101,20 @@ export const SchedulingCalendarPage: React.FC = () => {
   const [events, setEvents] = useState<CalendarEventDto[]>([]);
   const [evaluators, setEvaluators] = useState<Array<{ id: string; name: string; availabilityStatus: string; timezone: string }>>([]);
   const [clients, setClients] = useState<ClientDto[]>([]);
+
+  // Evaluator availability management inside Calendar
+  const [myProfile, setMyProfile] = useState<EvaluatorProfileDto | null>(null);
+  const [availabilityStatus, setAvailabilityStatus] = useState<EvaluatorAvailabilityStatus>('Available');
+  const [weeklyDays, setWeeklyDays] = useState<WeeklyAvailabilityDto[]>([]);
+  const [weeklyDialogOpen, setWeeklyDialogOpen] = useState(false);
+  const [slotModalOpen, setSlotModalOpen] = useState(false);
+  const [slotType, setSlotType] = useState<'available' | 'unavailable' | 'leave' | 'holiday'>('available');
+  const [slotTitle, setSlotTitle] = useState('Open Evaluation Window');
+  const [slotDate, setSlotDate] = useState('2026-12-12');
+  const [endDate, setEndDate] = useState('2026-12-12');
+  const [startTime, setStartTime] = useState('09:30');
+  const [endTime, setEndTime] = useState('12:30');
+  const [slotReason, setSlotReason] = useState('');
 
   const [evaluatorFilter, setEvaluatorFilter] = useState('All');
   const [clientFilter, setClientFilter] = useState('All');
@@ -111,10 +148,34 @@ export const SchedulingCalendarPage: React.FC = () => {
       setEvents(calRes.events);
       setEvaluators(calRes.evaluators);
       setClients(clRes.clients);
+
+      if (isEvaluator) {
+        const targetId = evaluatorId || calRes.evaluatorId;
+        if (targetId) {
+          const evRes = await evaluatorsApi.get(targetId);
+          setMyProfile(evRes.evaluator);
+          setAvailabilityStatus(evRes.evaluator.availabilityStatus);
+          setWeeklyDays(
+            ALL_DAYS.map((day) => {
+              const found = evRes.evaluator.weeklyAvailability.find((w) => w.dayOfWeek === day);
+              return (
+                found || {
+                  id: day,
+                  dayOfWeek: day,
+                  startTime: evRes.evaluator.workingHoursStart || '09:30',
+                  endTime: evRes.evaluator.workingHoursEnd || '18:30',
+                  isAvailable: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].includes(day),
+                  timezone: evRes.evaluator.timezone,
+                }
+              );
+            })
+          );
+        }
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load calendar', 'error');
     }
-  }, [isAdmin, evaluatorFilter, clientFilter, statusFilter, skillFilter, availabilityFilter, dateFilter, showToast]);
+  }, [isAdmin, isEvaluator, evaluatorId, evaluatorFilter, clientFilter, statusFilter, skillFilter, availabilityFilter, dateFilter, showToast]);
 
   useEffect(() => {
     void loadCalendar();
@@ -177,22 +238,92 @@ export const SchedulingCalendarPage: React.FC = () => {
     }
   };
 
+  const handleSaveWeeklyAvailability = async () => {
+    if (!myProfile) return;
+    try {
+      await evaluatorsApi.updateWeeklyAvailability(myProfile.id, {
+        availabilityStatus,
+        timezone,
+        days: weeklyDays.map((d) => ({
+          dayOfWeek: d.dayOfWeek,
+          startTime: d.startTime,
+          endTime: d.endTime,
+          isAvailable: d.isAvailable,
+        })),
+      });
+      showToast('Availability & working schedule updated', 'success');
+      setWeeklyDialogOpen(false);
+      await loadCalendar();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update availability', 'error');
+    }
+  };
+
+  const handleAddSlot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!myProfile) return;
+    const startIso = `${slotDate}T${startTime}:00.000Z`;
+    const endIso = `${endDate || slotDate}T${endTime}:00.000Z`;
+    if (new Date(endIso) <= new Date(startIso)) {
+      showToast('End time must be after start time.', 'error');
+      return;
+    }
+    try {
+      await evaluatorsApi.addSlot(myProfile.id, {
+        title: slotTitle.trim() || slotType,
+        slotType,
+        start: startIso,
+        end: endIso,
+        timezone,
+        reason: slotReason.trim(),
+      });
+      showToast(`Added ${slotType} window to calendar`, 'success');
+      setSlotModalOpen(false);
+      await loadCalendar();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Conflict adding availability slot', 'error');
+    }
+  };
+
+  const handleDeleteSlot = async (slotId: string) => {
+    if (!myProfile) return;
+    try {
+      await evaluatorsApi.deleteSlot(myProfile.id, slotId);
+      showToast('Availability slot removed', 'info');
+      await loadCalendar();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to delete slot', 'error');
+    }
+  };
+
   return (
     <PageTransition>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            {isEvaluator ? 'My Daily Work Calendar' : 'All Evaluator Calendars'}
+            {isEvaluator ? 'Calendar' : 'All Evaluator Calendars'}
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             {isEvaluator
-              ? 'Strictly scoped to your own scheduled interviews, buffer periods, available windows, and blocked slots'
+              ? 'View scheduled interviews, buffer periods, and manage your availability windows, working hours, leave, and blocked slots'
               : 'Consolidated and individual evaluator schedules with client names, buffer periods, and conflict visibility'}
           </Typography>
         </Box>
-        <Button variant="outlined" onClick={() => setShowBufferAndAvailability((v) => !v)}>
-          {showBufferAndAvailability ? 'Hide Buffers & Availability' : 'Show Buffers & Availability'}
-        </Button>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
+          {isEvaluator && myProfile && (
+            <>
+              <Button variant="outlined" startIcon={<EventAvailableOutlinedIcon />} onClick={() => setWeeklyDialogOpen(true)}>
+                Working Hours ({availabilityStatus})
+              </Button>
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setSlotModalOpen(true)}>
+                Add Availability / Leave / Block
+              </Button>
+            </>
+          )}
+          <Button variant="outlined" onClick={() => setShowBufferAndAvailability((v) => !v)}>
+            {showBufferAndAvailability ? 'Hide Buffers & Availability' : 'Show Buffers & Availability'}
+          </Button>
+        </Box>
       </Box>
 
       {/* Filters & Status Legend */}
@@ -370,6 +501,215 @@ export const SchedulingCalendarPage: React.FC = () => {
           </>
         )}
       </Dialog>
+
+      {isEvaluator && myProfile && (
+        <Paper sx={{ p: 2, mt: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              Availability Windows, Blocked Times & Leave
+            </Typography>
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <Button size="small" variant="outlined" onClick={() => setWeeklyDialogOpen(true)}>
+                Edit Working Hours
+              </Button>
+              <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setSlotModalOpen(true)}>
+                Add Slot / Leave
+              </Button>
+            </Box>
+          </Box>
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ fontWeight: 700 }}>Type</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Title / Details</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Start</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>End</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }} align="right">Action</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {myProfile.slots.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} align="center" sx={{ py: 2.5, color: 'var(--color-text-secondary)' }}>
+                      No custom availability slots, leave blocks, or bookings recorded yet.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  myProfile.slots.map((s) => (
+                    <TableRow key={s.id} hover>
+                      <TableCell>
+                        <StatusBadge
+                          status={
+                            s.slotType === 'available'
+                              ? 'Available'
+                              : s.slotType === 'booked'
+                              ? 'Scheduled'
+                              : 'Cancelled'
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>{s.title}</Typography>
+                        {s.reason && (
+                          <Typography variant="caption" color="text.secondary">{s.reason}</Typography>
+                        )}
+                      </TableCell>
+                      <TableCell className="font-mono-tabular">{formatDateTime(s.start, timezone)}</TableCell>
+                      <TableCell className="font-mono-tabular">{formatDateTime(s.end, timezone)}</TableCell>
+                      <TableCell align="right">
+                        {s.slotType === 'booked' ? (
+                          <Chip size="small" label="Reserved by Interview" variant="outlined" />
+                        ) : (
+                          <Tooltip title="Delete slot">
+                            <IconButton size="small" color="error" onClick={() => handleDeleteSlot(s.id)}>
+                              <DeleteOutlineOutlinedIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Paper>
+      )}
+
+      {isEvaluator && (
+        <>
+          <Dialog open={weeklyDialogOpen} onClose={() => setWeeklyDialogOpen(false)} maxWidth="sm" fullWidth>
+            <DialogTitle sx={{ fontWeight: 700 }}>Working Hours & Availability Status</DialogTitle>
+            <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+              <TextField
+                select
+                size="small"
+                label="Availability Status"
+                value={availabilityStatus}
+                onChange={(e) => setAvailabilityStatus(e.target.value as EvaluatorAvailabilityStatus)}
+              >
+                <MenuItem value="Available">Available</MenuItem>
+                <MenuItem value="Unavailable">Unavailable</MenuItem>
+                <MenuItem value="Busy">Busy</MenuItem>
+              </TextField>
+
+              <TableContainer>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell sx={{ fontWeight: 700 }}>Day</TableCell>
+                      <TableCell sx={{ fontWeight: 700 }}>From</TableCell>
+                      <TableCell sx={{ fontWeight: 700 }}>Until</TableCell>
+                      <TableCell sx={{ fontWeight: 700 }} align="center">Working</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {weeklyDays.map((row, idx) => (
+                      <TableRow key={row.dayOfWeek}>
+                        <TableCell sx={{ fontWeight: 600 }}>{row.dayOfWeek}</TableCell>
+                        <TableCell>
+                          <TextField
+                            type="time"
+                            size="small"
+                            value={row.startTime}
+                            disabled={!row.isAvailable}
+                            onChange={(e) =>
+                              setWeeklyDays((prev) =>
+                                prev.map((d, i) => (i === idx ? { ...d, startTime: e.target.value } : d))
+                              )
+                            }
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <TextField
+                            type="time"
+                            size="small"
+                            value={row.endTime}
+                            disabled={!row.isAvailable}
+                            onChange={(e) =>
+                              setWeeklyDays((prev) =>
+                                prev.map((d, i) => (i === idx ? { ...d, endTime: e.target.value } : d))
+                              )
+                            }
+                          />
+                        </TableCell>
+                        <TableCell align="center">
+                          <Switch
+                            size="small"
+                            checked={row.isAvailable}
+                            onChange={(e) =>
+                              setWeeklyDays((prev) =>
+                                prev.map((d, i) => (i === idx ? { ...d, isAvailable: e.target.checked } : d))
+                              )
+                            }
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2.5 }}>
+              <Button onClick={() => setWeeklyDialogOpen(false)}>Cancel</Button>
+              <Button variant="contained" startIcon={<SaveOutlinedIcon />} onClick={handleSaveWeeklyAvailability}>
+                Save Working Schedule
+              </Button>
+            </DialogActions>
+          </Dialog>
+
+          <Dialog open={slotModalOpen} onClose={() => setSlotModalOpen(false)} maxWidth="xs" fullWidth>
+            <form onSubmit={handleAddSlot}>
+              <DialogTitle sx={{ fontWeight: 700 }}>Add Availability / Block / Leave</DialogTitle>
+              <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+                <TextField
+                  select
+                  label="Slot Type"
+                  value={slotType}
+                  onChange={(e) => setSlotType(e.target.value as typeof slotType)}
+                >
+                  <MenuItem value="available">Available Interview Window</MenuItem>
+                  <MenuItem value="unavailable">Blocked Time Slot</MenuItem>
+                  <MenuItem value="leave">Leave Period</MenuItem>
+                  <MenuItem value="holiday">Holiday</MenuItem>
+                </TextField>
+                <TextField label="Title" value={slotTitle} onChange={(e) => setSlotTitle(e.target.value)} required />
+                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                  <TextField
+                    label="Start Date"
+                    type="date"
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    value={slotDate}
+                    onChange={(e) => {
+                      setSlotDate(e.target.value);
+                      if (endDate < e.target.value) setEndDate(e.target.value);
+                    }}
+                    required
+                  />
+                  <TextField
+                    label="End Date"
+                    type="date"
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    required
+                  />
+                </Box>
+                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                  <TextField label="Start Time (UTC)" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
+                  <TextField label="End Time (UTC)" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+                </Box>
+                <TextField label="Notes / Reason (Optional)" value={slotReason} onChange={(e) => setSlotReason(e.target.value)} />
+              </DialogContent>
+              <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                <Button onClick={() => setSlotModalOpen(false)}>Cancel</Button>
+                <Button type="submit" variant="contained">Save Slot</Button>
+              </DialogActions>
+            </form>
+          </Dialog>
+        </>
+      )}
     </PageTransition>
   );
 };

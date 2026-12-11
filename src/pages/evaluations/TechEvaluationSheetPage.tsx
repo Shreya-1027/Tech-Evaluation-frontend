@@ -38,6 +38,7 @@ import {
 import {
   createDefaultEvaluationSheetRows,
   exportEvaluationSheetToExcel,
+  isEvaluationSheetComplete,
 } from '../../utils/evaluationSheet';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
@@ -52,6 +53,8 @@ export const TechEvaluationSheetPage: React.FC = () => {
   } = useAppState();
   const { showToast } = useToast();
   const isTechAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
+  const isRecruiter = currentUser?.role === UserRole.RECRUITER;
+  const canViewSharedSheets = isTechAdmin || isRecruiter;
   const myEvaluator = evaluators.find((evaluator) => evaluator.userId === currentUser?.id);
 
   const myEvaluations = useMemo(
@@ -117,25 +120,26 @@ export const TechEvaluationSheetPage: React.FC = () => {
     ]);
   };
 
-  const exportSheet = (sheet: TechEvaluationSheetRecord) => {
-    exportEvaluationSheetToExcel({
+  const exportSheet = async (sheet: TechEvaluationSheetRecord) => {
+    const check = isEvaluationSheetComplete(sheet.criteria);
+    if (sheet.status !== 'Submitted' || !check.complete) {
+      showToast('Incomplete evaluation sheets cannot be shared or exported.', 'error');
+      return;
+    }
+    await exportEvaluationSheetToExcel({
       candidateName: sheet.candidateName,
       evaluationId: sheet.evaluationId,
       skills: sheet.skills.join(', '),
       evaluationDate: formatDateOnly(sheet.evaluationDate),
-      rows: sheet.criteria,
+      rows: check.filledRows,
+      images: sheet.images || [],
     });
     showToast(`Exported evaluation sheet for ${sheet.candidateName}`, 'success');
   };
 
-  if (isTechAdmin) {
-    const scopedSheets = techEvaluationSheets.filter(
-      (sheet) =>
-        currentUser.assignedDepartments.includes(sheet.department) &&
-        currentUser.assignedMarkets.includes(sheet.market) &&
-        currentUser.assignedClients.includes(sheet.clientName) &&
-        sheet.status === 'Submitted'
-    );
+  if (canViewSharedSheets) {
+    // Only completed & submitted sheets are shared with Tech Evaluator Admin and Recruiter
+    const scopedSheets = techEvaluationSheets.filter((sheet) => sheet.status === 'Submitted');
 
     const columns: ColumnDef<TechEvaluationSheetRecord>[] = [
       {
@@ -271,32 +275,45 @@ export const TechEvaluationSheetPage: React.FC = () => {
     );
   }
 
+  const completenessCheck = isEvaluationSheetComplete(criteria);
+
   const handleSave = (asDraft: boolean) => {
     if (!selectedEvaluation) return;
-    if (!asDraft) {
-      const hasIncompleteRows = criteria.some((criterion) => {
-        const hasValue = criterion.criterion.trim() || criterion.rating !== null || criterion.remarks.trim();
-        return Boolean(hasValue) && (!criterion.criterion.trim() || criterion.rating === null);
-      });
-      if (ratedCriteria.length === 0 || hasIncompleteRows) {
-        showToast('Complete the criterion and 1–5 rating for each started row before submitting.', 'error');
-        return;
-      }
+    if (!asDraft && !completenessCheck.complete) {
+      showToast(
+        completenessCheck.error ||
+          'Complete Criterion, Rating (1-5), and Remarks before submitting. Incomplete sheets cannot be shared.',
+        'error'
+      );
+      return;
     }
     saveTechEvaluationSheet(selectedEvaluation.id, criteria, images, asDraft);
-    showToast(asDraft ? 'Tech evaluation sheet saved as draft' : 'Tech evaluation sheet submitted', asDraft ? 'info' : 'success');
+    showToast(
+      asDraft
+        ? 'Tech evaluation sheet saved as draft (not shared until completed & submitted)'
+        : 'Tech evaluation sheet submitted to Technical Evaluator Admin and Recruiter',
+      asDraft ? 'info' : 'success'
+    );
   };
 
-  const handleEvaluatorExport = () => {
+  const handleEvaluatorExport = async () => {
     if (!selectedEvaluation) return;
-    exportEvaluationSheetToExcel({
+    if (!completenessCheck.complete) {
+      showToast(
+        completenessCheck.error || 'Complete the evaluation sheet before exporting.',
+        'error'
+      );
+      return;
+    }
+    await exportEvaluationSheetToExcel({
       candidateName: selectedEvaluation.candidateName,
       evaluationId: selectedEvaluation.id,
       skills: selectedEvaluation.requiredSkills.join(', '),
       evaluationDate: formatDateOnly(selectedEvaluation.scheduledStart || selectedEvaluation.requestedAt),
-      rows: criteria,
+      rows: completenessCheck.filledRows,
+      images,
     });
-    showToast('Tech evaluation sheet exported to Excel', 'success');
+    showToast('Tech evaluation sheet exported to Excel (.xlsx)', 'success');
   };
 
   return (
@@ -366,9 +383,13 @@ export const TechEvaluationSheetPage: React.FC = () => {
             />
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
-              <Button variant="outlined" onClick={handleEvaluatorExport}>Export Excel</Button>
+              <Button variant="outlined" onClick={() => void handleEvaluatorExport()} disabled={!completenessCheck.complete}>
+                Export Excel
+              </Button>
               <Button variant="outlined" onClick={() => handleSave(true)}>Save as Draft</Button>
-              <Button variant="contained" onClick={() => handleSave(false)}>Submit Sheet</Button>
+              <Button variant="contained" onClick={() => handleSave(false)} disabled={!completenessCheck.complete}>
+                Submit Sheet
+              </Button>
             </Box>
           </>
         ) : (

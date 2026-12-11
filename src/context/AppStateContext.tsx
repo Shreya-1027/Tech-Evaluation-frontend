@@ -50,6 +50,7 @@ import {
 } from '../mock-data/seedData';
 import { useAuth } from './AuthContext';
 import { getUserWithSavedProfile } from '../services/profileStorage';
+import { isEvaluationSheetComplete } from '../utils/evaluationSheet';
 
 interface AppStateContextValue {
   users: User[];
@@ -676,8 +677,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const evaluator = evaluators.find((item) => item.id === evaluation.evaluatorId);
       if (!evaluator) return;
 
+      const completeness = isEvaluationSheetComplete(criteria);
+      // Never mark as Submitted or share an incomplete evaluation sheet
+      if (!asDraft && !completeness.complete) {
+        return;
+      }
+
       const now = new Date().toISOString();
-      const ratedCriteria = criteria.filter((item) => item.criterion.trim() && item.rating !== null);
+      const storedCriteria = asDraft ? criteria : completeness.filledRows;
+      const ratedCriteria = storedCriteria.filter((item) => item.criterion.trim() && item.rating !== null);
       const overallRating = ratedCriteria.length
         ? Number(
             (
@@ -687,11 +695,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           )
         : 0;
       const status: TechEvaluationSheetRecord['status'] = asDraft ? 'Draft' : 'Submitted';
+      let resolvedSheetId = `TES-2026-${String(techEvaluationSheets.length + 1).padStart(3, '0')}`;
 
       setTechEvaluationSheets((prev) => {
         const existing = prev.find((sheet) => sheet.evaluationId === evaluationId);
+        resolvedSheetId = existing?.id || `TES-2026-${String(prev.length + 1).padStart(3, '0')}`;
         const record: TechEvaluationSheetRecord = {
-          id: existing?.id || `TES-2026-${String(prev.length + 1).padStart(3, '0')}`,
+          id: resolvedSheetId,
           evaluationId: evaluation.id,
           candidateId: evaluation.candidateId,
           candidateName: evaluation.candidateName,
@@ -702,7 +712,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           clientName: evaluation.clientName,
           skills: evaluation.requiredSkills,
           evaluationDate: evaluation.scheduledStart || evaluation.requestedAt,
-          criteria,
+          criteria: storedCriteria,
           images,
           overallRating,
           status,
@@ -713,8 +723,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? prev.map((sheet) => (sheet.id === existing.id ? record : sheet))
           : [record, ...prev];
       });
+
+      if (!asDraft) {
+        pushNotification({
+          title: 'Tech Evaluation Sheet Submitted',
+          message: `${evaluator.name} submitted the completed technical evaluation sheet for ${evaluation.candidateName} (${evaluation.clientName}).`,
+          category: 'Feedback',
+          targetRoles: [UserRole.EVALUATOR_ADMIN, UserRole.RECRUITER],
+          relatedPath: '/tech-evaluation-sheet',
+          relatedRecordId: resolvedSheetId,
+        });
+        pushAudit(
+          'Tech Evaluation Sheet Submitted',
+          'Evaluations',
+          resolvedSheetId,
+          'Draft',
+          'Submitted (Evaluator Admin & Recruiter)',
+          `${evaluator.name} submitted completed Tech Evaluation Sheet for ${evaluation.candidateName}`
+        );
+      }
     },
-    [evaluations, evaluators]
+    [evaluations, evaluators, techEvaluationSheets.length, pushNotification, pushAudit]
   );
 
   const saveFeedback = useCallback(
@@ -791,7 +820,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           title: 'Feedback Submitted',
           message: `${actorName} submitted structured evaluation feedback for ${ev.candidateName}.`,
           category: 'Feedback',
-          targetRoles: [UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN],
+          targetRoles: [UserRole.EVALUATOR_ADMIN],
           relatedPath: '/feedback-review',
           relatedRecordId: evaluationId,
         });

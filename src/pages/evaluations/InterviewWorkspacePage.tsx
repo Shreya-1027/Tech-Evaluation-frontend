@@ -162,7 +162,7 @@ export const InterviewWorkspacePage: React.FC = () => {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            {isAdmin ? 'Interview Management & Meeting Platforms' : 'My Assigned Technical Interviews'}
+            {isAdmin ? 'Interview Management & Meeting Platforms' : 'Assigned Technical Interviews'}
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             Access scheduled Zoom, Microsoft Teams, and Google Meet sessions, candidate resumes, live interview timer, and structured Q&A transcripts

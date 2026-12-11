@@ -30,6 +30,14 @@ import { ClientsManagementPage } from '../pages/admin/ClientsManagementPage';
 import { ProfilePage } from '../pages/ProfilePage';
 import { AppearancePage } from '../pages/AppearancePage';
 
+const AvailabilityOrCalendarRedirect: React.FC = () => {
+  const { currentUser } = useAuth();
+  if (currentUser?.role === UserRole.EVALUATOR) {
+    return <Navigate to="/calendar" replace />;
+  }
+  return <EvaluatorAvailabilityPage />;
+};
+
 const ProtectedRoute: React.FC<{
   allowedRoles?: UserRole[];
   children: React.ReactNode;
@@ -109,7 +117,7 @@ export const AppRoutes: React.FC = () => {
           path="my-skillsets"
           element={
             <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]}>
-              <SkillsetManagementPage />
+              <Navigate to="/profile" replace />
             </ProtectedRoute>
           }
         />
@@ -117,7 +125,7 @@ export const AppRoutes: React.FC = () => {
           path="availability"
           element={
             <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}>
-              <EvaluatorAvailabilityPage />
+              <AvailabilityOrCalendarRedirect />
             </ProtectedRoute>
           }
         />
@@ -218,7 +226,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="tech-evaluation-sheet"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR, UserRole.EVALUATOR_ADMIN]}>
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR, UserRole.EVALUATOR_ADMIN, UserRole.RECRUITER]}>
               <TechEvaluationSheetPage />
             </ProtectedRoute>
           }

@@ -34,7 +34,11 @@ import { EvaluatorProfileDto, EvaluatorSkillsetDto, ExpertiseLevel, UserRole } f
 
 const EXPERTISE_LEVELS: ExpertiseLevel[] = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
 
-export const SkillsetManagementPage: React.FC = () => {
+interface SkillsetManagementPageProps {
+  embedded?: boolean;
+}
+
+export const SkillsetManagementPage: React.FC<SkillsetManagementPageProps> = ({ embedded = false }) => {
   const { currentUser, evaluatorId } = useAuth();
   const { showToast } = useToast();
   const isAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN || currentUser?.role === UserRole.MAIN_ADMIN;
@@ -187,12 +191,15 @@ export const SkillsetManagementPage: React.FC = () => {
     ? [...activeEvaluator.skillsets].sort((a, b) => a.preferenceRank - b.preferenceRank)
     : [];
 
-  return (
-    <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
+  const body = (
+    <>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: embedded ? 2 : 3 }}>
         <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            {isAdmin ? 'Evaluator Skillset & Preference Management' : 'My Technical Skillsets & Preferences'}
+          <Typography
+            variant={embedded ? 'subtitle1' : 'h4'}
+            sx={{ fontWeight: 700, fontSize: embedded ? undefined : { xs: '1.4rem', md: '1.7rem' } }}
+          >
+            {isAdmin ? 'Evaluator Skillset & Preference Management' : 'Technical Skillsets & Preferences'}
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             Manage individual technology experience durations, expertise levels, and preference priority rankings (Rank 1 = highest priority)
@@ -434,6 +441,8 @@ export const SkillsetManagementPage: React.FC = () => {
           </DialogActions>
         </form>
       </Dialog>
-    </PageTransition>
+    </>
   );
+
+  return embedded ? body : <PageTransition>{body}</PageTransition>;
 };

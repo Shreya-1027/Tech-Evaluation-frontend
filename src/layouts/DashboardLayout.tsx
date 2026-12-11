@@ -107,12 +107,12 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
     case UserRole.EVALUATOR:
       return [
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
-        { label: 'My Profile', path: '/profile', icon: <PersonOutlineIcon fontSize="small" /> },
-        { label: 'My Skillsets', path: '/my-skillsets', icon: <CodeOutlinedIcon fontSize="small" /> },
-        { label: 'My Availability', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
-        { label: 'My Interviews', path: '/my-evaluations', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
-        { label: 'My Calendar', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
-        { label: 'My Transcripts', path: '/transcripts', icon: <RecordVoiceOverOutlinedIcon fontSize="small" /> },
+        { label: 'Profile', path: '/profile', icon: <PersonOutlineIcon fontSize="small" /> },
+        { label: 'Interviews', path: '/my-evaluations', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
+        { label: 'Calendar', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
+        { label: 'Submit Feedback', path: '/submit-feedback', icon: <RateReviewOutlinedIcon fontSize="small" /> },
+        { label: 'Tech Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
+        { label: 'Transcripts', path: '/transcripts', icon: <RecordVoiceOverOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.FINANCE_AUDITOR:
       return [
@@ -146,10 +146,10 @@ const BREADCRUMB_TITLES: Record<string, string> = {
   'feedback-review': 'Feedback Review',
   'tech-evaluation-sheet': 'Tech Evaluation Sheet',
   approvals: 'Approvals',
-  'my-evaluations': 'My Evaluations',
+  'my-evaluations': 'Interviews',
   'submit-feedback': 'Submit Feedback',
   'evaluation-history': 'Evaluation History',
-  profile: 'My Profile & Preferences',
+  profile: 'Profile',
   appearance: 'Themes & Appearance',
   reports: 'Reports & Analytics',
   billing: 'Finance & Billing',
@@ -706,7 +706,9 @@ export const DashboardLayout: React.FC = () => {
                 <ListItemIcon>
                   <PersonOutlineIcon fontSize="small" />
                 </ListItemIcon>
-                <Typography variant="body2">My Profile & Preferences</Typography>
+                <Typography variant="body2">
+                  {currentUser?.role === UserRole.EVALUATOR ? 'Profile' : 'My Profile & Preferences'}
+                </Typography>
               </MenuItem>
               <MenuItem
                 onClick={() => {

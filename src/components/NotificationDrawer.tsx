@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -11,6 +11,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
 import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
 import { useNavigate } from 'react-router-dom';
+import { useAppState } from '../context/AppStateContext';
 import { useAuth } from '../context/AuthContext';
 import { adminApi } from '../services/apiClient';
 import { formatDateTime } from '../utils/formatters';
@@ -24,16 +25,17 @@ interface NotificationDrawerProps {
 
 export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ open, onClose }) => {
   const { currentUser } = useAuth();
+  const { notifications: localNotifications, markNotificationRead, markAllNotificationsRead } = useAppState();
   const navigate = useNavigate();
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [apiNotifications, setApiNotifications] = useState<AppNotification[]>([]);
 
   const loadNotifications = useCallback(async () => {
     if (!currentUser) return;
     try {
       const res = await adminApi.getNotifications();
-      setNotifications(res.notifications);
+      setApiNotifications(res.notifications);
     } catch {
-      // ignore if unauthenticated
+      // ignore if backend unavailable
     }
   }, [currentUser]);
 
@@ -43,15 +45,27 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ open, on
     }
   }, [open, loadNotifications]);
 
+  const notifications = useMemo(() => {
+    if (!currentUser) return [];
+    const scopedLocal = localNotifications.filter((n) => n.targetRoles.includes(currentUser.role));
+    const map = new Map<string, AppNotification>();
+    for (const n of [...scopedLocal, ...apiNotifications]) {
+      if (!map.has(n.id)) map.set(n.id, n);
+    }
+    return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [currentUser, localNotifications, apiNotifications]);
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const handleMarkRead = async (id: string) => {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    markNotificationRead(id);
+    setApiNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
     await adminApi.markNotificationRead(id).catch(() => {});
   };
 
   const handleMarkAllRead = async () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    markAllNotificationsRead();
+    setApiNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     await adminApi.markAllNotificationsRead().catch(() => {});
   };
 
@@ -73,7 +87,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ open, on
               Notifications
             </Typography>
             <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-              {unreadCount} unread · Scheduling & interview alerts
+              {unreadCount} unread · Scheduling & evaluation alerts
             </Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
