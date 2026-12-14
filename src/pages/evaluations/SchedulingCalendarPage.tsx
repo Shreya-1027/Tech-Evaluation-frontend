@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
@@ -87,7 +87,394 @@ function getStatusEventPalette(
   }
 }
 
+function getRecruiterEventPalette(status: string, tokens: ThemePaletteTokens): { bg: string; border: string; text: string } {
+  if (['Pending', 'Pending Assignment', 'Evaluation Requested'].includes(status)) {
+    return { bg: tokens.pendingSoft, border: tokens.pendingBorder, text: tokens.textPrimary };
+  }
+  return getStatusEventPalette('interview', status, tokens);
+}
+
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+interface RecruiterEvaluationScheduleProps {
+  events: CalendarEventDto[];
+  clients: ClientDto[];
+  evaluators: Array<{ id: string; name: string; availabilityStatus: string; timezone: string }>;
+  clientFilter: string;
+  setClientFilter: (value: string) => void;
+  statusFilter: string;
+  setStatusFilter: (value: string) => void;
+  evaluatorFilter: string;
+  setEvaluatorFilter: (value: string) => void;
+  dateFilter: string;
+  setDateFilter: (value: string) => void;
+  onClearFilters: () => void;
+}
+
+const getLocalDateKey = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const formatScheduleTime = (value: string): string =>
+  new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(value));
+
+const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = ({
+  events,
+  clients,
+  evaluators,
+  clientFilter,
+  setClientFilter,
+  statusFilter,
+  setStatusFilter,
+  evaluatorFilter,
+  setEvaluatorFilter,
+  dateFilter,
+  setDateFilter,
+  onClearFilters,
+}) => {
+  const { tokens } = useAppTheme();
+  const calendarRef = useRef<React.ComponentRef<typeof FullCalendar> | null>(null);
+  const [selectedDate, setSelectedDate] = useState(() => getLocalDateKey(new Date()));
+  const [displayedMonth, setDisplayedMonth] = useState(() => new Date());
+  const [candidateSearch, setCandidateSearch] = useState('');
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEventDto | null>(null);
+
+  const filteredEvents = useMemo(() => {
+    const query = candidateSearch.trim().toLowerCase();
+    const uniqueEvents = new Map(
+      events
+        .filter((event) => event.eventType === 'interview')
+        .map((event) => [event.id, event])
+    );
+
+    return [...uniqueEvents.values()].filter((event) => {
+      if (query && !(event.candidateName || event.title).toLowerCase().includes(query)) return false;
+      if (clientFilter !== 'All' && event.clientId !== clientFilter && event.clientName !== clientFilter) return false;
+      if (statusFilter !== 'All' && event.status !== statusFilter) return false;
+      if (evaluatorFilter !== 'All' && event.evaluatorId !== evaluatorFilter) return false;
+      return true;
+    });
+  }, [candidateSearch, clientFilter, evaluatorFilter, events, statusFilter]);
+
+  const today = getLocalDateKey(new Date());
+  const todayCount = filteredEvents.filter((event) => getLocalDateKey(new Date(event.start)) === today).length;
+  const scheduledCount = filteredEvents.filter((event) => ['Scheduled', 'Rescheduled'].includes(event.status)).length;
+  const upcomingCount = filteredEvents.filter((event) =>
+    getLocalDateKey(new Date(event.start)) >= today && !['Completed', 'Cancelled'].includes(event.status)
+  ).length;
+  const pendingCount = filteredEvents.filter((event) =>
+    ['Pending', 'Pending Assignment', 'Evaluation Requested'].includes(event.status)
+  ).length;
+  const selectedDateEvents = filteredEvents.filter((event) => getLocalDateKey(new Date(event.start)) === selectedDate);
+  const selectedDateLabel = new Intl.DateTimeFormat(undefined, {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  }).format(new Date(`${selectedDate}T12:00:00`));
+  const displayedMonthLabel = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(displayedMonth);
+
+  const calendarEvents = filteredEvents.map((event) => {
+    const palette = getRecruiterEventPalette(event.status, tokens);
+    return {
+      id: event.id,
+      title: event.candidateName || event.title,
+      start: event.start,
+      end: event.end,
+      backgroundColor: palette.bg,
+      borderColor: palette.border,
+      textColor: palette.text,
+      extendedProps: { record: event },
+    };
+  });
+  const selectDate = (date: string) => {
+    setSelectedDate(date);
+    if (calendarRef.current) setDisplayedMonth(calendarRef.current.getApi().getDate());
+    setDateFilter(date);
+  };
+
+  const navigateMonth = (direction: -1 | 1) => {
+    const calendar = calendarRef.current?.getApi();
+    if (!calendar) return;
+    if (direction < 0) calendar.prev();
+    else calendar.next();
+    const monthDate = calendar.getDate();
+    setDisplayedMonth(monthDate);
+    setSelectedDate(getLocalDateKey(new Date(monthDate.getFullYear(), monthDate.getMonth(), 1)));
+    if (dateFilter) setDateFilter('');
+  };
+
+  const goToToday = () => {
+    const calendar = calendarRef.current?.getApi();
+    const todayDate = getLocalDateKey(new Date());
+    calendar?.today();
+    if (calendar) setDisplayedMonth(calendar.getDate());
+    setSelectedDate(todayDate);
+    if (dateFilter) setDateFilter('');
+  };
+
+  const clearFilters = () => {
+    setCandidateSearch('');
+    onClearFilters();
+    goToToday();
+  };
+
+  const summaryItems = [
+    { label: "Today's Evaluations", count: todayCount, color: tokens.primarySolid },
+    { label: 'Scheduled Evaluations', count: scheduledCount, color: tokens.secondary },
+    { label: 'Upcoming Evaluations', count: upcomingCount, color: tokens.success },
+    { label: 'Pending Evaluations', count: pendingCount, color: tokens.pending },
+  ];
+
+  return (
+    <PageTransition>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+            Evaluation Schedule
+          </Typography>
+          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+            View scheduled evaluations by month and review the agenda for any date.
+          </Typography>
+        </Box>
+      </Box>
+
+      <Paper sx={{ p: 1.75, mb: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr))' }, gap: 1.25, alignItems: 'center' }}>
+          <TextField
+            size="small"
+            label="Search candidate"
+            placeholder="Candidate name"
+            value={candidateSearch}
+            onChange={(event) => setCandidateSearch(event.target.value)}
+          />
+          <TextField select size="small" label="Client" value={clientFilter} onChange={(event) => setClientFilter(event.target.value)}>
+            <MenuItem value="All">All Clients</MenuItem>
+            {clients.map((client) => <MenuItem key={client.id} value={client.id}>{client.name}</MenuItem>)}
+          </TextField>
+          <TextField select size="small" label="Evaluation Status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            {['All', 'Scheduled', 'In Progress', 'Completed', 'Pending', 'Pending Assignment', 'Evaluation Requested', 'Rescheduled', 'Cancelled'].map((status) => (
+              <MenuItem key={status} value={status}>{status === 'All' ? 'All Statuses' : status}</MenuItem>
+            ))}
+          </TextField>
+          <TextField select size="small" label="Evaluator" value={evaluatorFilter} onChange={(event) => setEvaluatorFilter(event.target.value)}>
+            <MenuItem value="All">All Evaluators</MenuItem>
+            {evaluators.map((evaluator) => <MenuItem key={evaluator.id} value={evaluator.id}>{evaluator.name}</MenuItem>)}
+          </TextField>
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+            <TextField
+              fullWidth
+              size="small"
+              type="date"
+              label="Date"
+              slotProps={{ inputLabel: { shrink: true } }}
+              value={dateFilter}
+              onChange={(event) => {
+                const date = event.target.value;
+                setDateFilter(date);
+                if (date) {
+                  setSelectedDate(date);
+                  const calendar = calendarRef.current?.getApi();
+                  calendar?.gotoDate(date);
+                  if (calendar) setDisplayedMonth(calendar.getDate());
+                }
+              }}
+            />
+            <Button size="small" onClick={clearFilters} sx={{ whiteSpace: 'nowrap' }}>Clear Filters</Button>
+          </Box>
+        </Box>
+      </Paper>
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.25, mb: 2 }}>
+        {summaryItems.map((item) => (
+          <Paper key={item.label} sx={{ p: 1.5, border: '1px solid var(--color-border)', borderLeft: `4px solid ${item.color}`, borderRadius: '10px' }}>
+            <Typography variant="caption" color="text.secondary">{item.label}</Typography>
+            <Typography variant="h5" sx={{ mt: 0.25, fontWeight: 700 }}>{item.count}</Typography>
+          </Paper>
+        ))}
+      </Box>
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 340px' }, gap: 2, alignItems: 'stretch' }}>
+        <Paper
+          sx={{
+            p: { xs: 1, sm: 1.75 },
+            minWidth: 0,
+            border: '1px solid var(--color-border)',
+            borderRadius: '10px',
+            '& .fc .fc-button-primary': {
+              backgroundColor: 'var(--color-primary)',
+              borderColor: 'var(--color-primary)',
+              '&:hover': { backgroundColor: tokens.primaryDark, borderColor: tokens.primaryDark },
+              '&:focus': { boxShadow: '0 0 0 2px var(--color-primary)' },
+            },
+            '& .fc .fc-header-toolbar': { display: 'none' },
+            '& .fc .fc-daygrid-day.fc-day-today': { backgroundColor: 'var(--color-bg-subtle)' },
+            '& .fc .fc-daygrid-day.fc-day-today .fc-daygrid-day-number': { color: 'var(--color-primary)', fontWeight: 700 },
+            [`& .fc .fc-daygrid-day[data-date="${selectedDate}"]`]: { boxShadow: 'inset 0 0 0 2px var(--color-primary)' },
+            [`& .fc .fc-daygrid-day[data-date="${selectedDate}"] .fc-daygrid-day-number`]: {
+              color: 'var(--color-primary)',
+              fontWeight: 700,
+            },
+            '& .fc .fc-daygrid-event': { whiteSpace: 'normal', marginTop: '2px' },
+            '& .fc .fc-daygrid-event-harness': { cursor: 'pointer' },
+            '& .fc .fc-daygrid-day-frame': { minHeight: { xs: 82, sm: 105 } },
+            '& .fc .fc-col-header-cell-cushion, & .fc .fc-daygrid-day-number': { color: 'var(--color-text-primary)' },
+            '& .fc .fc-toolbar-title': { fontSize: { xs: '1.1rem', sm: '1.25rem' }, fontWeight: 700 },
+          }}
+        >
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1.5, flexWrap: 'wrap' }}>
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>{displayedMonthLabel}</Typography>
+            <Box sx={{ display: 'flex', gap: 0.75 }}>
+              <Button size="small" variant="outlined" aria-label="Previous month" onClick={() => navigateMonth(-1)}>Previous</Button>
+              <Button size="small" variant="outlined" onClick={goToToday}>Today</Button>
+              <Button size="small" variant="outlined" aria-label="Next month" onClick={() => navigateMonth(1)}>Next</Button>
+            </Box>
+          </Box>
+          <FullCalendar
+            ref={calendarRef}
+            plugins={[classicThemePlugin, dayGridPlugin, interactionPlugin]}
+            initialView="dayGridMonth"
+            initialDate={getLocalDateKey(new Date())}
+            headerToolbar={{ left: '', center: '', right: '' }}
+            height={640}
+            dayMaxEvents={3}
+            events={calendarEvents}
+            dateClick={(arg) => selectDate(arg.dateStr)}
+            eventClick={(arg) => {
+              const record = arg.event.extendedProps.record as CalendarEventDto | undefined;
+              if (record) setSelectedEvent(record);
+            }}
+            eventContent={(arg) => {
+              const record = arg.event.extendedProps.record as CalendarEventDto;
+              return (
+                <Box sx={{ overflow: 'hidden', lineHeight: 1.25 }}>
+                  <Typography component="span" variant="caption" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>
+                    {arg.timeText} {record.candidateName || record.title}
+                  </Typography>
+                  {record.clientName && (
+                    <Typography component="span" variant="caption" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {record.clientName}
+                    </Typography>
+                  )}
+                </Box>
+              );
+            }}
+          />
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mt: 1.5 }}>
+            {[
+              { label: 'Scheduled', status: 'Scheduled' },
+              { label: 'In Progress', status: 'In Progress' },
+              { label: 'Completed', status: 'Completed' },
+              { label: 'Pending', status: 'Pending Assignment' },
+              { label: 'Cancelled', status: 'Cancelled' },
+            ].map((item) => {
+              const palette = getRecruiterEventPalette(item.status, tokens);
+              return (
+                <Box key={item.label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6 }}>
+                  <Box sx={{ width: 10, height: 10, borderRadius: '3px', backgroundColor: palette.bg, border: `1px solid ${palette.border}` }} />
+                  <Typography variant="caption" color="text.secondary">{item.label}</Typography>
+                </Box>
+              );
+            })}
+          </Box>
+        </Paper>
+
+        <Paper sx={{ p: 1.75, border: '1px solid var(--color-border)', borderRadius: '10px', minWidth: 0 }}>
+          <Box sx={{ mb: 1.5 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Daily Agenda</Typography>
+            <Typography variant="caption" color="text.secondary">
+              {selectedDateLabel} · {selectedDateEvents.length} {selectedDateEvents.length === 1 ? 'evaluation' : 'evaluations'}
+            </Typography>
+          </Box>
+          <Box sx={{ maxHeight: { xs: 420, lg: 600 }, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1.25, pr: 0.5 }}>
+            {selectedDateEvents.length === 0 ? (
+              <Box sx={{ py: 4, px: 1, textAlign: 'center', color: 'var(--color-text-secondary)' }}>
+                <Typography variant="body2">No evaluations scheduled for this date and client.</Typography>
+              </Box>
+            ) : selectedDateEvents.map((event) => {
+              const palette = getRecruiterEventPalette(event.status, tokens);
+              return (
+                <Paper
+                  key={event.id}
+                  variant="outlined"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedEvent(event)}
+                  onKeyDown={(keyboardEvent) => {
+                    if (keyboardEvent.key === 'Enter' || keyboardEvent.key === ' ') {
+                      keyboardEvent.preventDefault();
+                      setSelectedEvent(event);
+                    }
+                  }}
+                  sx={{
+                    p: 1.5,
+                    borderLeft: `4px solid ${palette.border}`,
+                    cursor: 'pointer',
+                    '&:hover': { backgroundColor: 'var(--color-bg-hover)' },
+                  }}
+                >
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: 0.75 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                      {event.candidateName || event.title}
+                    </Typography>
+                    <StatusBadge status={event.status} />
+                  </Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    {event.appliedPosition || 'Position not specified'}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                    {event.clientName || 'Client not specified'}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                    Date: {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(event.start))}
+                  </Typography>
+                  <Typography variant="caption" sx={{ display: 'block', mt: 0.5, fontWeight: 600 }}>
+                    Time: {formatScheduleTime(event.start)} – {formatScheduleTime(event.end)}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                    Evaluator: {event.evaluatorName || 'Not assigned'}
+                  </Typography>
+                </Paper>
+              );
+            })}
+          </Box>
+        </Paper>
+      </Box>
+
+      <Dialog open={Boolean(selectedEvent)} onClose={() => setSelectedEvent(null)} maxWidth="sm" fullWidth>
+        {selectedEvent && (
+          <>
+            <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, fontWeight: 700 }}>
+              <span>{selectedEvent.candidateName || selectedEvent.title}</span>
+              <StatusBadge status={selectedEvent.status} />
+            </DialogTitle>
+            <DialogContent>
+              <Typography variant="body2" sx={{ mb: 1 }}>
+                {selectedEvent.appliedPosition || 'Position not specified'}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 0.75 }}>
+                Client: {selectedEvent.clientName || 'Not specified'}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 0.75 }}>
+                Evaluator: {selectedEvent.evaluatorName || 'Not assigned'}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(new Date(selectedEvent.start))}
+                {' · '}{formatScheduleTime(selectedEvent.start)} – {formatScheduleTime(selectedEvent.end)}
+              </Typography>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2.5 }}>
+              <Button onClick={() => setSelectedEvent(null)}>Close</Button>
+            </DialogActions>
+          </>
+        )}
+      </Dialog>
+    </PageTransition>
+  );
+};
 
 export const SchedulingCalendarPage: React.FC = () => {
   const { currentUser, evaluatorId } = useAuth();
@@ -97,6 +484,7 @@ export const SchedulingCalendarPage: React.FC = () => {
 
   const isEvaluator = currentUser?.role === UserRole.EVALUATOR;
   const isAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN || currentUser?.role === UserRole.MAIN_ADMIN;
+  const isRecruiter = currentUser?.role === UserRole.RECRUITER;
 
   const [events, setEvents] = useState<CalendarEventDto[]>([]);
   const [evaluators, setEvaluators] = useState<Array<{ id: string; name: string; availabilityStatus: string; timezone: string }>>([]);
@@ -136,12 +524,12 @@ export const SchedulingCalendarPage: React.FC = () => {
     try {
       const [calRes, clRes] = await Promise.all([
         calendarApi.getCalendar({
-          evaluatorId: isAdmin && evaluatorFilter !== 'All' ? evaluatorFilter : undefined,
+          evaluatorId: (isAdmin || isRecruiter) && evaluatorFilter !== 'All' ? evaluatorFilter : undefined,
           clientId: clientFilter !== 'All' ? clientFilter : undefined,
           status: statusFilter !== 'All' ? statusFilter : undefined,
           skill: skillFilter.trim() || undefined,
           availabilityStatus: isAdmin && availabilityFilter !== 'All' ? availabilityFilter : undefined,
-          date: dateFilter || undefined,
+          date: isRecruiter ? undefined : dateFilter || undefined,
         }),
         clientsApi.list(),
       ]);
@@ -175,7 +563,7 @@ export const SchedulingCalendarPage: React.FC = () => {
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load calendar', 'error');
     }
-  }, [isAdmin, isEvaluator, evaluatorId, evaluatorFilter, clientFilter, statusFilter, skillFilter, availabilityFilter, dateFilter, showToast]);
+  }, [isAdmin, isEvaluator, isRecruiter, evaluatorId, evaluatorFilter, clientFilter, statusFilter, skillFilter, availabilityFilter, dateFilter, showToast]);
 
   useEffect(() => {
     void loadCalendar();
@@ -295,6 +683,32 @@ export const SchedulingCalendarPage: React.FC = () => {
       showToast(err instanceof Error ? err.message : 'Unable to delete slot', 'error');
     }
   };
+
+  if (isRecruiter) {
+    return (
+      <RecruiterEvaluationSchedule
+        events={events}
+        clients={clients}
+        evaluators={evaluators}
+        clientFilter={clientFilter}
+        setClientFilter={setClientFilter}
+        statusFilter={statusFilter}
+        setStatusFilter={setStatusFilter}
+        evaluatorFilter={evaluatorFilter}
+        setEvaluatorFilter={setEvaluatorFilter}
+        dateFilter={dateFilter}
+        setDateFilter={setDateFilter}
+        onClearFilters={() => {
+          setClientFilter('All');
+          setStatusFilter('All');
+          setEvaluatorFilter('All');
+          setSkillFilter('');
+          setAvailabilityFilter('All');
+          setDateFilter('');
+        }}
+      />
+    );
+  }
 
   return (
     <PageTransition>

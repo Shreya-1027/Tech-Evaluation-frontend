@@ -7,14 +7,18 @@ interface FileUploadFieldProps {
   label?: string;
   accept?: string;
   selectedFileName?: string;
+  selectedFileMessage?: string;
   onFileSelected: (fileName: string, file: File) => void;
+  disabled?: boolean;
 }
 
 export const FileUploadField: React.FC<FileUploadFieldProps> = ({
   label = 'Upload Resume / Document (PDF, DOCX)',
   accept = '.pdf,.doc,.docx',
   selectedFileName,
+  selectedFileMessage = 'Resume selected',
   onFileSelected,
+  disabled = false,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -28,19 +32,22 @@ export const FileUploadField: React.FC<FileUploadFieldProps> = ({
 
   return (
     <Box
-      onClick={() => inputRef.current?.click()}
+      onClick={() => {
+        if (!disabled) inputRef.current?.click();
+      }}
       sx={{
         border: '1.5px dashed var(--color-secondary)',
         borderRadius: '8px',
         backgroundColor: 'var(--color-bg-subtle)',
         p: 2,
-        cursor: 'pointer',
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        opacity: disabled ? 0.6 : 1,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 2,
         transition: 'background-color 150ms ease, border-color 150ms ease',
-        '&:hover': {
+        '&:hover': disabled ? {} : {
           backgroundColor: 'var(--color-bg-hover)',
           borderColor: 'var(--color-primary)',
         },
@@ -51,6 +58,7 @@ export const FileUploadField: React.FC<FileUploadFieldProps> = ({
         type="file"
         accept={accept}
         hidden
+        disabled={disabled}
         onChange={handleFileChange}
       />
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, overflow: 'hidden' }}>
@@ -75,13 +83,14 @@ export const FileUploadField: React.FC<FileUploadFieldProps> = ({
             {selectedFileName || label}
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-            {selectedFileName ? 'Resume selected' : 'Click to attach PDF or DOCX (max 10 MB)'}
+            {selectedFileName ? selectedFileMessage : 'Click to attach PDF or DOCX (max 10 MB)'}
           </Typography>
         </Box>
       </Box>
       <Button
         variant="outlined"
         size="small"
+        disabled={disabled}
         onClick={(e) => {
           e.stopPropagation();
           inputRef.current?.click();

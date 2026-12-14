@@ -8,6 +8,7 @@ import { createApp } from '../server/app.ts';
 import { closeDb, getDb } from '../server/db/connection.ts';
 import { runMigrations, seedInitialData } from '../server/db/migrate.ts';
 import { buildEvaluationSheetXlsxBytes, isEvaluationSheetComplete } from '../src/utils/evaluationSheet.ts';
+import { prepareCandidateDocument } from '../src/pages/candidates/candidateDocumentStorage.ts';
 
 let server: http.Server;
 let baseUrl = '';
@@ -18,7 +19,7 @@ let eval2Token = '';
 async function api<T = Record<string, unknown>>(
   path: string,
   options: { method?: string; token?: string; body?: unknown; raw?: boolean } = {}
-): Promise<{ status: number; data: T; buffer?: Buffer; contentType?: string }> {
+): Promise<{ status: number; data: T; buffer?: Buffer; contentType?: string; contentDisposition?: string }> {
   const headers: Record<string, string> = {};
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -36,6 +37,7 @@ async function api<T = Record<string, unknown>>(
       data: {} as T,
       buffer: Buffer.from(ab),
       contentType: res.headers.get('content-type') || '',
+      contentDisposition: res.headers.get('content-disposition') || '',
     };
   }
 
@@ -597,7 +599,7 @@ it('shows recruiter-submitted candidate details and resume to admins', async () 
   });
   assert.equal(recruiterLogin.status, 200);
 
-  const resume = Buffer.from('%PDF-1.7\nTest resume');
+  const resume = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\nstartxref\n0\n%%EOF\n');
   const created = await api<{ candidate: { id: string } }>('/api/v1/candidates', {
     method: 'POST',
     token: recruiterLogin.data.token,
@@ -631,7 +633,52 @@ it('shows recruiter-submitted candidate details and resume to admins', async () 
   const download = await api(resumePath, { token: adminToken, raw: true });
   assert.equal(download.status, 200);
   assert.deepEqual(download.buffer, resume);
+  assert.match(download.contentType || '', /^application\/pdf\b/);
+  assert.match(download.contentDisposition || '', /inline/);
+  assert.match(download.contentDisposition || '', /filename="candidate\.pdf"/);
+  assert.match(download.contentDisposition || '', /filename\*=UTF-8''candidate\.pdf/);
   assert.equal((await api(resumePath)).status, 401);
+  assert.equal((await api(resumePath, { token: eval1Token, raw: true })).status, 403);
+
+  const secondResume = Buffer.from('%PDF-1.7\n2 0 obj\n<< /Type /Catalog >>\nendobj\nstartxref\n0\n%%EOF\n');
+  const updated = await api(`/api/v1/candidates/${created.data.candidate.id}`, {
+    method: 'PATCH',
+    token: recruiterLogin.data.token,
+    body: {
+      resumeName: 'candidate alternate.pdf',
+      resumeBase64: secondResume.toString('base64'),
+    },
+  });
+  assert.equal(updated.status, 200);
+  const secondDownload = await api(resumePath, { token: recruiterLogin.data.token, raw: true });
+  assert.equal(secondDownload.status, 200);
+  assert.deepEqual(secondDownload.buffer, secondResume);
+  assert.match(secondDownload.contentType || '', /^application\/pdf\b/);
+  assert.match(secondDownload.contentDisposition || '', /filename="candidate alternate\.pdf"/);
+});
+
+it('validates resume and JD PDF blobs and retains their original filenames', async () => {
+  const makePdf = (title: string) => new Blob([
+    `%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Title (${title}) >>\nendobj\nstartxref\n0\n%%EOF\n`,
+  ], { type: 'application/octet-stream' });
+
+  const resume = await prepareCandidateDocument(makePdf('Resume'), 'Original_Resume.pdf', 'application/octet-stream');
+  const jd = await prepareCandidateDocument(makePdf('Job Description'), 'Backend_Job_Description.pdf', 'application/pdf');
+
+  assert.equal(resume.name, 'Original_Resume.pdf');
+  assert.equal(jd.name, 'Backend_Job_Description.pdf');
+  assert.equal(resume.blob.type, 'application/pdf');
+  assert.equal(jd.blob.type, 'application/pdf');
+  assert.match(await resume.blob.text(), /Resume/);
+  assert.match(await jd.blob.text(), /Job Description/);
+  await assert.rejects(
+    prepareCandidateDocument(new Blob(['not a PDF']), 'corrupt.pdf', 'application/pdf'),
+    /invalid or incomplete/
+  );
+  await assert.rejects(
+    prepareCandidateDocument(new Blob(['unsupported']), 'unknown.txt', 'text/plain'),
+    /Unsupported file type/
+  );
 });
 
 it('only allows admins to deactivate evaluator accounts and supports reactivation', async () => {

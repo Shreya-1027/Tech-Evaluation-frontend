@@ -12,12 +12,11 @@ import { useAuth } from '../../context/AuthContext';
 import { StatCard } from '../../components/StatCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
-import { ActivityTimeline } from '../../components/ActivityTimeline';
 import { formatDateTime } from '../../utils/formatters';
 
 export const RecruiterDashboard: React.FC = () => {
   const { currentUser } = useAuth();
-  const { candidates, evaluations, reports, auditLogs } = useAppState();
+  const { candidates, evaluations, reports } = useAppState();
   const navigate = useNavigate();
 
   const myCandidates = candidates.filter(
@@ -100,7 +99,7 @@ export const RecruiterDashboard: React.FC = () => {
         />
       </Box>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.4fr 1fr' }, gap: 2.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 2.5 }}>
         <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
@@ -144,22 +143,6 @@ export const RecruiterDashboard: React.FC = () => {
               </Box>
             ))}
           </Box>
-        </Paper>
-
-        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
-            Recent Activities
-          </Typography>
-          <ActivityTimeline
-            items={auditLogs.slice(0, 5).map((l) => ({
-              id: l.id,
-              title: l.action,
-              subtitle: l.details,
-              actor: l.userName,
-              timestamp: l.timestamp,
-              tone: 'forest',
-            }))}
-          />
         </Paper>
       </Box>
     </PageTransition>

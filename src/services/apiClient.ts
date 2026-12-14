@@ -80,6 +80,27 @@ export interface ApiResponse<T> {
   timestamp: string;
 }
 
+export interface CandidateFileResponse {
+  blob: Blob;
+  fileName: string;
+  contentType: string;
+}
+
+function getContentDispositionFileName(header: string | null): string {
+  if (!header) return '';
+  const encodedName = header.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1]?.trim();
+  if (encodedName) {
+    try {
+      return decodeURIComponent(encodedName.replace(/^"|"$/g, ''));
+    } catch {
+      return encodedName.replace(/^"|"$/g, '');
+    }
+  }
+  const quotedName = header.match(/filename\s*=\s*"([^"]+)"/i)?.[1];
+  if (quotedName) return quotedName;
+  return header.match(/filename\s*=\s*([^;]+)/i)?.[1]?.trim() || '';
+}
+
 export async function simulateApiCall<T>(payload: T, delayMs = 120): Promise<ApiResponse<T>> {
   await new Promise((resolve) => setTimeout(resolve, delayMs));
   return {
@@ -184,7 +205,28 @@ export const evaluatorsApi = {
 };
 
 export const candidatesApi = {
-  resume: async (id: string) => (await apiRequest(`/candidates/${encodeURIComponent(id)}/resume`)).blob(),
+  resumeUrl: (id: string) =>
+    `${API_CONFIG.baseUrl.replace(/\/+$/, '')}/candidates/${encodeURIComponent(id)}/resume`,
+  resume: async (id: string, fallbackFileName = ''): Promise<CandidateFileResponse> => {
+    const response = await apiRequest(`/candidates/${encodeURIComponent(id)}/resume`);
+    const fileName = getContentDispositionFileName(response.headers.get('Content-Disposition')) || fallbackFileName;
+    const responseType = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() || '';
+    const extension = fileName.toLowerCase().split('.').pop();
+    const contentType = responseType && responseType !== 'application/octet-stream'
+      ? responseType
+      : extension === 'pdf'
+        ? 'application/pdf'
+        : extension === 'docx'
+          ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          : extension === 'doc'
+            ? 'application/msword'
+            : responseType || 'application/octet-stream';
+    const responseBlob = await response.blob();
+    const blob = responseBlob.type === contentType
+      ? responseBlob
+      : new Blob([responseBlob], { type: contentType });
+    return { blob, fileName, contentType };
+  },
   list: () => apiFetch<{ candidates: CandidateDto[] }>('/candidates'),
   get: (id: string) => apiFetch<{ candidate: CandidateDto }>(`/candidates/${encodeURIComponent(id)}`),
   create: (payload: Record<string, unknown>) =>

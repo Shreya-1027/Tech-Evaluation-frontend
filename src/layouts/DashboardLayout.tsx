@@ -86,7 +86,6 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
         { label: 'Evaluator Availability', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
         { label: 'Evaluation Schedule', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
         { label: 'Reports', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
-        { label: 'Notifications', path: '/notifications', icon: <NotificationsNoneOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.EVALUATOR_ADMIN:
       return [
@@ -502,7 +501,9 @@ export const DashboardLayout: React.FC = () => {
                 Portal
               </Typography>
               {pathSegments.map((seg, idx) => {
-                const label = BREADCRUMB_TITLES[seg] || seg;
+                const label = seg === 'profile' && pathSegments[0] === 'candidates'
+                  ? 'Candidate Profile'
+                  : BREADCRUMB_TITLES[seg] || seg;
                 const isLast = idx === pathSegments.length - 1;
                 return (
                   <Typography
@@ -522,7 +523,7 @@ export const DashboardLayout: React.FC = () => {
             </Breadcrumbs>
           </Box>
 
-          {/* Right: Global Search, Mode Toggle, Demo Role Switcher, Notifications, Profile */}
+          {/* Right: Global Search, Mode Toggle, Demo Role Switcher, role-specific Notifications, Profile */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.75, sm: 1.1 }, flexShrink: 0 }}>
             {/* Search trigger */}
             <Tooltip title="Global Search">
@@ -624,39 +625,41 @@ export const DashboardLayout: React.FC = () => {
             </Menu>
 
             {/* Notification Bell */}
-            <Tooltip title="Notifications">
-              <IconButton
-                onClick={() => setNotifOpen(true)}
-                size="small"
-                aria-label="Open notifications"
-                sx={{
-                  border: '1px solid var(--color-border)',
-                  borderRadius: '8px',
-                  p: 0.85,
-                  color: 'var(--color-text-primary)',
-                  backgroundColor: 'var(--color-bg-subtle)',
-                  backdropFilter: 'blur(10px)',
-                  '&:hover': { borderColor: 'var(--color-secondary)', backgroundColor: 'var(--color-bg-hover)' },
-                }}
-              >
-                <Badge
-                  badgeContent={unreadCount}
-                  invisible={!showNotificationBadge}
+            {currentUser?.role !== UserRole.RECRUITER && (
+              <Tooltip title="Notifications">
+                <IconButton
+                  onClick={() => setNotifOpen(true)}
+                  size="small"
+                  aria-label="Open notifications"
                   sx={{
-                    '& .MuiBadge-badge': {
-                      backgroundColor: 'var(--color-error)',
-                      color: '#FFFFFF',
-                      fontSize: '0.65rem',
-                      fontWeight: 700,
-                      minWidth: 16,
-                      height: 16,
-                    },
+                    border: '1px solid var(--color-border)',
+                    borderRadius: '8px',
+                    p: 0.85,
+                    color: 'var(--color-text-primary)',
+                    backgroundColor: 'var(--color-bg-subtle)',
+                    backdropFilter: 'blur(10px)',
+                    '&:hover': { borderColor: 'var(--color-secondary)', backgroundColor: 'var(--color-bg-hover)' },
                   }}
                 >
-                  <NotificationsNoneOutlinedIcon fontSize="small" />
-                </Badge>
-              </IconButton>
-            </Tooltip>
+                  <Badge
+                    badgeContent={unreadCount}
+                    invisible={!showNotificationBadge}
+                    sx={{
+                      '& .MuiBadge-badge': {
+                        backgroundColor: 'var(--color-error)',
+                        color: '#FFFFFF',
+                        fontSize: '0.65rem',
+                        fontWeight: 700,
+                        minWidth: 16,
+                        height: 16,
+                      },
+                    }}
+                  >
+                    <NotificationsNoneOutlinedIcon fontSize="small" />
+                  </Badge>
+                </IconButton>
+              </Tooltip>
+            )}
 
             {/* Profile Dropdown */}
             <IconButton
@@ -760,7 +763,9 @@ export const DashboardLayout: React.FC = () => {
         </Box>
       </Box>
 
-      <NotificationDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />
+      {currentUser?.role !== UserRole.RECRUITER && (
+        <NotificationDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />
+      )}
       <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
     </Box>
   );

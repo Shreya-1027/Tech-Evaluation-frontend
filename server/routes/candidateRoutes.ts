@@ -6,6 +6,24 @@ import { generateId } from '../utils/crypto.ts';
 
 export const candidateRouter = express.Router();
 
+const RESUME_CONTENT_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+
+function getSafeResumeFileName(name: string): string {
+  return name.replace(/[\\/\r\n\0<>:"|?*]/g, '_').trim() || 'resume';
+}
+
+function getResumeContentDisposition(fileName: string): string {
+  const asciiName = fileName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+  const encodedName = encodeURIComponent(fileName).replace(/[!'()*]/g, (char) =>
+    `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `inline; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
+}
+
 function isValidResume(data: unknown, name: unknown): data is string {
   const maxBytes = 10 * 1024 * 1024;
   return typeof data === 'string' && typeof name === 'string' &&
@@ -138,9 +156,25 @@ candidateRouter.get('/:id/resume', requireAuth, requireRole('MAIN_ADMIN', 'EVALU
     res.status(404).json({ error: 'Resume file is unavailable.' });
     return;
   }
-  res.set('Cache-Control', 'private, no-store');
-  res.attachment(resume.resume_name);
-  res.type('application/octet-stream').send(Buffer.from(resume.resume_file));
+  const fileName = getSafeResumeFileName(resume.resume_name);
+  const extension = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
+  const contentType = RESUME_CONTENT_TYPES[extension];
+  if (!contentType) {
+    res.status(415).json({ error: 'This resume file type is not supported.' });
+    return;
+  }
+  const file = Buffer.from(resume.resume_file);
+  if (file.length === 0) {
+    res.status(422).json({ error: 'The stored resume file is empty or corrupted.' });
+    return;
+  }
+  res.set({
+    'Cache-Control': 'private, no-store',
+    'Content-Type': contentType,
+    'Content-Disposition': getResumeContentDisposition(fileName),
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.send(file);
 });
 
 candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'RECRUITER'), (req, res) => {
