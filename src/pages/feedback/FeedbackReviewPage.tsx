@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -10,20 +10,33 @@ import {
   Divider,
   MenuItem,
   Paper,
+  Tab,
+  Tabs,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   TextField,
   Typography,
 } from '@mui/material';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
-import { FeedbackRecord, UserRole } from '../../types';
+import { FeedbackRecord, TechEvaluationSheetRecord, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
+import { formatDateOnly } from '../../utils/formatters';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
+import { exportEvaluationSheetToExcel, isEvaluationSheetComplete } from '../../utils/evaluationSheet';
+import { feedbackApi } from '../../services/apiClient';
 
 interface FeedbackReviewPageProps {
   approvalsOnly?: boolean;
@@ -37,6 +50,21 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   const [statusFilter, setStatusFilter] = useState(approvalsOnly ? 'Feedback Submitted' : 'All');
   const [selectedFb, setSelectedFb] = useState<FeedbackRecord | null>(null);
   const [reviewComment, setReviewComment] = useState('');
+  const [tracking, setTracking] = useState<Array<Record<string, unknown>>>([]);
+  const [submittedSheets, setSubmittedSheets] = useState<TechEvaluationSheetRecord[]>([]);
+  const [selectedSheet, setSelectedSheet] = useState<TechEvaluationSheetRecord | null>(null);
+  const [sheetReviewComment, setSheetReviewComment] = useState('');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
+
+  useEffect(() => {
+    void feedbackApi.tracking()
+      .then((res) => setTracking(Array.isArray(res.tracking) ? res.tracking : []))
+      .catch(() => setTracking([]));
+    void feedbackApi.listSheets()
+      .then((res) => setSubmittedSheets(res.sheets as unknown as TechEvaluationSheetRecord[]))
+      .catch(() => setSubmittedSheets([]));
+  }, []);
 
   const rows = useMemo(() => {
     return feedbacks.filter((fb) => {
@@ -48,17 +76,29 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         return false;
       }
       if (statusFilter !== 'All' && fb.status !== statusFilter) return false;
+      const latest = fb.versions[fb.versions.length - 1];
+      const date = latest?.submittedAt?.slice(0, 10) || fb.updatedAt?.slice(0, 10) || '';
+      if (appliedFromDate && date && date < appliedFromDate) return false;
+      if (appliedToDate && date && date > appliedToDate) return false;
       return true;
     });
-  }, [feedbacks, currentUser, statusFilter]);
+  }, [feedbacks, currentUser, statusFilter, appliedFromDate, appliedToDate]);
 
   const activeFb = selectedFb ? feedbacks.find((f) => f.id === selectedFb.id) || selectedFb : null;
   const latestVersion = activeFb?.versions[activeFb.versions.length - 1];
+  const filteredSubmittedSheets = useMemo(
+    () => submittedSheets.filter((sheet) => {
+      const date = (sheet.submittedAt || sheet.updatedAt || '').slice(0, 10);
+      return (!appliedFromDate || (date && date >= appliedFromDate)) &&
+        (!appliedToDate || (date && date <= appliedToDate));
+    }),
+    [submittedSheets, appliedFromDate, appliedToDate]
+  );
 
-  const handleAction = (action: 'Approved' | 'Returned for Correction') => {
+  const handleAction = (action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested') => {
     if (!activeFb) return;
-    if (action === 'Returned for Correction' && !reviewComment.trim()) {
-      showToast('Please enter review comments explaining required corrections', 'error');
+    if (action !== 'Approved' && !reviewComment.trim()) {
+      showToast('Please enter the reason or information required', 'error');
       return;
     }
     reviewFeedback(
@@ -68,6 +108,46 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
     );
     showToast(`Feedback ${action.toLowerCase()} for ${activeFb.candidateName}`, action === 'Approved' ? 'success' : 'info');
     setReviewComment('');
+  };
+
+  const downloadSubmittedSheet = async (sheet: TechEvaluationSheetRecord) => {
+    const check = isEvaluationSheetComplete(sheet.criteria);
+    if (!check.complete) {
+      showToast('The submitted sheet is incomplete and cannot be exported.', 'error');
+      return;
+    }
+    await exportEvaluationSheetToExcel({
+      candidateName: sheet.candidateName,
+      evaluationId: sheet.evaluationId,
+      skills: sheet.skills.join(', '),
+      evaluationDate: formatDateOnly(sheet.evaluationDate),
+      rows: check.filledRows,
+      images: sheet.images || [],
+    });
+    showToast(`Downloaded evaluation report for ${sheet.candidateName}`, 'success');
+  };
+
+  const handleSheetReview = async (
+    sheet: TechEvaluationSheetRecord,
+    action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested'
+  ) => {
+    if (action !== 'Approved' && !sheetReviewComment.trim()) {
+      showToast('Enter reviewer comments for correction or additional information.', 'error');
+      return;
+    }
+    const linkedFeedback = feedbacks.find((fb) => fb.evaluationId === sheet.evaluationId);
+    if (!linkedFeedback) {
+      showToast('No linked feedback record exists for this submitted sheet.', 'error');
+      return;
+    }
+    try {
+      await feedbackApi.review(linkedFeedback.id, action, sheetReviewComment.trim() || undefined);
+      reviewFeedback(linkedFeedback.id, action, sheetReviewComment.trim() || 'Reviewed and approved.');
+      showToast(`Technical evaluation sheet ${action.toLowerCase()} for ${sheet.candidateName}`, action === 'Approved' ? 'success' : 'info');
+      setSheetReviewComment('');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update sheet review status', 'error');
+    }
   };
 
   const handleInitiateReport = () => {
@@ -167,6 +247,106 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         </Typography>
       </Box>
 
+      {tracking.length > 0 && (
+        <Alert severity="info" sx={{ mb: 2, borderRadius: '8px' }}>
+          Completed evaluations and report status: {tracking.filter((r) => r.interviewStatus === 'Completed').length} completed,
+          {' '}{tracking.filter((r) => r.interviewStatus === 'Completed' && r.feedbackStatus === 'Report Pending').length} report pending,
+          {' '}{tracking.filter((r) => r.feedbackStatus === 'Feedback Submitted' || r.feedbackStatus === 'Approved').length} report submitted.
+        </Alert>
+      )}
+
+      <Box sx={{ mb: 2 }}>
+        <DateRangeFilter
+          label="Feedback / Submission / Approval Date"
+          appliedFrom={appliedFromDate}
+          appliedTo={appliedToDate}
+          onApply={(from, to) => {
+            setAppliedFromDate(from);
+            setAppliedToDate(to);
+          }}
+          onClear={() => {
+            setAppliedFromDate('');
+            setAppliedToDate('');
+          }}
+        />
+      </Box>
+
+      {filteredSubmittedSheets.length > 0 && (
+        <Paper sx={{ mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
+          <Box sx={{ p: 2, borderBottom: '1px solid var(--color-border)' }}>
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>Submitted Technical Evaluation Sheets</Typography>
+            <Typography variant="caption" color="text.secondary">
+              Exact evaluator-submitted reports available for review and download
+            </Typography>
+          </Box>
+          <DataTable
+            rows={filteredSubmittedSheets}
+            columns={[
+              {
+                id: 'sheet',
+                label: 'Sheet / Candidate',
+                render: (sheet) => (
+                  <Box>
+                    <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>{sheet.id}</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 700, display: 'block' }}>{sheet.candidateName}</Typography>
+                    <Typography variant="caption" color="text.secondary">{sheet.clientName} · {sheet.skills.join(', ')}</Typography>
+                  </Box>
+                ),
+              },
+              {
+                id: 'evaluator',
+                label: 'Evaluator',
+                render: (sheet) => <Typography variant="caption" sx={{ fontWeight: 600 }}>{sheet.evaluatorName}</Typography>,
+              },
+              {
+                id: 'rating',
+                label: 'Calculated Rating',
+                render: (sheet) => <Typography variant="caption" sx={{ fontWeight: 700 }}>{sheet.overallRating} / 5.0</Typography>,
+              },
+              {
+                id: 'submitted',
+                label: 'Submitted',
+                render: (sheet) => <Typography variant="caption">{formatDateTime(sheet.submittedAt || sheet.updatedAt)}</Typography>,
+              },
+              {
+                id: 'actions',
+                label: 'Actions',
+                align: 'right',
+                render: (sheet) => (
+                  <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+                    <Button size="small" variant="outlined" onClick={() => setSelectedSheet(sheet)}>Review Sheet</Button>
+                    <Button size="small" variant="contained" startIcon={<DownloadOutlinedIcon fontSize="small" />} onClick={() => void downloadSubmittedSheet(sheet)}>
+                      Download
+                    </Button>
+                  </Box>
+                ),
+              },
+            ]}
+            getRowId={(sheet) => sheet.id}
+            searchPlaceholder="Search submitted evaluation sheets..."
+            searchFilter={(sheet, query) =>
+              sheet.candidateName.toLowerCase().includes(query) ||
+              sheet.evaluatorName.toLowerCase().includes(query) ||
+              sheet.id.toLowerCase().includes(query)
+            }
+          />
+        </Paper>
+      )}
+
+      <Tabs
+        value={statusFilter}
+        onChange={(_, value) => setStatusFilter(value)}
+        variant="scrollable"
+        scrollButtons="auto"
+        sx={{ mb: 2, borderBottom: '1px solid var(--color-border)' }}
+      >
+        <Tab value="All" label="All Reviews" />
+        <Tab value="Feedback Submitted" label="Pending Review" />
+        <Tab value="Correction Required" label="Returned for Correction" />
+        <Tab value="Additional Information Requested" label="Additional Information" />
+        <Tab value="Approved" label="Approved" />
+      </Tabs>
+
       <DataTable
         rows={rows}
         columns={columns}
@@ -176,22 +356,6 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           r.candidateName.toLowerCase().includes(q) ||
           r.evaluatorName.toLowerCase().includes(q) ||
           r.id.toLowerCase().includes(q)
-        }
-        toolbarExtras={
-          <TextField
-            select
-            size="small"
-            label="Status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            sx={{ minWidth: 185 }}
-          >
-            <MenuItem value="All">All Feedback</MenuItem>
-            <MenuItem value="Feedback Submitted">Feedback Submitted</MenuItem>
-            <MenuItem value="Under Review">Under Review</MenuItem>
-            <MenuItem value="Correction Required">Correction Required</MenuItem>
-            <MenuItem value="Approved">Approved</MenuItem>
-          </TextField>
         }
       />
 
@@ -312,6 +476,12 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                     Return for Correction
                   </Button>
                   <Button
+                    variant="outlined"
+                    onClick={() => handleAction('Additional Information Requested')}
+                  >
+                    Request Additional Information
+                  </Button>
+                  <Button
                     variant="contained"
                     startIcon={<CheckCircleOutlineIcon fontSize="small" />}
                     onClick={() => handleAction('Approved')}
@@ -328,6 +498,91 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   Generate Candidate Report
                 </Button>
               )}
+            </DialogActions>
+          </>
+        )}
+      </Dialog>
+      <Dialog open={Boolean(selectedSheet)} onClose={() => setSelectedSheet(null)} maxWidth="lg" fullWidth>
+        {selectedSheet && (
+          <>
+            <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
+              <Box>
+                <Typography variant="h6" sx={{ fontWeight: 700 }}>Technical Evaluation Sheet — {selectedSheet.candidateName}</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {selectedSheet.evaluationId} · Evaluator: {selectedSheet.evaluatorName} · Client: {selectedSheet.clientName}
+                </Typography>
+              </Box>
+              <StatusBadge status="Submitted" size="md" />
+            </DialogTitle>
+            <Divider />
+            <DialogContent sx={{ py: 2.5 }}>
+              <Box sx={{ mb: 2, p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
+                <Typography variant="body2"><strong>Candidate:</strong> {selectedSheet.candidateName} ({selectedSheet.candidateId})</Typography>
+                <Typography variant="body2"><strong>Job Position:</strong> {selectedSheet.skills.join(', ')}</Typography>
+                <Typography variant="body2"><strong>Interview Date:</strong> {formatDateOnly(selectedSheet.evaluationDate)}</Typography>
+                <Typography variant="body2"><strong>Evaluator:</strong> {selectedSheet.evaluatorName}</Typography>
+              </Box>
+
+              <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto', mb: 2 }}>
+                <Table size="small" sx={{ minWidth: 650 }}>
+                  <TableHead>
+                    <TableRow sx={{ background: 'var(--color-bg-subtle)' }}>
+                      <TableCell sx={{ fontWeight: 700, width: 55 }}>Sr. No.</TableCell>
+                      <TableCell sx={{ fontWeight: 700, minWidth: 220 }}>Criteria</TableCell>
+                      <TableCell sx={{ fontWeight: 700, width: 130 }}>Evaluator Rating</TableCell>
+                      <TableCell sx={{ fontWeight: 700, minWidth: 300 }}>Remarks / Notes / Observation</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {selectedSheet.criteria.map((criterion, index) => (
+                      <TableRow key={criterion.id}>
+                        <TableCell>{index + 1}</TableCell>
+                        <TableCell>{criterion.criterion || '—'}</TableCell>
+                        <TableCell sx={{ fontWeight: 700 }}>{criterion.rating ?? '—'} / 5</TableCell>
+                        <TableCell>{criterion.remarks || '—'}</TableCell>
+                      </TableRow>
+                    ))}
+                    <TableRow sx={{ background: 'var(--color-bg-subtle)' }}>
+                      <TableCell colSpan={2} sx={{ fontWeight: 800 }}>Calculated Overall Rating</TableCell>
+                      <TableCell sx={{ fontWeight: 800, color: 'var(--color-primary)' }}>{selectedSheet.overallRating} / 5.0</TableCell>
+                      <TableCell />
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </TableContainer>
+
+              <Alert severity="info" sx={{ borderRadius: '8px' }}>
+                This report is preserved exactly as submitted by the evaluator. Administrative approval comments are tracked separately in version history.
+              </Alert>
+              <TextField
+                label="Admin Review Comments"
+                multiline
+                minRows={2}
+                fullWidth
+                value={sheetReviewComment}
+                onChange={(e) => setSheetReviewComment(e.target.value)}
+                placeholder="Required for return or additional information; optional for approval"
+                sx={{ mt: 2 }}
+              />
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+              <Button onClick={() => setSelectedSheet(null)}>Close</Button>
+              <Button
+                variant="contained"
+                startIcon={<DownloadOutlinedIcon fontSize="small" />}
+                onClick={() => void downloadSubmittedSheet(selectedSheet)}
+              >
+                Download Complete Report
+              </Button>
+              <Button variant="outlined" color="error" onClick={() => void handleSheetReview(selectedSheet, 'Returned for Correction')}>
+                Return for Correction
+              </Button>
+              <Button variant="outlined" onClick={() => void handleSheetReview(selectedSheet, 'Additional Information Requested')}>
+                Request Information
+              </Button>
+              <Button variant="contained" startIcon={<CheckCircleOutlineIcon fontSize="small" />} onClick={() => void handleSheetReview(selectedSheet, 'Approved')}>
+                Approve Sheet
+              </Button>
             </DialogActions>
           </>
         )}

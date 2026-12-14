@@ -11,7 +11,6 @@ import { CandidateProfilePage } from '../pages/candidates/CandidateProfilePage';
 import { RecruiterCandidateProfilePage } from '../pages/candidates/RecruiterCandidateProfilePage';
 import { EvaluatorsPage } from '../pages/evaluators/EvaluatorsPage';
 import { EvaluatorAvailabilityPage } from '../pages/evaluators/EvaluatorAvailabilityPage';
-import { SkillsetManagementPage } from '../pages/evaluators/SkillsetManagementPage';
 import { EvaluationRequestsPage } from '../pages/evaluations/EvaluationRequestsPage';
 import { AssignmentManagementPage } from '../pages/evaluations/AssignmentManagementPage';
 import { EvaluatorMatchingPage } from '../pages/evaluations/EvaluatorMatchingPage';
@@ -37,6 +36,30 @@ const AvailabilityOrCalendarRedirect: React.FC = () => {
     return <Navigate to="/calendar" replace />;
   }
   return <EvaluatorAvailabilityPage />;
+};
+
+const AdminWorkflowRedirect: React.FC = () => {
+  const { currentUser } = useAuth();
+  if (currentUser?.role === UserRole.EVALUATOR_ADMIN) {
+    return <Navigate to="/matching" replace />;
+  }
+  return <AssignmentManagementPage />;
+};
+
+const TechEvaluationSheetRoute: React.FC = () => {
+  const { currentUser } = useAuth();
+  if (currentUser?.role === UserRole.EVALUATOR_ADMIN) {
+    return <Navigate to="/feedback-review" replace />;
+  }
+  return <TechEvaluationSheetPage />;
+};
+
+const InterviewWorkspaceRoute: React.FC = () => {
+  const { currentUser } = useAuth();
+  if (currentUser?.role === UserRole.EVALUATOR_ADMIN) {
+    return <Navigate to="/matching" replace />;
+  }
+  return <InterviewWorkspacePage />;
 };
 
 const ProtectedRoute: React.FC<{
@@ -116,11 +139,7 @@ export const AppRoutes: React.FC = () => {
         />
         <Route
           path="skillsets"
-          element={
-            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
-              <SkillsetManagementPage />
-            </ProtectedRoute>
-          }
+          element={<Navigate to="/evaluators" replace />}
         />
         <Route
           path="my-skillsets"
@@ -160,7 +179,7 @@ export const AppRoutes: React.FC = () => {
           path="assignments"
           element={
             <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
-              <AssignmentManagementPage />
+              <AdminWorkflowRedirect />
             </ProtectedRoute>
           }
         />
@@ -168,7 +187,7 @@ export const AppRoutes: React.FC = () => {
           path="interviews"
           element={
             <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
-              <InterviewWorkspacePage />
+              <InterviewWorkspaceRoute />
             </ProtectedRoute>
           }
         />
@@ -201,7 +220,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="clients"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN]}>
               <ClientsManagementPage />
             </ProtectedRoute>
           }
@@ -236,7 +255,7 @@ export const AppRoutes: React.FC = () => {
           path="tech-evaluation-sheet"
           element={
             <ProtectedRoute allowedRoles={[UserRole.EVALUATOR, UserRole.EVALUATOR_ADMIN, UserRole.RECRUITER]}>
-              <TechEvaluationSheetPage />
+              <TechEvaluationSheetRoute />
             </ProtectedRoute>
           }
         />
@@ -303,7 +322,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="settings"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN]}>
+            <ProtectedRoute allowedRoles={[UserRole.MAIN_ADMIN]}>
               <SettingsPage />
             </ProtectedRoute>
           }

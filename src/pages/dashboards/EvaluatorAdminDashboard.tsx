@@ -94,7 +94,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
         <StatCard label="Total Evaluators" value={ev.totalEvaluators ?? 0} icon={<SupervisorAccountOutlinedIcon fontSize="small" />} onClick={() => navigate('/evaluators')} />
         <StatCard label="Available Evaluators" value={ev.availableEvaluators ?? 0} icon={<EventAvailableOutlinedIcon fontSize="small" />} accentTone="success" onClick={() => navigate('/availability')} />
         <StatCard label="Unavailable Evaluators" value={ev.unavailableEvaluators ?? 0} icon={<PersonOffOutlinedIcon fontSize="small" />} accentTone="error" />
-        <StatCard label="Currently Interviewing" value={ev.currentlyInterviewing ?? 0} icon={<VideoCameraFrontOutlinedIcon fontSize="small" />} accentTone="pending" onClick={() => navigate('/interviews')} />
+        <StatCard label="Currently Interviewing" value={ev.currentlyInterviewing ?? 0} icon={<VideoCameraFrontOutlinedIcon fontSize="small" />} accentTone="pending" onClick={() => navigate('/calendar')} />
         <StatCard label="With Upcoming Interviews" value={ev.evaluatorsWithUpcoming ?? 0} icon={<CalendarMonthOutlinedIcon fontSize="small" />} onClick={() => navigate('/calendar')} />
       </Box>
 
@@ -103,7 +103,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
         Interview Overview
       </Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(6, 1fr)' }, gap: 2, mb: 3 }}>
-        <StatCard label="Total Scheduled" value={iv.totalScheduled ?? 0} icon={<CalendarMonthOutlinedIcon fontSize="small" />} onClick={() => navigate('/interviews')} />
+        <StatCard label="Total Scheduled" value={iv.totalScheduled ?? 0} icon={<CalendarMonthOutlinedIcon fontSize="small" />} onClick={() => navigate('/calendar')} />
         <StatCard label="Today's Interviews" value={iv.todaysInterviews ?? 0} icon={<VideoCameraFrontOutlinedIcon fontSize="small" />} />
         <StatCard label="Upcoming" value={iv.upcomingInterviews ?? 0} icon={<EventAvailableOutlinedIcon fontSize="small" />} />
         <StatCard label="Completed" value={iv.completedInterviews ?? 0} icon={<CheckCircleOutlineIcon fontSize="small" />} accentTone="success" />
@@ -212,7 +212,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
               upcomingInterviews.map((item) => (
                 <Box
                   key={item.id}
-                  onClick={() => navigate(`/interviews?id=${item.id}`)}
+                  onClick={() => navigate('/calendar')}
                   sx={{
                     p: 1.5,
                     borderRadius: '8px',

@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -36,6 +37,7 @@ export const InterviewWorkspacePage: React.FC = () => {
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
   const isAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN || currentUser?.role === UserRole.MAIN_ADMIN;
+  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
 
   const [interviews, setInterviews] = useState<InterviewDto[]>([]);
   const [platformTab, setPlatformTab] = useState<'All' | MeetingPlatformType>('All');
@@ -43,33 +45,47 @@ export const InterviewWorkspacePage: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string>(searchParams.get('id') || '');
   const [notesDraft, setNotesDraft] = useState('');
   const [elapsedSecs, setElapsedSecs] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // Manual meeting link fallback modal (Admin only)
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [manualUrl, setManualUrl] = useState('');
   const [manualPlatform, setManualPlatform] = useState<MeetingPlatformType>('Zoom');
+  const [incompleteOpen, setIncompleteOpen] = useState(false);
+  const [incompleteReason, setIncompleteReason] = useState('');
+  const [incompleteRemarks, setIncompleteRemarks] = useState('');
 
   const loadInterviews = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
     try {
       const res = await interviewsApi.list({
         platform: platformTab === 'All' ? undefined : platformTab,
         status: statusFilter === 'All' ? undefined : statusFilter,
       });
-      setInterviews(res.interviews);
-      if (res.interviews.length > 0) {
+      const records = Array.isArray(res?.interviews) ? res.interviews : [];
+      setInterviews(records);
+      if (records.length > 0) {
         const paramId = searchParams.get('id');
         setSelectedId((prev) =>
-          paramId && res.interviews.some((i) => i.id === paramId)
+          paramId && records.some((i) => i.id === paramId)
             ? paramId
-            : prev && res.interviews.some((i) => i.id === prev)
+            : prev && records.some((i) => i.id === prev)
             ? prev
-            : res.interviews[0].id
+            : records[0].id
         );
       } else {
         setSelectedId('');
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to load interviews', 'error');
+      const message = err instanceof Error ? err.message : 'Failed to load interviews';
+      setLoadError(message);
+      setInterviews([]);
+      setSelectedId('');
+      showToast(message, 'error');
+    } finally {
+      setLoading(false);
     }
   }, [platformTab, statusFilter, searchParams, showToast]);
 
@@ -133,6 +149,30 @@ export const InterviewWorkspacePage: React.FC = () => {
     }
   };
 
+  const handleMarkIncomplete = async () => {
+    if (!activeInterview || !incompleteReason) {
+      showToast('Select a reason before marking the interview incomplete', 'error');
+      return;
+    }
+    if (incompleteReason === 'Other' && !incompleteRemarks.trim()) {
+      showToast('Remarks are required when selecting Other', 'error');
+      return;
+    }
+    try {
+      const res = await interviewsApi.markIncomplete(activeInterview.id, {
+        reason: incompleteReason,
+        remarks: incompleteRemarks.trim() || undefined,
+      });
+      replaceInterview(res.interview);
+      setIncompleteOpen(false);
+      setIncompleteReason('');
+      setIncompleteRemarks('');
+      showToast('Interview marked incomplete. It will not count as a completed evaluation.', 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to mark interview incomplete', 'error');
+    }
+  };
+
   const handleSaveNotes = async () => {
     if (!activeInterview) return;
     try {
@@ -188,7 +228,22 @@ export const InterviewWorkspacePage: React.FC = () => {
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '360px 1fr' }, gap: 2.5 }}>
         {/* Left Interview List */}
         <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: 1.25, maxHeight: 760, overflowY: 'auto' }}>
-          {interviews.length === 0 ? (
+          {loading ? (
+            <Box sx={{ p: 3, textAlign: 'center' }}>
+              <CircularProgress size={24} />
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                Loading interviews...
+              </Typography>
+            </Box>
+          ) : loadError ? (
+            <Alert severity="error" sx={{ borderRadius: '8px' }} action={
+              <Button color="inherit" size="small" onClick={() => void loadInterviews()}>
+                Retry
+              </Button>
+            }>
+              {loadError}
+            </Alert>
+          ) : interviews.length === 0 ? (
             <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>
               No interviews found for this platform / status filter.
             </Typography>
@@ -228,7 +283,18 @@ export const InterviewWorkspacePage: React.FC = () => {
 
         {/* Right Interview Interface */}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-          {!activeInterview ? (
+          {loading ? (
+            <Paper sx={{ p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+              <CircularProgress size={28} />
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+                Loading interview workspace...
+              </Typography>
+            </Paper>
+          ) : loadError ? (
+            <Alert severity="error" sx={{ borderRadius: '10px' }}>
+              Interview data could not be loaded. Use Retry in the interview list.
+            </Alert>
+          ) : !activeInterview ? (
             <Paper sx={{ p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px' }}>
               <Typography color="text.secondary">Select an interview to open the evaluation workspace.</Typography>
             </Paper>
@@ -254,14 +320,19 @@ export const InterviewWorkspacePage: React.FC = () => {
                       className="font-mono-tabular"
                       sx={{ fontWeight: 700 }}
                     />
-                    {['Scheduled', 'Upcoming', 'Rescheduled'].includes(activeInterview.status) && (
+                    {!isEvaluatorAdmin && ['Scheduled', 'Upcoming', 'Rescheduled'].includes(activeInterview.status) && (
                       <Button variant="contained" startIcon={<PlayArrowOutlinedIcon />} onClick={handleStartInterview}>
                         Start Interview
                       </Button>
                     )}
-                    {['Scheduled', 'In Progress', 'Rescheduled'].includes(activeInterview.status) && (
+                    {!isEvaluatorAdmin && ['Scheduled', 'In Progress', 'Rescheduled'].includes(activeInterview.status) && (
                       <Button variant="contained" color="success" startIcon={<CheckCircleOutlineIcon />} onClick={handleCompleteInterview}>
                         Complete Interview
+                      </Button>
+                    )}
+                    {currentUser?.role === UserRole.EVALUATOR && ['Scheduled', 'In Progress', 'Rescheduled'].includes(activeInterview.status) && (
+                      <Button variant="outlined" color="error" onClick={() => setIncompleteOpen(true)}>
+                        Mark Incomplete
                       </Button>
                     )}
                   </Box>
@@ -275,9 +346,33 @@ export const InterviewWorkspacePage: React.FC = () => {
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
                       {activeInterview.candidateEmail} · {activeInterview.candidatePhone || '—'}
                     </Typography>
-                    <Typography variant="caption" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-                      Resume: {activeInterview.resumeName || 'Not uploaded'}
-                    </Typography>
+                    {activeInterview.resumeName ? (
+                      <Typography
+                        component="a"
+                        href={activeInterview.resumeUrl || '/dummy-resume.pdf'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        variant="caption"
+                        sx={{
+                          color: 'var(--color-primary)',
+                          fontWeight: 700,
+                          textDecoration: 'none',
+                          cursor: 'pointer',
+                          '&:hover': { textDecoration: 'underline' },
+                        }}
+                        onClick={(event) => {
+                          if (!activeInterview.resumeUrl && !activeInterview.resumeName) {
+                            event.preventDefault();
+                          }
+                        }}
+                      >
+                        Resume: {activeInterview.resumeName}
+                      </Typography>
+                    ) : (
+                      <Typography variant="caption" color="text.secondary">
+                        Resume: Not uploaded
+                      </Typography>
+                    )}
                     {activeInterview.resumeText && (
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
                         {activeInterview.resumeText}
@@ -340,7 +435,7 @@ export const InterviewWorkspacePage: React.FC = () => {
                           Join Meeting
                         </Button>
                       )}
-                      {isAdmin && (
+                      {isAdmin && !isEvaluatorAdmin && (
                         <Button
                           variant="outlined"
                           size="small"
@@ -381,6 +476,43 @@ export const InterviewWorkspacePage: React.FC = () => {
           )}
         </Box>
       </Box>
+
+      <Dialog open={incompleteOpen} onClose={() => setIncompleteOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700 }}>Mark Interview Incomplete</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+          <Alert severity="warning">
+            An incomplete interview will not be recorded as a completed evaluation or report.
+          </Alert>
+          <TextField
+            select
+            label="Reason"
+            value={incompleteReason}
+            onChange={(e) => setIncompleteReason(e.target.value)}
+            required
+          >
+            <MenuItem value="Candidate did not join the meeting">Candidate did not join the meeting</MenuItem>
+            <MenuItem value="Candidate did not answer the call">Candidate did not answer the call</MenuItem>
+            <MenuItem value="Evaluator waited, but candidate did not join">Evaluator waited, but the candidate did not join</MenuItem>
+            <MenuItem value="Candidate was unavailable">Candidate was unavailable</MenuItem>
+            <MenuItem value="Interview was interrupted or could not be completed">Interview was interrupted or could not be completed</MenuItem>
+            <MenuItem value="Other">Other</MenuItem>
+          </TextField>
+          <TextField
+            label={incompleteReason === 'Other' ? 'Mandatory Remarks' : 'Remarks (Optional)'}
+            multiline
+            minRows={3}
+            value={incompleteRemarks}
+            onChange={(e) => setIncompleteRemarks(e.target.value)}
+            required={incompleteReason === 'Other'}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setIncompleteOpen(false)}>Cancel</Button>
+          <Button variant="contained" color="error" onClick={() => void handleMarkIncomplete()}>
+            Confirm Incomplete
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={linkModalOpen} onClose={() => setLinkModalOpen(false)} maxWidth="sm" fullWidth>
         <form onSubmit={handleSaveManualLink}>

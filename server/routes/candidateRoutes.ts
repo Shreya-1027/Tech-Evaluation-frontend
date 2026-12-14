@@ -57,6 +57,11 @@ function hydrateCandidate(candidateId: string) {
   const reqSkills = db
     .prepare('SELECT skill_name, is_primary, min_experience_years FROM candidate_required_skillsets WHERE candidate_id = ?')
     .all(candidateId) as Array<{ skill_name: string; is_primary: number; min_experience_years: number }>;
+  const holdHistory = db
+    .prepare(
+      'SELECT id, action, reason, performed_by_name, performed_at FROM candidate_submission_hold_history WHERE candidate_id = ? ORDER BY performed_at DESC'
+    )
+    .all(candidateId) as Array<{ id: string; action: 'Held' | 'Released'; reason: string; performed_by_name: string; performed_at: string }>;
 
   return {
     id: String(row.id),
@@ -75,6 +80,7 @@ function hydrateCandidate(candidateId: string) {
     preferredTime: row.preferred_time ? String(row.preferred_time) : '',
     jobDescription: String(row.job_description || ''),
     resumeName: String(row.resume_name || ''),
+    resumeUrl: row.resume_url ? String(row.resume_url) : '',
     resumeText: String(row.resume_text || ''),
     hasResumeFile: Boolean(row.has_resume_file),
     recruiterName: String(row.recruiter_name || ''),
@@ -95,6 +101,17 @@ function hydrateCandidate(candidateId: string) {
       skillName: s.skill_name,
       isPrimary: Boolean(s.is_primary),
       minExperienceYears: Number(s.min_experience_years),
+    })),
+    submissionHeld: Boolean(row.submission_held),
+    holdReason: row.hold_reason ? String(row.hold_reason) : '',
+    heldByName: row.held_by_name ? String(row.held_by_name) : '',
+    heldAt: row.held_at ? String(row.held_at) : '',
+    holdHistory: holdHistory.map((h) => ({
+      id: h.id,
+      action: h.action,
+      reason: h.reason,
+      performedByName: h.performed_by_name,
+      performedAt: h.performed_at,
     })),
   };
 }
@@ -359,6 +376,95 @@ candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
   });
 
   res.status(201).json({ candidate: hydrateCandidate(candId) });
+});
+
+candidateRouter.post('/:id/submission-hold', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (req, res) => {
+  const id = String(req.params.id);
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (!reason) {
+    res.status(400).json({ error: 'A hold reason is required.' });
+    return;
+  }
+  const db = getDb();
+  const existing = db.prepare('SELECT id, name, submission_held FROM candidates WHERE id = ?').get(id) as
+    | Record<string, unknown>
+    | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Candidate not found.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  runInImmediateTransaction((tx) => {
+    tx.prepare(
+      `UPDATE candidates SET submission_held = 1, hold_reason = ?, held_by_user_id = ?, held_by_name = ?, held_at = ?, updated_at = ? WHERE id = ?`
+    ).run(reason, req.authUser!.id, req.authUser!.name, now, now, id);
+    tx.prepare(
+      `INSERT INTO candidate_submission_hold_history (id, candidate_id, action, reason, performed_by_user_id, performed_by_name, performed_at)
+       VALUES (?, ?, 'Held', ?, ?, ?, ?)`
+    ).run(generateId('HOLD'), id, reason, req.authUser!.id, req.authUser!.name, now);
+    recordAudit(
+      {
+        userId: req.authUser!.id,
+        userName: req.authUser!.name,
+        userRole: req.authUser!.role,
+        action: 'Evaluator Submission Held',
+        module: 'Candidates',
+        recordReference: id,
+        previousValue: 'Submission permitted',
+        updatedValue: 'Submission held',
+        details: `Hold reason: ${reason}`,
+      },
+      tx
+    );
+  });
+  res.json({ candidate: hydrateCandidate(id) });
+});
+
+candidateRouter.post('/:id/submission-release', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (req, res) => {
+  const id = String(req.params.id);
+  const db = getDb();
+  const existing = db.prepare('SELECT id, name, submission_held FROM candidates WHERE id = ?').get(id) as
+    | Record<string, unknown>
+    | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Candidate not found.' });
+    return;
+  }
+  if (!existing.submission_held) {
+    res.status(400).json({ error: 'Candidate submission is not currently held.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const reason = typeof req.body?.reason === 'string' && req.body.reason.trim()
+    ? req.body.reason.trim()
+    : 'Hold released';
+  runInImmediateTransaction((tx) => {
+    tx.prepare(
+      `UPDATE candidates SET submission_held = 0, held_by_user_id = NULL, held_by_name = NULL, held_at = NULL,
+       released_at = ?, released_by_name = ?, updated_at = ? WHERE id = ?`
+    ).run(now, req.authUser!.name, now, id);
+    tx.prepare(
+      `INSERT INTO candidate_submission_hold_history (id, candidate_id, action, reason, performed_by_user_id, performed_by_name, performed_at)
+       VALUES (?, ?, 'Released', ?, ?, ?, ?)`
+    ).run(generateId('HOLD'), id, reason, req.authUser!.id, req.authUser!.name, now);
+    recordAudit(
+      {
+        userId: req.authUser!.id,
+        userName: req.authUser!.name,
+        userRole: req.authUser!.role,
+        action: 'Evaluator Submission Released',
+        module: 'Candidates',
+        recordReference: id,
+        previousValue: 'Submission held',
+        updatedValue: 'Submission permitted',
+        details: `Release reason: ${reason}`,
+      },
+      tx
+    );
+  });
+  res.json({ candidate: hydrateCandidate(id) });
 });
 
 candidateRouter.patch('/:id', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'RECRUITER'), (req, res) => {

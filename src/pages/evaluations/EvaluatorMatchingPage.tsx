@@ -32,6 +32,7 @@ import {
   MeetingPlatformType,
 } from '../../types';
 import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
 
 export const EvaluatorMatchingPage: React.FC = () => {
   const { showToast } = useToast();
@@ -41,6 +42,9 @@ export const EvaluatorMatchingPage: React.FC = () => {
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
   const [allEvaluators, setAllEvaluators] = useState<EvaluatorProfileDto[]>([]);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string>(searchParams.get('candidateId') || '');
+  const [candidateStatusFilter, setCandidateStatusFilter] = useState('All');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
 
   const [schedDate, setSchedDate] = useState('2026-12-12');
   const [schedStartTime, setSchedStartTime] = useState('06:00');
@@ -92,6 +96,26 @@ export const EvaluatorMatchingPage: React.FC = () => {
     () => candidates.find((c) => c.id === selectedCandidateId) || null,
     [candidates, selectedCandidateId]
   );
+
+  const filteredCandidates = useMemo(
+    () =>
+      candidates.filter((candidate) =>
+        (candidateStatusFilter === 'All' || candidate.evaluationStatus === candidateStatusFilter) &&
+        (!appliedFromDate || candidate.createdDate.slice(0, 10) >= appliedFromDate) &&
+        (!appliedToDate || candidate.createdDate.slice(0, 10) <= appliedToDate)
+      ),
+    [candidates, candidateStatusFilter, appliedFromDate, appliedToDate]
+  );
+
+  useEffect(() => {
+    if (filteredCandidates.length === 0) {
+      setSelectedCandidateId('');
+      return;
+    }
+    if (!filteredCandidates.some((candidate) => candidate.id === selectedCandidateId)) {
+      setSelectedCandidateId(filteredCandidates[0].id);
+    }
+  }, [filteredCandidates, selectedCandidateId]);
 
   const slotStartIso = useMemo(() => `${schedDate}T${schedStartTime}:00.000Z`, [schedDate, schedStartTime]);
   const slotEndIso = useMemo(() => {
@@ -185,7 +209,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            Intelligent Evaluator Recommendation & Assignment
+            Evaluator Recommendation & Assignment
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             Weighted matching across technical skillsets ({weights.skillWeight}%), per-skill experience ({weights.experienceWeight}%), preference rank ({weights.preferenceWeight}%), and availability ({weights.availabilityWeight}%) with {bufferMinutes}-minute buffer enforcement
@@ -208,12 +232,42 @@ export const EvaluatorMatchingPage: React.FC = () => {
 
       {/* Candidate & Target Slot Controls */}
       <Paper sx={{ p: 2.25, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1.6fr 1fr 0.8fr 0.8fr 1fr 1fr' }, gap: 1.5, alignItems: 'center' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '0.9fr 1.6fr 1fr 0.8fr 0.8fr 1fr 1fr' }, gap: 1.5, alignItems: 'center' }}>
+          <TextField
+            select
+            size="small"
+            label="Candidate Status"
+            value={candidateStatusFilter}
+            onChange={(e) => setCandidateStatusFilter(e.target.value)}
+            sx={{ minWidth: 155 }}
+          >
+            <MenuItem value="All">All Candidates</MenuItem>
+            <MenuItem value="Evaluation Requested">Evaluation Requested</MenuItem>
+            <MenuItem value="Pending Assignment">Pending Assignment</MenuItem>
+            <MenuItem value="Completed">Completed</MenuItem>
+          </TextField>
+
           <TextField
             select
             size="small"
             label="Candidate"
             value={selectedCandidateId}
+            slotProps={{
+              select: {
+                renderValue: (value: unknown) => {
+                  const selected = candidates.find((c) => c.id === value);
+                  if (!selected) return '';
+                  return (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {selected.name} — {selected.clientName}
+                      </Typography>
+                      <StatusBadge status={selected.evaluationStatus} />
+                    </Box>
+                  );
+                },
+              },
+            }}
             onChange={(e) => {
               const next = candidates.find((c) => c.id === e.target.value);
               setSelectedCandidateId(e.target.value);
@@ -224,9 +278,27 @@ export const EvaluatorMatchingPage: React.FC = () => {
               }
             }}
           >
-            {candidates.map((c) => (
-              <MenuItem key={c.id} value={c.id}>
-                {c.name} — {c.clientName} ({c.evaluationStatus})
+            {filteredCandidates.map((c) => (
+              <MenuItem
+                key={c.id}
+                value={c.id}
+                sx={{
+                  py: 0.9,
+                  px: 1.25,
+                  gap: 1,
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+                    {c.name}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                    {c.clientName}
+                  </Typography>
+                </Box>
+                <StatusBadge status={c.evaluationStatus} />
               </MenuItem>
             ))}
           </TextField>
@@ -275,6 +347,22 @@ export const EvaluatorMatchingPage: React.FC = () => {
           <FormControlLabel
             control={<Switch size="small" checked={includeUnavailable} onChange={(e) => setIncludeUnavailable(e.target.checked)} />}
             label={<Typography variant="caption">Show Excluded</Typography>}
+          />
+        </Box>
+
+        <Box sx={{ mt: 1.5 }}>
+          <DateRangeFilter
+            label="Evaluation Request / Candidate Date"
+            appliedFrom={appliedFromDate}
+            appliedTo={appliedToDate}
+            onApply={(from, to) => {
+              setAppliedFromDate(from);
+              setAppliedToDate(to);
+            }}
+            onClear={() => {
+              setAppliedFromDate('');
+              setAppliedToDate('');
+            }}
           />
         </Box>
 

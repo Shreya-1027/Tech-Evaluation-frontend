@@ -8,12 +8,54 @@ import { generateId } from '../utils/crypto.ts';
 
 export const interviewRouter = express.Router();
 
+function ensureInterviewTranscript(interviewId: string, status: 'Pending' | 'In Progress' | 'Finalized' = 'Pending') {
+  const db = getDb();
+  const existing = db.prepare('SELECT id FROM interview_transcripts WHERE interview_id = ?').get(interviewId) as
+    | { id: string }
+    | undefined;
+  if (existing) {
+    const now = new Date().toISOString();
+    db.prepare('UPDATE interview_transcripts SET status = ?, updated_at = ? WHERE interview_id = ?').run(status, now, interviewId);
+    return;
+  }
+
+  const meta = db
+    .prepare(
+      `SELECT i.candidate_id, i.evaluator_id
+       FROM interview_schedules i
+       WHERE i.id = ?`
+    )
+    .get(interviewId) as { candidate_id: string; evaluator_id: string | null } | undefined;
+  if (!meta) return;
+
+  const config = db.prepare('SELECT stt_provider FROM scheduling_configurations LIMIT 1').get() as
+    | { stt_provider: string }
+    | undefined;
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO interview_transcripts (
+      id, interview_id, candidate_id, evaluator_id, provider, status,
+      consent_obtained, consent_timestamp, raw_utterances_json, summary_notes,
+      edit_history_json, created_at, updated_at, finalized_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, '[]', '', '[]', ?, ?, NULL)
+  `).run(
+    generateId('TR'),
+    interviewId,
+    meta.candidate_id,
+    meta.evaluator_id,
+    config?.stt_provider || 'diarized-engine',
+    status,
+    now,
+    now
+  );
+}
+
 function hydrateInterview(interviewId: string) {
   const db = getDb();
   const row = db
     .prepare(
       `SELECT i.*, c.name as candidate_name, c.email as candidate_email, c.phone as candidate_phone,
-              c.resume_name, c.resume_text, c.job_description, c.department, c.market,
+              c.resume_name, c.resume_url, c.resume_text, c.job_description, c.department, c.market,
               cl.name as client_name, cl.industry as client_industry,
               ep.name as evaluator_name, ep.employee_id as evaluator_employee_id, ep.timezone as evaluator_timezone,
               mi.provider_status as meeting_provider_status, mi.error_message as meeting_error_message,
@@ -38,6 +80,7 @@ function hydrateInterview(interviewId: string) {
     candidateEmail: String(row.candidate_email),
     candidatePhone: String(row.candidate_phone || ''),
     resumeName: String(row.resume_name || ''),
+    resumeUrl: row.resume_url ? String(row.resume_url) : null,
     resumeText: String(row.resume_text || ''),
     jobDescription: String(row.job_description || ''),
     department: String(row.department || ''),
@@ -282,7 +325,7 @@ interviewRouter.put('/:id/meeting-link', requireAuth, requireRole('EVALUATOR_ADM
   res.json({ interview: hydrateInterview(interviewId) });
 });
 
-interviewRouter.post('/:id/start', requireAuth, (req, res) => {
+interviewRouter.post('/:id/start', requireAuth, requireRole('MAIN_ADMIN', 'EVALUATOR'), (req, res) => {
   const interviewId = String(req.params.id);
   const db = getDb();
   const existing = db.prepare('SELECT * FROM interview_schedules WHERE id = ?').get(interviewId) as
@@ -317,11 +360,12 @@ interviewRouter.post('/:id/start', requireAuth, (req, res) => {
     now,
     interviewId
   );
+  ensureInterviewTranscript(interviewId, 'In Progress');
 
   res.json({ interview: hydrateInterview(interviewId) });
 });
 
-interviewRouter.post('/:id/complete', requireAuth, (req, res) => {
+interviewRouter.post('/:id/complete', requireAuth, requireRole('MAIN_ADMIN', 'EVALUATOR'), (req, res) => {
   const interviewId = String(req.params.id);
   const { notes, finalizeTranscript } = req.body as { notes?: string; finalizeTranscript?: boolean };
   const db = getDb();
@@ -362,6 +406,7 @@ interviewRouter.post('/:id/complete', requireAuth, (req, res) => {
   );
 
   if (finalizeTranscript) {
+    ensureInterviewTranscript(interviewId, 'Finalized');
     db.prepare("UPDATE interview_transcripts SET status = 'Finalized', finalized_at = ?, updated_at = ? WHERE interview_id = ?").run(
       now,
       now,
@@ -393,7 +438,65 @@ interviewRouter.post('/:id/complete', requireAuth, (req, res) => {
   res.json({ interview: hydrateInterview(interviewId) });
 });
 
-interviewRouter.patch('/:id/notes', requireAuth, (req, res) => {
+interviewRouter.post('/:id/incomplete', requireAuth, requireRole('MAIN_ADMIN', 'EVALUATOR'), (req, res) => {
+  const interviewId = String(req.params.id);
+  const body = req.body as { reason?: string; remarks?: string };
+  const allowedReasons = [
+    'Candidate did not join the meeting',
+    'Candidate did not answer the call',
+    'Evaluator waited, but candidate did not join',
+    'Candidate was unavailable',
+    'Interview was interrupted or could not be completed',
+    'Other',
+  ];
+  if (!body.reason || !allowedReasons.includes(body.reason)) {
+    res.status(400).json({ error: 'A valid incomplete interview reason is required.' });
+    return;
+  }
+  if (body.reason === 'Other' && !body.remarks?.trim()) {
+    res.status(400).json({ error: 'Remarks are mandatory when the reason is Other.' });
+    return;
+  }
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM interview_schedules WHERE id=?').get(interviewId) as Record<string, unknown> | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Interview not found.' });
+    return;
+  }
+  if (req.authUser!.role === 'EVALUATOR' && String(existing.evaluator_id) !== req.authUser!.evaluatorId) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE interview_schedules
+    SET status='Cancelled', cancellation_reason=?, incomplete_reason=?, incomplete_remarks=?, updated_at=?
+    WHERE id=?
+  `).run(
+    body.reason,
+    body.reason,
+    body.remarks?.trim() || '',
+    now,
+    interviewId
+  );
+  db.prepare("UPDATE calendar_events SET status='Cancelled', updated_at=? WHERE interview_id=?").run(now, interviewId);
+  db.prepare('UPDATE candidates SET evaluation_status=?, updated_at=? WHERE id=?')
+    .run('Incomplete', now, String(existing.candidate_id));
+  recordAudit({
+    userId: req.authUser!.id,
+    userName: req.authUser!.name,
+    userRole: req.authUser!.role,
+    action: 'Interview Marked Incomplete',
+    module: 'Evaluations',
+    recordReference: interviewId,
+    previousValue: String(existing.status),
+    updatedValue: 'Incomplete',
+    details: body.remarks?.trim() ? `${body.reason}: ${body.remarks.trim()}` : body.reason,
+  });
+  res.json({ interview: hydrateInterview(interviewId) });
+});
+
+interviewRouter.patch('/:id/notes', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'EVALUATOR'), (req, res) => {
   const interviewId = String(req.params.id);
   const { notes } = req.body as { notes?: string };
   const db = getDb();
@@ -483,6 +586,7 @@ interviewRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
     now,
     now
   );
+  ensureInterviewTranscript(intId, 'Pending');
 
   res.status(201).json({ interview: hydrateInterview(intId) });
 });

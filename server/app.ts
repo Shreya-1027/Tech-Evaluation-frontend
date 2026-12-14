@@ -10,6 +10,8 @@ import { evaluatorRouter } from './routes/evaluatorRoutes.ts';
 import { interviewRouter } from './routes/interviewRoutes.ts';
 import { matchingRouter } from './routes/matchingRoutes.ts';
 import { transcriptRouter } from './routes/transcriptRoutes.ts';
+import { feedbackRouter } from './routes/feedbackRoutes.ts';
+import { reportRouter } from './routes/reportRoutes.ts';
 
 export function createApp() {
   const app = express();
@@ -26,6 +28,8 @@ export function createApp() {
   app.use('/api/v1/interviews', interviewRouter);
   app.use('/api/v1/calendar', calendarRouter);
   app.use('/api/v1/transcripts', transcriptRouter);
+  app.use('/api/v1/feedback', feedbackRouter);
+  app.use('/api/v1/reports', reportRouter);
   app.use('/api/v1/clients', clientRouter);
   app.use('/api/v1/admin', adminRouter);
 

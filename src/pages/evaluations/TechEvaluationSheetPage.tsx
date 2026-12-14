@@ -42,6 +42,7 @@ import {
 } from '../../utils/evaluationSheet';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
+import { feedbackApi } from '../../services/apiClient';
 
 export const TechEvaluationSheetPage: React.FC = () => {
   const { currentUser } = useAuth();
@@ -73,6 +74,18 @@ export const TechEvaluationSheetPage: React.FC = () => {
   );
   const [images, setImages] = useState<TechEvaluationSheetImage[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<TechEvaluationSheetRecord | null>(null);
+  const [strengths, setStrengths] = useState('');
+  const [areasOfImprovement, setAreasOfImprovement] = useState('');
+  const [additionalComments, setAdditionalComments] = useState('');
+  const [conclusion, setConclusion] = useState('Fit');
+  const [submittedSheetsFromBackend, setSubmittedSheetsFromBackend] = useState<TechEvaluationSheetRecord[]>([]);
+
+  useEffect(() => {
+    if (!canViewSharedSheets) return;
+    void feedbackApi.listSheets()
+      .then((res) => setSubmittedSheetsFromBackend(res.sheets as unknown as TechEvaluationSheetRecord[]))
+      .catch((err) => showToast(err instanceof Error ? err.message : 'Failed to load submitted technical evaluation sheets', 'error'));
+  }, [canViewSharedSheets, showToast]);
 
   useEffect(() => {
     if (!selectedEvalId && myEvaluations.length > 0) {
@@ -139,7 +152,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
 
   if (canViewSharedSheets) {
     // Only completed & submitted sheets are shared with Tech Evaluator Admin and Recruiter
-    const scopedSheets = techEvaluationSheets.filter((sheet) => sheet.status === 'Submitted');
+    const stateSubmittedSheets = techEvaluationSheets.filter((sheet) => sheet.status === 'Submitted');
+    const scopedSheetsById = new Map<string, TechEvaluationSheetRecord>();
+    stateSubmittedSheets.forEach((sheet) => scopedSheetsById.set(sheet.id, sheet));
+    submittedSheetsFromBackend.forEach((sheet) => scopedSheetsById.set(sheet.id, sheet));
+    const scopedSheets = Array.from(scopedSheetsById.values());
 
     const columns: ColumnDef<TechEvaluationSheetRecord>[] = [
       {
@@ -277,7 +294,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
 
   const completenessCheck = isEvaluationSheetComplete(criteria);
 
-  const handleSave = (asDraft: boolean) => {
+  const handleSave = async (asDraft: boolean) => {
     if (!selectedEvaluation) return;
     if (!asDraft && !completenessCheck.complete) {
       showToast(
@@ -288,6 +305,30 @@ export const TechEvaluationSheetPage: React.FC = () => {
       return;
     }
     saveTechEvaluationSheet(selectedEvaluation.id, criteria, images, asDraft);
+    await feedbackApi.submitSheet(selectedEvaluation.id, {
+      status: asDraft ? 'Draft' : 'Submitted',
+      criteria,
+      images: images.map((image) => ({ name: image.name, type: image.type })),
+    }).catch((err) => {
+      showToast(err instanceof Error ? err.message : 'Failed to save technical evaluation sheet', 'error');
+    });
+    if (!asDraft) {
+      await feedbackApi.submit(selectedEvaluation.id, {
+        overallRating,
+        recommendation: conclusion,
+        strengths,
+        areasOfImprovement,
+        additionalComments,
+        conclusion,
+        ratings: ratedCriteria.map((criterion) => ({
+          skillName: criterion.criterion,
+          rating: criterion.rating,
+          remarks: criterion.remarks,
+        })),
+      }).catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to submit backend evaluation report', 'error');
+      });
+    }
     showToast(
       asDraft
         ? 'Tech evaluation sheet saved as draft (not shared until completed & submitted)'
@@ -381,6 +422,17 @@ export const TechEvaluationSheetPage: React.FC = () => {
               images={images}
               onImagesChange={setImages}
             />
+
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
+              <TextField select label="Final Conclusion" value={conclusion} onChange={(e) => setConclusion(e.target.value)}>
+                <MenuItem value="Fit">Fit</MenuItem>
+                <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
+                <MenuItem value="Not Fit">Not Fit</MenuItem>
+              </TextField>
+              <TextField label="Strengths" value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
+              <TextField label="Areas of Improvement" value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
+              <TextField label="Additional Comments" value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
+            </Box>
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
               <Button variant="outlined" onClick={() => void handleEvaluatorExport()} disabled={!completenessCheck.complete}>

@@ -135,7 +135,7 @@ export const EvaluationRequestsPage: React.FC = () => {
           </Button>
           {(currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN) &&
             ['Evaluation Requested', 'Pending Assignment'].includes(r.status) && (
-              <Button size="small" variant="contained" onClick={() => navigate('/assignments')}>
+              <Button size="small" variant="contained" onClick={() => navigate(`/matching?candidateId=${r.candidateId || r.id}`)}>
                 Assign
               </Button>
             )}

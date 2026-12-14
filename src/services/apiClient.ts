@@ -202,6 +202,18 @@ export const evaluatorsApi = {
       `/evaluators/${encodeURIComponent(id)}/availability/slots/${encodeURIComponent(slotId)}`,
       { method: 'DELETE' }
     ),
+  setCandidateSwitchPermission: (id: string, enabled: boolean) =>
+    apiFetch<{ evaluator: EvaluatorProfileDto }>(`/evaluators/${encodeURIComponent(id)}/switch-permission`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    }),
+  switchCandidate: (payload: { interviewId: string; replacementEvaluatorId: string; reason: string }) =>
+    apiFetch<{ ok: boolean; replacementEvaluatorId: string; originalEvaluatorId: string }>('/evaluators/switch-candidate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getSwitchHistory: () =>
+    apiFetch<{ history: Array<Record<string, unknown>> }>('/evaluators/switch-history/list'),
 };
 
 export const candidatesApi = {
@@ -235,6 +247,16 @@ export const candidatesApi = {
     apiFetch<{ candidate: CandidateDto }>(`/candidates/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    }),
+  holdSubmission: (id: string, reason: string) =>
+    apiFetch<{ candidate: CandidateDto }>(`/candidates/${encodeURIComponent(id)}/submission-hold`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  releaseSubmission: (id: string, reason?: string) =>
+    apiFetch<{ candidate: CandidateDto }>(`/candidates/${encodeURIComponent(id)}/submission-release`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
     }),
 };
 
@@ -323,6 +345,11 @@ export const interviewsApi = {
     apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(interviewId)}/start`, { method: 'POST' }),
   complete: (interviewId: string, payload: { notes?: string; finalizeTranscript?: boolean }) =>
     apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(interviewId)}/complete`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  markIncomplete: (interviewId: string, payload: { reason: string; remarks?: string }) =>
+    apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(interviewId)}/incomplete`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -432,6 +459,43 @@ export const transcriptsApi = {
   },
 };
 
+export const feedbackApi = {
+  list: () => apiFetch<{ feedback: Array<Record<string, unknown>> }>('/feedback'),
+  tracking: () => apiFetch<{ tracking: Array<Record<string, unknown>> }>('/feedback/tracking'),
+  listSheets: () => apiFetch<{ sheets: Array<Record<string, unknown>> }>('/feedback/sheets/list'),
+  submitSheet: (evaluationId: string, payload: Record<string, unknown>) =>
+    apiFetch<{ sheet: Record<string, unknown> }>(`/feedback/sheets/submit/${encodeURIComponent(evaluationId)}`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  submit: (interviewId: string, payload: Record<string, unknown>) =>
+    apiFetch<{ feedback: Record<string, unknown> }>(`/feedback/submit/${encodeURIComponent(interviewId)}`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  review: (feedbackId: string, action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested', comments?: string) =>
+    apiFetch<{ feedback: Record<string, unknown> }>(`/feedback/${encodeURIComponent(feedbackId)}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ action, comments }),
+    }),
+};
+
+export const reportApi = {
+  downloadExcel: async (
+    type: 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback',
+    filters?: Record<string, string>
+  ) => {
+    const qs = new URLSearchParams(filters || {});
+    const token = getStoredToken();
+    const res = await fetch(`${API_CONFIG.baseUrl}/reports/export/${type}${qs.toString() ? `?${qs}` : ''}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
+    });
+    if (!res.ok) throw new Error(`Excel export failed (${res.status})`);
+    return res.blob();
+  },
+};
+
 export const clientsApi = {
   list: () => apiFetch<{ clients: ClientDto[] }>('/clients'),
   create: (payload: Record<string, unknown>) =>
@@ -475,9 +539,15 @@ export const adminApi = {
     ),
   addSkillMaster: (name: string, category: string) =>
     apiFetch('/admin/skills-master', { method: 'POST', body: JSON.stringify({ name, category }) }),
-  getAuditLogs: (module?: string) =>
+  getAuditLogs: (module?: string, filters?: { dateFrom?: string; dateTo?: string; user?: string; activity?: string }) =>
     apiFetch<{ auditLogs: AuditLogEntry[] }>(
-      `/admin/audit-logs${module && module !== 'All' ? `?module=${encodeURIComponent(module)}` : ''}`
+      `/admin/audit-logs?${new URLSearchParams({
+        ...(module && module !== 'All' ? { module } : {}),
+        ...(filters?.dateFrom ? { dateFrom: filters.dateFrom } : {}),
+        ...(filters?.dateTo ? { dateTo: filters.dateTo } : {}),
+        ...(filters?.user ? { user: filters.user } : {}),
+        ...(filters?.activity ? { activity: filters.activity } : {}),
+      }).toString()}`
     ),
   getNotifications: () => apiFetch<{ notifications: AppNotification[] }>('/admin/notifications'),
   markNotificationRead: (id: string) => apiFetch(`/admin/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }),

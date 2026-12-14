@@ -15,6 +15,7 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import ReplayIcon from '@mui/icons-material/Replay';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import { useAppState } from '../../context/AppStateContext';
 import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
@@ -23,16 +24,24 @@ import { ReportPreviewModal } from '../../components/ReportPreviewModal';
 import { PageTransition } from '../../components/PageTransition';
 import { MarketType, ReportRecord } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
+import { reportApi } from '../../services/apiClient';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
 
 const REPORT_TYPES: ReportRecord['reportType'][] = [
-  'Candidate Evaluation Report',
-  'Technical Feedback Report',
+  'Client-wise Evaluation Report',
   'Evaluator Performance Report',
-  'Evaluation Status Report',
+  'Slot-wise Interview Report',
+  'Interview Completion Report',
+  'Evaluator Allocation and Utilization Report',
+  'Team-wise Evaluation Report',
+  'Approved Evaluation Report',
+  'Pending Approval Report',
   'Department-wise Report',
+  'Evaluation Status Report',
   'Market-wise Report',
+  'Technical Feedback Report',
+  'Candidate Evaluation Report',
   'Monthly Evaluation Report',
-  'Freelancer Billing Report',
   'Audit Report',
 ];
 
@@ -43,6 +52,12 @@ export const ReportsPage: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState('All');
   const [marketFilter, setMarketFilter] = useState('All');
   const [deptFilter, setDeptFilter] = useState('All');
+  const [periodFilter, setPeriodFilter] = useState<'Monthly' | 'Quarterly' | 'Half-Yearly' | 'Annually' | 'Custom'>('Annually');
+  const [employeeIdFilter, setEmployeeIdFilter] = useState('');
+  const [employmentTypeFilter, setEmploymentTypeFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [previewReport, setPreviewReport] = useState<ReportRecord | null>(null);
 
   // Generate report modal
@@ -60,9 +75,40 @@ export const ReportsPage: React.FC = () => {
       if (typeFilter !== 'All' && r.reportType !== typeFilter) return false;
       if (marketFilter !== 'All' && r.market !== marketFilter) return false;
       if (deptFilter !== 'All' && r.department !== deptFilter) return false;
+      if (periodFilter === 'Custom') {
+        const date = r.generatedAt.slice(0, 10);
+        if (dateFrom && date < dateFrom) return false;
+        if (dateTo && date > dateTo) return false;
+      }
       return true;
     });
-  }, [reports, typeFilter, marketFilter, deptFilter]);
+  }, [reports, typeFilter, marketFilter, deptFilter, periodFilter, dateFrom, dateTo]);
+
+  const downloadExcel = async (type: 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback', filename: string) => {
+    try {
+      const blob = await reportApi.downloadExcel(type, {
+        client: clientName === 'All Clients' ? '' : clientName,
+        evaluator: evaluatorName,
+        employeeId: employeeIdFilter,
+        department: deptFilter === 'All' ? '' : deptFilter,
+        market: marketFilter === 'All' ? '' : marketFilter,
+        employmentType: employmentTypeFilter === 'All' ? '' : employmentTypeFilter,
+        status: statusFilter === 'All' ? '' : statusFilter,
+        period: periodFilter,
+        dateFrom: periodFilter === 'Custom' ? dateFrom : '',
+        dateTo: periodFilter === 'Custom' ? dateTo : '',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Downloaded ${filename}`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Excel export failed', 'error');
+    }
+  };
 
   const handleGenerate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,9 +226,23 @@ export const ReportsPage: React.FC = () => {
             Generate, preview, version, and export PDF/Excel operational and candidate reports
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setGenOpen(true)}>
-          Generate New Report
-        </Button>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 1 }}>
+          <Button variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => void downloadExcel('operational', 'operational-evaluation-report.xlsx')}>
+            Operational Excel
+          </Button>
+          <Button variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => void downloadExcel('evaluator-performance', 'evaluator-performance-report.xlsx')}>
+            Evaluator Excel
+          </Button>
+          <Button variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => void downloadExcel('client-wise', 'client-wise-report.xlsx')}>
+            Client Excel
+          </Button>
+          <Button variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => void downloadExcel('feedback', 'feedback-report.xlsx')}>
+            Feedback Excel
+          </Button>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setGenOpen(true)}>
+            Generate New Report
+          </Button>
+        </Box>
       </Box>
 
       <DataTable
@@ -236,6 +296,83 @@ export const ReportsPage: React.FC = () => {
                 <MenuItem key={d.id} value={d.name}>{d.name}</MenuItem>
               ))}
             </TextField>
+            <TextField
+              select
+              size="small"
+              label="Evaluator"
+              value={evaluatorName}
+              onChange={(e) => setEvaluatorName(e.target.value)}
+              sx={{ minWidth: 180 }}
+            >
+              <MenuItem value="">All Evaluators</MenuItem>
+              {evaluators.map((ev) => (
+                <MenuItem key={ev.id} value={ev.name}>{ev.name}</MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              size="small"
+              label="Employee ID"
+              value={employeeIdFilter}
+              onChange={(e) => setEmployeeIdFilter(e.target.value)}
+              sx={{ minWidth: 145 }}
+            />
+            <TextField
+              select
+              size="small"
+              label="Employment"
+              value={employmentTypeFilter}
+              onChange={(e) => setEmploymentTypeFilter(e.target.value)}
+              sx={{ minWidth: 145 }}
+            >
+              <MenuItem value="All">All Types</MenuItem>
+              <MenuItem value="Full-Time">Full-Time</MenuItem>
+              <MenuItem value="Freelance">Freelance</MenuItem>
+            </TextField>
+            <TextField
+              select
+              size="small"
+              label="Status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              sx={{ minWidth: 160 }}
+            >
+              <MenuItem value="All">All Statuses</MenuItem>
+              <MenuItem value="Scheduled">Scheduled</MenuItem>
+              <MenuItem value="In Progress">In Progress</MenuItem>
+              <MenuItem value="Completed">Completed</MenuItem>
+              <MenuItem value="Cancelled">Cancelled</MenuItem>
+              <MenuItem value="Pending Assignment">Pending Assignment</MenuItem>
+              <MenuItem value="Evaluation Requested">Evaluation Requested</MenuItem>
+            </TextField>
+            <TextField
+              select
+              size="small"
+              label="Reporting Period"
+              value={periodFilter}
+              onChange={(e) => setPeriodFilter(e.target.value as typeof periodFilter)}
+              sx={{ minWidth: 150 }}
+            >
+              <MenuItem value="Monthly">Monthly</MenuItem>
+              <MenuItem value="Quarterly">Quarterly</MenuItem>
+              <MenuItem value="Half-Yearly">Half-Yearly</MenuItem>
+              <MenuItem value="Annually">Annually</MenuItem>
+              <MenuItem value="Custom">Custom</MenuItem>
+            </TextField>
+            {periodFilter === 'Custom' && (
+              <DateRangeFilter
+                label="Custom Report Date"
+                appliedFrom={dateFrom}
+                appliedTo={dateTo}
+                onApply={(from, to) => {
+                  setDateFrom(from);
+                  setDateTo(to);
+                }}
+                onClear={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+              />
+            )}
           </>
         }
       />

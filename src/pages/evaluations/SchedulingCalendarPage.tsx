@@ -13,6 +13,7 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  Drawer,
   IconButton,
   MenuItem,
   Paper,
@@ -53,6 +54,7 @@ import {
   WeeklyAvailabilityDto,
 } from '../../types';
 import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
 
 /**
  * Consistent status-based styling ONLY.
@@ -484,6 +486,7 @@ export const SchedulingCalendarPage: React.FC = () => {
 
   const isEvaluator = currentUser?.role === UserRole.EVALUATOR;
   const isAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN || currentUser?.role === UserRole.MAIN_ADMIN;
+  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
 
   const [events, setEvents] = useState<CalendarEventDto[]>([]);
@@ -505,11 +508,14 @@ export const SchedulingCalendarPage: React.FC = () => {
   const [slotReason, setSlotReason] = useState('');
 
   const [evaluatorFilter, setEvaluatorFilter] = useState('All');
+  const [evaluatorSearch, setEvaluatorSearch] = useState('');
   const [clientFilter, setClientFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [skillFilter, setSkillFilter] = useState('');
   const [availabilityFilter, setAvailabilityFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
   const [timezone, setTimezone] = useState(currentUser?.timezone || 'UTC');
   const [showBufferAndAvailability, setShowBufferAndAvailability] = useState(true);
 
@@ -572,17 +578,23 @@ export const SchedulingCalendarPage: React.FC = () => {
   const calendarEvents = useMemo(() => {
     return events
       .filter((ev) => showBufferAndAvailability || ev.eventType === 'interview')
+      .filter((ev) => {
+        const date = ev.start.slice(0, 10);
+        return (!appliedFromDate || date >= appliedFromDate) &&
+          (!appliedToDate || date <= appliedToDate);
+      })
+      .filter((ev) => {
+        const query = evaluatorSearch.trim().toLowerCase();
+        if (!query) return true;
+        return (
+          ev.evaluatorName.toLowerCase().includes(query) ||
+          (ev.candidateName || '').toLowerCase().includes(query) ||
+          (ev.clientName || '').toLowerCase().includes(query)
+        );
+      })
       .map((ev) => {
         const pal = getStatusEventPalette(ev.eventType, ev.status, tokens);
-        // Always include Client Name as text (never client-based colors)
-        const label =
-          ev.eventType === 'interview'
-            ? isAdmin
-              ? `${ev.candidateName || ev.title} · Client: ${ev.clientName} · ${ev.evaluatorName} [${ev.status}]`
-              : `${ev.candidateName || ev.title} · Client: ${ev.clientName} [${ev.status}]`
-            : ev.eventType === 'buffer'
-            ? `${ev.title}${isAdmin ? ` (${ev.evaluatorName})` : ''}`
-            : `${ev.title}${isAdmin ? ` (${ev.evaluatorName})` : ''}`;
+        const label = ev.evaluatorName || ev.title;
 
         return {
           id: ev.id,
@@ -595,7 +607,7 @@ export const SchedulingCalendarPage: React.FC = () => {
           extendedProps: { record: ev },
         };
       });
-  }, [events, showBufferAndAvailability, isAdmin, tokens]);
+  }, [events, showBufferAndAvailability, evaluatorSearch, isAdmin, tokens, appliedFromDate, appliedToDate]);
 
   const handleEventClick: NonNullable<React.ComponentProps<typeof FullCalendar>['eventClick']> = (arg) => {
     const rec = arg.event.extendedProps?.record as CalendarEventDto | undefined;
@@ -745,6 +757,16 @@ export const SchedulingCalendarPage: React.FC = () => {
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 1.75 }}>
           {isAdmin && (
             <TextField
+              size="small"
+              label="Search Evaluator / Candidate / Client"
+              placeholder="Start typing..."
+              value={evaluatorSearch}
+              onChange={(e) => setEvaluatorSearch(e.target.value)}
+              sx={{ minWidth: 245, flex: '1 1 245px' }}
+            />
+          )}
+          {isAdmin && (
+            <TextField
               select
               size="small"
               label="Evaluator View"
@@ -790,13 +812,20 @@ export const SchedulingCalendarPage: React.FC = () => {
             </TextField>
           )}
 
-          <TextField
-            size="small"
-            type="date"
-            label="Jump / Filter Date"
-            slotProps={{ inputLabel: { shrink: true } }}
-            value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
+          <DateRangeFilter
+            label="Schedule Date"
+            appliedFrom={appliedFromDate}
+            appliedTo={appliedToDate}
+            onApply={(from, to) => {
+              setAppliedFromDate(from);
+              setAppliedToDate(to);
+              if (from) setDateFilter(from);
+            }}
+            onClear={() => {
+              setAppliedFromDate('');
+              setAppliedToDate('');
+              setDateFilter('');
+            }}
           />
 
           <TextField select size="small" label="Timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} sx={{ minWidth: 195 }}>
@@ -827,53 +856,193 @@ export const SchedulingCalendarPage: React.FC = () => {
       </Paper>
 
       <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <FullCalendar
-          plugins={[classicThemePlugin, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
-          initialView={isEvaluator ? 'timeGridDay' : 'timeGridWeek'}
-          initialDate={dateFilter || '2026-12-11'}
-          headerToolbar={{
-            left: 'prev,next today',
-            center: 'title',
-            right: 'timeGridDay,timeGridWeek,dayGridMonth,listWeek',
+        <Box
+          sx={{
+            '& .fc': { fontSize: '0.78rem' },
+            '& .fc-toolbar': { mb: 2, alignItems: 'center', gap: 1 },
+            '& .fc-toolbar-chunk': { display: 'flex', alignItems: 'center', gap: 0.75 },
+            '& .fc-toolbar-title': { fontSize: { xs: '1.05rem', md: '1.25rem' }, fontWeight: 800, letterSpacing: '-0.01em' },
+            '& .fc-button': {
+              height: 34,
+              borderRadius: '7px',
+              border: '1px solid var(--color-border)',
+              textTransform: 'none',
+              boxShadow: 'none',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+            },
+            '& .fc-button-primary': {
+              backgroundColor: 'var(--color-bg-card)',
+              borderColor: 'var(--color-border)',
+              color: 'var(--color-text-primary)',
+            },
+            '& .fc-button-primary:hover': {
+              backgroundColor: 'var(--color-bg-subtle)',
+              borderColor: 'var(--color-border)',
+              color: 'var(--color-text-primary)',
+            },
+            '& .fc-button-primary:not(:disabled).fc-button-active': {
+              backgroundColor: 'var(--color-primary)',
+              borderColor: 'var(--color-primary)',
+              color: '#FFFFFF',
+            },
+            '& .fc-today': { backgroundColor: 'color-mix(in srgb, var(--color-primary) 5%, transparent)' },
+            '& .fc-day-today .fc-col-header-cell-cushion': {
+              color: 'var(--color-primary)',
+              fontWeight: 900,
+            },
+            '& .fc-theme-standard td, & .fc-theme-standard th': { borderColor: 'var(--color-border-subtle)' },
+            '& .fc-col-header-cell-cushion': { py: 1, fontSize: '0.75rem', fontWeight: 750, textDecoration: 'none' },
+            '& .fc-timegrid-slot-label-cushion': { fontSize: '0.72rem', color: 'var(--color-text-secondary)' },
+            '& .fc-event': {
+              borderRadius: '6px',
+              borderLeftWidth: '3px',
+              boxShadow: '0 1px 4px rgba(31, 24, 27, 0.10)',
+              cursor: 'pointer',
+              overflow: 'hidden',
+            },
+            '& .fc-timegrid-event': { margin: '1px 3px' },
+            '& .fc-event-main': { minWidth: 0, overflow: 'hidden' },
+            '& .fc-event-title': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
           }}
-          height={640}
-          timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
-          events={calendarEvents}
-          eventClick={handleEventClick}
-        />
+        >
+          <FullCalendar
+            plugins={[classicThemePlugin, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
+            initialView={isEvaluator ? 'timeGridDay' : 'timeGridWeek'}
+            initialDate={dateFilter || new Date()}
+            nowIndicator
+            headerToolbar={{
+              left: 'prev,next today',
+              center: 'title',
+              right: 'timeGridDay,timeGridWeek,dayGridMonth,listWeek',
+            }}
+            height={640}
+            timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
+            events={calendarEvents}
+            eventClick={handleEventClick}
+            eventContent={(arg) => {
+              const rec = arg.event.extendedProps?.record as CalendarEventDto | undefined;
+              if (!rec) return null;
+              const evaluatorName = rec.evaluatorName || arg.event.title;
+              const status = rec.eventType === 'buffer'
+                ? 'Buffer'
+                : rec.eventType === 'available'
+                ? 'Available'
+                : rec.eventType === 'unavailable' || rec.eventType === 'leave' || rec.eventType === 'holiday'
+                ? 'Unavailable'
+                : rec.status;
+
+              return (
+                <Box sx={{ px: 0.45, py: 0.25, minWidth: 0, lineHeight: 1.1, overflow: 'hidden' }}>
+                  <Typography
+                    component="div"
+                    sx={{ fontSize: '0.69rem', fontWeight: 900, lineHeight: 1.12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  >
+                    {evaluatorName}
+                  </Typography>
+                  {rec.eventType === 'interview' && (
+                    <Typography
+                      component="div"
+                      sx={{ mt: 0.15, fontSize: '0.62rem', lineHeight: 1.15, opacity: 0.92, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    >
+                      {rec.candidateName || 'Candidate'} · {rec.clientName || 'Client'}
+                    </Typography>
+                  )}
+                  <Typography
+                    component="div"
+                    sx={{ mt: 0.15, fontSize: '0.61rem', lineHeight: 1.1, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  >
+                    {arg.timeText}{status ? ` · ${status}` : ''}
+                  </Typography>
+                </Box>
+              );
+            }}
+          />
+        </Box>
       </Paper>
 
-      <Dialog open={Boolean(selectedEvent)} onClose={() => setSelectedEvent(null)} maxWidth="sm" fullWidth>
+      <Drawer
+        anchor="right"
+        open={Boolean(selectedEvent)}
+        onClose={() => setSelectedEvent(null)}
+        slotProps={{ paper: { sx: { width: { xs: '94vw', sm: 440 }, p: 0 } } }}
+      >
         {selectedEvent && (
-          <>
-            <DialogTitle sx={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>{selectedEvent.candidateName || selectedEvent.title}</span>
-              <StatusBadge status={selectedEvent.status} />
-            </DialogTitle>
-            <DialogContent>
-              {selectedEvent.clientName && (
-                <Chip label={`Client: ${selectedEvent.clientName}`} sx={{ mb: 1.5, fontWeight: 700 }} />
+          <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ px: 3, py: 2.5, borderBottom: '1px solid var(--color-border)' }}>
+              <Typography variant="overline" sx={{ color: 'var(--color-primary)', fontWeight: 900, letterSpacing: '0.08em' }}>
+                {selectedEvent.eventType === 'interview' ? 'Interview Schedule' : selectedEvent.eventType === 'buffer' ? 'Interview Buffer' : 'Availability Slot'}
+              </Typography>
+              <Typography variant="h5" sx={{ mt: 0.25, fontWeight: 900, lineHeight: 1.2 }}>
+                {selectedEvent.evaluatorName}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                {selectedEvent.evaluatorAvailabilityStatus} · {selectedEvent.evaluatorTimezone}
+              </Typography>
+              <Box sx={{ mt: 1.25 }}>
+                <StatusBadge status={selectedEvent.status} size="md" />
+              </Box>
+            </Box>
+
+            <Box sx={{ px: 3, py: 2.25, display: 'flex', flexDirection: 'column', gap: 2, overflowY: 'auto' }}>
+              {selectedEvent.eventType === 'interview' && (
+                <Box sx={{ p: 1.5, borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)', border: '1px solid var(--color-border-subtle)' }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>Candidate</Typography>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>{selectedEvent.candidateName || 'Not assigned'}</Typography>
+                  {selectedEvent.clientName && (
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>
+                      {selectedEvent.clientName}
+                    </Typography>
+                  )}
+                </Box>
               )}
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-                Evaluator: <strong>{selectedEvent.evaluatorName}</strong>
-                {selectedEvent.appliedPosition ? ` · Position: ${selectedEvent.appliedPosition}` : ''}
-              </Typography>
-              <Typography variant="body2" className="font-mono-tabular" sx={{ mb: 1.5 }}>
-                {formatDateTime(selectedEvent.start, timezone)} – {formatDateTime(selectedEvent.end, timezone)}
-              </Typography>
+
+              {selectedEvent.appliedPosition && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Job Role</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{selectedEvent.appliedPosition}</Typography>
+                </Box>
+              )}
+
+              <Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Interview Timing</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 800 }}>
+                  {formatDateTime(selectedEvent.start, timezone)}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Ends {formatDateTime(selectedEvent.end, timezone)}
+                </Typography>
+              </Box>
+
+              {selectedEvent.durationMins && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Duration</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{selectedEvent.durationMins} minutes</Typography>
+                </Box>
+              )}
+
+              {selectedEvent.clientName && selectedEvent.eventType !== 'interview' && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Client</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{selectedEvent.clientName}</Typography>
+                </Box>
+              )}
+
               {selectedEvent.meetingPlatform && (
-                <Alert severity="info" sx={{ mb: 1.5 }}>
-                  Platform: <strong>{selectedEvent.meetingPlatform}</strong>
-                  <br />
-                  Link: {selectedEvent.meetingLink || 'Not configured — enter manual link in Interview Management'}
+                <Alert severity="info" sx={{ borderRadius: '8px' }}>
+                  <Typography variant="caption" sx={{ display: 'block', fontWeight: 800 }}>Meeting Platform</Typography>
+                  {selectedEvent.meetingPlatform}
+                  <Typography variant="caption" sx={{ display: 'block', mt: 0.35 }}>
+                    {selectedEvent.meetingLink || 'Manual meeting link not configured'}
+                  </Typography>
                 </Alert>
               )}
 
-              {isAdmin && selectedEvent.interviewId && rescheduleMode && (
+              {isAdmin && !isEvaluatorAdmin && selectedEvent.interviewId && rescheduleMode && (
                 <>
-                  <Divider sx={{ my: 2 }} />
-                  <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25 }}>
-                    Reschedule Interview (with automatic buffer re-check)
+                  <Divider />
+                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                    Reschedule Interview
                   </Typography>
                   <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
                     <TextField label="Date" type="date" size="small" slotProps={{ inputLabel: { shrink: true } }} value={newDate} onChange={(e) => setNewDate(e.target.value)} />
@@ -887,10 +1056,11 @@ export const SchedulingCalendarPage: React.FC = () => {
                   </Box>
                 </>
               )}
-            </DialogContent>
-            <DialogActions sx={{ px: 3, pb: 2.5 }}>
+            </Box>
+
+            <Box sx={{ mt: 'auto', p: 2.25, borderTop: '1px solid var(--color-border)', display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1 }}>
               <Button onClick={() => setSelectedEvent(null)}>Close</Button>
-              {selectedEvent.interviewId && (
+              {selectedEvent.interviewId && !isEvaluatorAdmin && (
                 <Button
                   variant="outlined"
                   onClick={() => {
@@ -901,20 +1071,20 @@ export const SchedulingCalendarPage: React.FC = () => {
                   Open Interview Workspace
                 </Button>
               )}
-              {isAdmin && selectedEvent.interviewId && !rescheduleMode && (
+              {isAdmin && !isEvaluatorAdmin && selectedEvent.interviewId && !rescheduleMode && (
                 <Button variant="contained" onClick={() => setRescheduleMode(true)}>
                   Reschedule
                 </Button>
               )}
-              {isAdmin && selectedEvent.interviewId && rescheduleMode && (
+              {isAdmin && !isEvaluatorAdmin && selectedEvent.interviewId && rescheduleMode && (
                 <Button variant="contained" onClick={handleSaveReschedule}>
                   Save Reschedule
                 </Button>
               )}
-            </DialogActions>
-          </>
+            </Box>
+          </Box>
         )}
-      </Dialog>
+      </Drawer>
 
       {isEvaluator && myProfile && (
         <Paper sx={{ p: 2, mt: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>

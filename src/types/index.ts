@@ -27,6 +27,7 @@ export type EvaluationStatus =
   | 'Feedback Submitted'
   | 'Under Review'
   | 'Correction Required'
+  | 'Additional Information Requested'
   | 'Approved'
   | 'Report Generated'
   | 'Completed'
@@ -123,6 +124,8 @@ export interface Evaluator {
   availableToday: boolean;
   bio: string;
   timesheetAccess: TimesheetAccess;
+  candidateSwitchPermission?: boolean;
+  candidateSwitchPermission?: boolean;
   timesheetAccessUpdatedBy?: string;
   timesheetAccessUpdatedAt?: string;
 }
@@ -241,7 +244,7 @@ export interface FeedbackVersion {
   strengths: string;
   areasOfImprovement: string;
   additionalComments: string;
-  reviewAction?: 'Approved' | 'Returned for Correction';
+  reviewAction?: 'Approved' | 'Returned for Correction' | 'Additional Information Requested';
   reviewerName?: string;
   reviewComments?: string;
   reviewedAt?: string;
@@ -257,7 +260,7 @@ export interface FeedbackRecord {
   department: string;
   market: MarketType;
   clientName: string;
-  status: 'Draft' | 'Feedback Submitted' | 'Under Review' | 'Correction Required' | 'Approved';
+  status: 'Draft' | 'Feedback Submitted' | 'Under Review' | 'Correction Required' | 'Additional Information Requested' | 'Approved';
   currentVersion: number;
   versions: FeedbackVersion[];
   isLocked: boolean;
@@ -276,7 +279,14 @@ export interface ReportRecord {
     | 'Market-wise Report'
     | 'Monthly Evaluation Report'
     | 'Freelancer Billing Report'
-    | 'Audit Report';
+    | 'Audit Report'
+    | 'Client-wise Evaluation Report'
+    | 'Slot-wise Interview Report'
+    | 'Interview Completion Report'
+    | 'Evaluator Allocation and Utilization Report'
+    | 'Team-wise Evaluation Report'
+    | 'Approved Evaluation Report'
+    | 'Pending Approval Report';
   evaluationId?: string;
   candidateName?: string;
   department: string;
@@ -496,6 +506,7 @@ export interface AvailabilitySlotDto {
 
 export interface EvaluatorProfileDto {
   id: string;
+  createdAt?: string;
   userId: string;
   active: boolean;
   employeeId: string;
@@ -505,6 +516,13 @@ export interface EvaluatorProfileDto {
   department: string;
   team: string;
   market: MarketType;
+  employmentType: 'Full-Time' | 'Freelance';
+  workingShift: 'Domestic Day Shift' | 'US/UK Night Shift' | 'Custom Shift';
+  highestQualification: string;
+  specialization: string;
+  certifications: string[];
+  maxInterviewsPerDay: number;
+  profileStatus: 'Active' | 'Inactive';
   timezone: string;
   overallExperienceYears: number;
   expertiseLevel: ExpertiseLevel;
@@ -542,6 +560,7 @@ export interface CandidateDto {
   preferredTime: string;
   jobDescription: string;
   resumeName: string;
+  resumeUrl?: string;
   resumeText: string;
   hasResumeFile: boolean;
   recruiterName: string;
@@ -559,6 +578,11 @@ export interface CandidateDto {
   primarySkills: string[];
   secondarySkills: string[];
   requiredSkillsets: Array<{ skillName: string; isPrimary: boolean; minExperienceYears: number }>;
+  submissionHeld?: boolean;
+  holdReason?: string;
+  heldByName?: string;
+  heldAt?: string;
+  holdHistory?: Array<{ id: string; action: 'Held' | 'Released'; reason: string; performedByName: string; performedAt: string }>;
 }
 
 export interface EvaluatorRecommendationDto {
@@ -594,6 +618,7 @@ export interface InterviewDto {
   candidateEmail: string;
   candidatePhone: string;
   resumeName: string;
+  resumeUrl: string | null;
   resumeText: string;
   jobDescription: string;
   department: string;
@@ -743,4 +768,5 @@ export interface ClientDto {
   activeRoles: number;
   candidateCount?: number;
   interviewCount?: number;
+  displayColor?: string;
 }

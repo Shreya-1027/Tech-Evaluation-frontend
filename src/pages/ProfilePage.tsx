@@ -8,7 +8,6 @@ import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, ExpertiseLevel, ROLE_
 import { PageTransition } from '../components/PageTransition';
 import { EditableProfile, saveUserProfile } from '../services/profileStorage';
 import { evaluatorsApi } from '../services/apiClient';
-import { SkillsetManagementPage } from './evaluators/SkillsetManagementPage';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -137,11 +136,11 @@ export const ProfilePage: React.FC = () => {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            {isEvaluator ? 'Profile & Skillsets' : 'My Profile & Preferences'}
+            {isEvaluator ? 'Evaluator Profile' : 'My Profile & Preferences'}
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             {isEvaluator
-              ? 'Manage your evaluator profile, working hours, timezone, availability status, and technical skillsets.'
+              ? 'Manage your evaluator profile, working hours, timezone, and availability status.'
               : 'Manage your evaluator profile, working hours, timezone, availability status, and technical expertise.'}
           </Typography>
         </Box>
@@ -323,11 +322,6 @@ export const ProfilePage: React.FC = () => {
         </Box>
       </Paper>
 
-      {isEvaluator && (
-        <Box sx={{ maxWidth: 1020, mt: 3 }}>
-          <SkillsetManagementPage embedded />
-        </Box>
-      )}
     </PageTransition>
   );
 };
