@@ -17,6 +17,7 @@ import {
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
@@ -29,6 +30,7 @@ import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { FileUploadField } from '../../components/FileUploadField';
 import { candidatesApi, clientsApi } from '../../services/apiClient';
 import { CandidateDto, ClientDto, MarketType, UserRole } from '../../types';
@@ -253,15 +255,20 @@ export const CandidatesPage: React.FC = () => {
   const routerLocation = useRouterLocation();
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const { showToast } = useToast();
+  const canRegisterCandidates = currentUser?.role === UserRole.MAIN_ADMIN ||
+    currentUser?.role === UserRole.RECRUITER;
 
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
   const [clients, setClients] = useState<ClientDto[]>([]);
   const [clientFilter, setClientFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
 
   // Add / Edit Candidate Dialog
   const [formOpen, setFormOpen] = useState(false);
   const [resumePreview, setResumePreview] = useState<CandidateDto | null>(null);
+  const [jdPreview, setJdPreview] = useState<CandidateDto | null>(null);
   const [editing, setEditing] = useState<CandidateDto | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -291,6 +298,34 @@ export const CandidatesPage: React.FC = () => {
   const [formError, setFormError] = useState('');
   const extractionRun = React.useRef(0);
   const jdExtractionRun = React.useRef(0);
+  const [holdCandidate, setHoldCandidate] = useState<CandidateDto | null>(null);
+  const [holdReason, setHoldReason] = useState('');
+
+  const handleHold = async () => {
+    if (!holdCandidate || !holdReason.trim()) {
+      showToast('A submission hold reason is required', 'error');
+      return;
+    }
+    try {
+      await candidatesApi.holdSubmission(holdCandidate.id, holdReason.trim());
+      showToast(`Submission held for ${holdCandidate.name}`, 'success');
+      setHoldCandidate(null);
+      setHoldReason('');
+      await loadData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to hold submission', 'error');
+    }
+  };
+
+  const handleRelease = async (candidate: CandidateDto) => {
+    try {
+      await candidatesApi.releaseSubmission(candidate.id);
+      showToast(`Submission released for ${candidate.name}`, 'success');
+      await loadData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to release submission', 'error');
+    }
+  };
 
   const loadData = useCallback(async () => {
     try {
@@ -313,13 +348,16 @@ export const CandidatesPage: React.FC = () => {
     return candidates.filter((c) => {
       if (clientFilter !== 'All' && c.clientId !== clientFilter) return false;
       if (!isAdmin && statusFilter !== 'All' && c.evaluationStatus !== statusFilter) return false;
+      if (appliedFromDate && c.createdDate.slice(0, 10) < appliedFromDate) return false;
+      if (appliedToDate && c.createdDate.slice(0, 10) > appliedToDate) return false;
       return true;
     });
-  }, [candidates, clientFilter, isAdmin, statusFilter]);
+  }, [candidates, clientFilter, isAdmin, statusFilter, appliedFromDate, appliedToDate]);
 
   const openAddDialog = () => {
     extractionRun.current += 1;
     jdExtractionRun.current += 1;
+    if (!canRegisterCandidates) return;
     setEditing(null);
     setName('');
     setEmail('');
@@ -680,16 +718,6 @@ export const CandidatesPage: React.FC = () => {
       render: (r) => <Typography variant="body2">{r.recruiterName || '?'}</Typography>,
     },
     {
-      id: 'jd',
-      label: 'Job Description',
-      minWidth: 230,
-      render: (r) => (
-        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          {r.jobDescription || '?'}
-        </Typography>
-      ),
-    },
-    {
       id: 'skills',
       label: 'Required Skillsets',
       minWidth: 220,
@@ -716,22 +744,43 @@ export const CandidatesPage: React.FC = () => {
     {
       id: 'resume',
       label: 'Resume',
-      render: (r) => r.resumeName ? (
-        <Button
-          size="small"
-          onClick={() => {
-            if (r.hasResumeFile) {
-              void downloadResume(r);
-            } else {
-              setResumePreview(r);
-            }
-          }}
-          sx={{ p: 0, textAlign: 'left', textDecoration: 'underline', overflowWrap: 'anywhere' }}
-        >
-          {r.resumeName}
+      render: (r) => (
+        r.resumeName ? (
+          <Button
+            size="small"
+            onClick={() => {
+              if (r.hasResumeFile) {
+                void downloadResume(r);
+              } else if (r.resumeUrl) {
+                window.open(r.resumeUrl, '_blank', 'noopener,noreferrer');
+              } else {
+                setResumePreview(r);
+              }
+            }}
+            sx={{
+              p: 0,
+              textAlign: 'left',
+              textDecoration: 'underline',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {r.resumeName}
+          </Button>
+        ) : (
+          <Typography variant="caption" color="text.secondary">
+            Resume: Not uploaded
+          </Typography>
+        )
+      ),
+    },
+    {
+      id: 'jd',
+      label: 'Job Description (JD)',
+      minWidth: 130,
+      render: (r) => (
+        <Button size="small" variant="outlined" onClick={() => setJdPreview(r)}>
+          View JD
         </Button>
-      ) : (
-        <Typography variant="caption" color="text.secondary">No resume</Typography>
       ),
     },
     {
@@ -746,7 +795,14 @@ export const CandidatesPage: React.FC = () => {
     {
       id: 'status',
       label: 'Interview Status',
-      render: (r) => <StatusBadge status={r.evaluationStatus} />,
+      render: (r) => (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          <StatusBadge status={r.evaluationStatus} />
+          {r.submissionHeld && (
+            <Chip size="small" color="error" label={`Submission Held · ${r.heldByName || 'Admin'}`} />
+          )}
+        </Box>
+      ),
     },
     {
       id: 'actions',
@@ -768,6 +824,41 @@ export const CandidatesPage: React.FC = () => {
               <EditOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
+{!isAdmin && (
+  <>
+    {r.submissionHeld ? (
+      <Button
+        size="small"
+        variant="outlined"
+        color="success"
+        onClick={() => void handleRelease(r)}
+      >
+        Release Hold
+      </Button>
+    ) : (
+      <Button
+        size="small"
+        variant="outlined"
+        color="error"
+        onClick={() => {
+          setHoldReason(r.holdReason || '');
+          setHoldCandidate(r);
+        }}
+      >
+        Hold Submission
+      </Button>
+    )}
+
+    <Button
+      size="small"
+      variant="contained"
+      startIcon={<AutoAwesomeOutlinedIcon fontSize="small" />}
+      onClick={() => navigate(`/matching?candidateId=${r.id}`)}
+    >
+      Match
+    </Button>
+  </>
+)}
         </Box>
       ),
     },
@@ -784,60 +875,151 @@ export const CandidatesPage: React.FC = () => {
             {isAdmin ? 'Review candidate details submitted by recruiters' : 'Register candidates, analyze required skills, and launch evaluator matching'}
           </Typography>
         </Box>
-        {currentUser?.role === UserRole.RECRUITER && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
-            Add Candidate
-          </Button>
-        )}
-      </Box>
 
-      <DataTable
-        rows={filteredCandidates}
-        columns={columns.filter(({ id }) => isAdmin
-          ? id !== 'evaluator' && id !== 'status'
-          : id !== 'location' && id !== 'recruiter' && id !== 'jd')}
-        getRowId={(r) => r.id}
-        searchPlaceholder="Search candidate, client, position, or skillset..."
-        searchFilter={(r, q) =>
-          r.name.toLowerCase().includes(q) ||
-          r.clientName.toLowerCase().includes(q) ||
-          r.appliedPosition.toLowerCase().includes(q) ||
-          (isAdmin && [r.location, r.recruiterName, r.jobDescription, r.resumeName].some((value) => value?.toLowerCase().includes(q))) ||
-          [...r.primarySkills, ...r.secondarySkills].some((s) => s.toLowerCase().includes(q))
-        }
-        toolbarExtras={
-          <Box sx={{ display: 'flex', gap: 1.25 }}>
-            <TextField select size="small" label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} sx={{ minWidth: 180 }}>
-              <MenuItem value="All">All Clients</MenuItem>
-              {clients.map((cl) => (
-                <MenuItem key={cl.id} value={cl.id}>{cl.name}</MenuItem>
-              ))}
-            </TextField>
-            {!isAdmin && <TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 170 }}>
-              {['All', 'Evaluation Requested', 'Pending Assignment', 'Scheduled', 'In Progress', 'Completed', 'Cancelled'].map((st) => (
-                <MenuItem key={st} value={st}>{st}</MenuItem>
-              ))}
-            </TextField>}
-          </Box>
-        }
+{canRegisterCandidates && (
+  <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
+    Add Candidate
+  </Button>
+)}
+</Box>
+
+<DataTable
+  rows={filteredCandidates}
+  columns={columns.filter(({ id }) => isAdmin
+    ? id !== 'evaluator' && id !== 'status'
+    : id !== 'location' && id !== 'recruiter' && id !== 'jd')}
+  getRowId={(r) => r.id}
+  searchPlaceholder="Search candidate, client, position, or skillset..."
+  searchFilter={(r, q) =>
+    r.name.toLowerCase().includes(q) ||
+    r.clientName.toLowerCase().includes(q) ||
+    r.appliedPosition.toLowerCase().includes(q) ||
+    (isAdmin && [r.location, r.recruiterName, r.jobDescription, r.resumeName].some((value) => value?.toLowerCase().includes(q))) ||
+    [...r.primarySkills, ...r.secondarySkills].some((s) => s.toLowerCase().includes(q))
+  }
+  toolbarExtras={
+    <Box sx={{ display: 'flex', gap: 1.25 }}>
+      <TextField select size="small" label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} sx={{ minWidth: 180 }}>
+        <MenuItem value="All">All Clients</MenuItem>
+        {clients.map((cl) => (
+          <MenuItem key={cl.id} value={cl.id}>{cl.name}</MenuItem>
+        ))}
+      </TextField>
+
+      {!isAdmin && (
+        <TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 170 }}>
+          {['All', 'Evaluation Requested', 'Pending Assignment', 'Scheduled', 'In Progress', 'Completed', 'Cancelled'].map((st) => (
+            <MenuItem key={st} value={st}>{st}</MenuItem>
+          ))}
+        </TextField>
+      )}
+      <DateRangeFilter
+        label="Registration Date"
+        appliedFrom={appliedFromDate}
+        appliedTo={appliedToDate}
+        onApply={(from, to) => {
+          setAppliedFromDate(from);
+          setAppliedToDate(to);
+        }}
+        onClear={() => {
+          setAppliedFromDate('');
+          setAppliedToDate('');
+        }}
       />
+    </Box>
+  }
+/>
 
-      <Dialog open={Boolean(resumePreview)} onClose={() => setResumePreview(null)} maxWidth="sm" fullWidth aria-labelledby="resume-preview-title">
-        <DialogTitle id="resume-preview-title">{resumePreview?.resumeName}</DialogTitle>
-        <DialogContent>
-          {resumePreview?.resumeText && (
-            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 2 }}>
-              {resumePreview.resumeText}
-            </Typography>
-          )}
-          <Typography variant="body2" color="text.secondary">
-            The original resume file is unavailable for this record.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setResumePreview(null)}>Close</Button>
-        </DialogActions>
-      </Dialog>
+{/* Resume Preview Dialog - Upstream change */}
+<Dialog
+  open={Boolean(resumePreview)}
+  onClose={() => setResumePreview(null)}
+  maxWidth="sm"
+  fullWidth
+  aria-labelledby="resume-preview-title"
+>
+  <DialogTitle id="resume-preview-title">
+    {resumePreview?.resumeName}
+  </DialogTitle>
+  <DialogContent>
+    {resumePreview?.resumeText && (
+      <Typography
+        variant="body2"
+        sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 2 }}
+      >
+        {resumePreview.resumeText}
+      </Typography>
+    )}
+    <Typography variant="body2" color="text.secondary">
+      The original resume file is unavailable for this record.
+    </Typography>
+  </DialogContent>
+  <DialogActions>
+    <Button onClick={() => setResumePreview(null)}>Close</Button>
+  </DialogActions>
+</Dialog>
+
+<Dialog
+  open={Boolean(jdPreview)}
+  onClose={() => setJdPreview(null)}
+  maxWidth="md"
+  fullWidth
+  aria-labelledby="jd-preview-title"
+>
+  <DialogTitle id="jd-preview-title" sx={{ fontWeight: 700 }}>
+    Job Description — {jdPreview?.appliedPosition || jdPreview?.name || 'Candidate'}
+  </DialogTitle>
+  <DialogContent dividers>
+    {jdPreview?.jobDescription ? (
+      <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.7 }}>
+        {jdPreview.jobDescription}
+      </Typography>
+    ) : (
+      <Typography variant="body2" color="text.secondary">
+        No job description has been recorded for this candidate.
+      </Typography>
+    )}
+  </DialogContent>
+  <DialogActions>
+    <Button onClick={() => setJdPreview(null)}>Close</Button>
+  </DialogActions>
+</Dialog>
+
+{/* Hold Submission Dialog - Stashed change */}
+<Dialog
+  open={Boolean(holdCandidate)}
+  onClose={() => setHoldCandidate(null)}
+  maxWidth="xs"
+  fullWidth
+>
+  <DialogTitle sx={{ fontWeight: 700 }}>
+    Hold Evaluator Submission
+  </DialogTitle>
+  <DialogContent sx={{ pt: '12px !important' }}>
+    {holdCandidate && (
+      <TextField
+        label="Restriction Reason"
+        value={holdReason}
+        onChange={(e) => setHoldReason(e.target.value)}
+        multiline
+        minRows={3}
+        fullWidth
+        required
+        helperText={`Candidate: ${holdCandidate.name}`}
+      />
+    )}
+  </DialogContent>
+  <DialogActions sx={{ px: 3, pb: 2.5 }}>
+    <Button onClick={() => setHoldCandidate(null)}>Cancel</Button>
+    <Button
+      variant="contained"
+      color="error"
+      onClick={() => void handleHold()}
+    >
+      Apply Hold
+    </Button>
+  </DialogActions>
+</Dialog>
 
       <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="sm" fullWidth>
         <form onSubmit={handleSave}>
@@ -1090,3 +1272,4 @@ export const CandidatesPage: React.FC = () => {
     </PageTransition>
   );
 };
+

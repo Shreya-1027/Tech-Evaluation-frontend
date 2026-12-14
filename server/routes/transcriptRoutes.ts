@@ -13,6 +13,26 @@ import { generateId } from '../utils/crypto.ts';
 
 export const transcriptRouter = express.Router();
 
+function ensureTranscriptRecord(interviewId: string) {
+  const db = getDb();
+  const existing = db.prepare('SELECT id FROM interview_transcripts WHERE interview_id = ?').get(interviewId);
+  if (existing) return;
+
+  const interview = db
+    .prepare('SELECT candidate_id, evaluator_id FROM interview_schedules WHERE id = ?')
+    .get(interviewId) as { candidate_id: string; evaluator_id: string | null } | undefined;
+  if (!interview) return;
+
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO interview_transcripts (
+      id, interview_id, candidate_id, evaluator_id, provider, status,
+      consent_obtained, raw_utterances_json, summary_notes, edit_history_json,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, 'diarized-engine', 'Pending', 0, '[]', '', '[]', ?, ?)
+  `).run(generateId('TR'), interviewId, interview.candidate_id, interview.evaluator_id, now, now);
+}
+
 function canAccessInterviewTranscript(req: express.Request, interviewId: string): { ok: boolean; status: number; error?: string } {
   const db = getDb();
   const row = db
@@ -55,7 +75,17 @@ transcriptRouter.get('/', requireAuth, (req, res) => {
 
   sql += ' ORDER BY t.updated_at DESC';
   const rows = db.prepare(sql).all(...params) as Array<{ interview_id: string }>;
-  let bundles = rows.map((r) => getTranscriptBundle(r.interview_id)).filter((b): b is NonNullable<typeof b> => Boolean(b));
+  if (user.role === 'EVALUATOR' && user.evaluatorId) {
+    const interviewRows = db
+      .prepare("SELECT id FROM interview_schedules WHERE evaluator_id = ?")
+      .all(user.evaluatorId) as Array<{ id: string }>;
+    interviewRows.forEach((row) => ensureTranscriptRecord(row.id));
+  } else if (isAdminRole(user.role)) {
+    const interviewRows = db.prepare('SELECT id FROM interview_schedules').all() as Array<{ id: string }>;
+    interviewRows.forEach((row) => ensureTranscriptRecord(row.id));
+  }
+  const refreshedRows = db.prepare(sql).all(...params) as Array<{ interview_id: string }>;
+  let bundles = refreshedRows.map((r) => getTranscriptBundle(r.interview_id)).filter((b): b is NonNullable<typeof b> => Boolean(b));
 
   if (q) {
     bundles = bundles.filter((b) => {
@@ -84,6 +114,7 @@ transcriptRouter.get('/:interviewId', requireAuth, (req, res) => {
     return;
   }
 
+  ensureTranscriptRecord(interviewId);
   const bundle = getTranscriptBundle(interviewId);
   if (!bundle) {
     res.status(404).json({ error: 'Transcript not found.' });
@@ -127,6 +158,13 @@ transcriptRouter.post('/:interviewId/process', requireAuth, async (req, res) => 
 
   if (!meta) {
     res.status(404).json({ error: 'Interview not found.' });
+    return;
+  }
+  const transcriptState = db
+    .prepare('SELECT status FROM interview_transcripts WHERE interview_id = ?')
+    .get(interviewId) as { status: string } | undefined;
+  if (transcriptState?.status === 'Finalized') {
+    res.status(409).json({ error: 'This interview transcript is finalized and cannot be modified.' });
     return;
   }
 
@@ -212,16 +250,20 @@ transcriptRouter.post('/:interviewId/questions', requireAuth, (req, res) => {
   const db = getDb();
   const tr = db
     .prepare(
-      `SELECT t.id, ep.name as evaluator_name, c.name as candidate_name
+      `SELECT t.id, t.status, ep.name as evaluator_name, c.name as candidate_name
        FROM interview_transcripts t
        JOIN candidates c ON c.id = t.candidate_id
        LEFT JOIN evaluator_profiles ep ON ep.id = t.evaluator_id
        WHERE t.interview_id = ?`
     )
-    .get(interviewId) as { id: string; evaluator_name: string | null; candidate_name: string } | undefined;
+    .get(interviewId) as { id: string; status: string; evaluator_name: string | null; candidate_name: string } | undefined;
 
   if (!tr) {
     res.status(404).json({ error: 'Transcript not found.' });
+    return;
+  }
+  if (tr.status === 'Finalized') {
+    res.status(409).json({ error: 'Questions cannot be added to a finalized transcript.' });
     return;
   }
 
@@ -309,10 +351,14 @@ transcriptRouter.patch('/:interviewId/questions/:questionId', requireAuth, (req,
 
   const db = getDb();
   const tr = db
-    .prepare('SELECT id, edit_history_json, candidate_id FROM interview_transcripts WHERE interview_id = ?')
-    .get(interviewId) as { id: string; edit_history_json: string; candidate_id: string } | undefined;
+    .prepare('SELECT id, status, edit_history_json, candidate_id FROM interview_transcripts WHERE interview_id = ?')
+    .get(interviewId) as { id: string; status: string; edit_history_json: string; candidate_id: string } | undefined;
   if (!tr) {
     res.status(404).json({ error: 'Transcript not found.' });
+    return;
+  }
+  if (tr.status === 'Finalized') {
+    res.status(409).json({ error: 'This interview transcript is finalized and cannot be edited.' });
     return;
   }
 

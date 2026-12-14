@@ -26,10 +26,29 @@ export function runMigrations(): void {
 
   for (const file of files) {
     if (applied.has(file)) continue;
-    const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
+    const rawSql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
+    const cleaned = rawSql
+      .split(/\r?\n/)
+      .filter((line) => !line.trim().startsWith('--'))
+      .join('\n');
+    const statements = cleaned
+      .split(/;\s*(?:\r?\n|$)/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
     db.exec('BEGIN;');
     try {
-      db.exec(sql);
+      for (const stmt of statements) {
+        const alterMatch = stmt.match(/^ALTER\s+TABLE\s+([a-zA-Z_][a-zA-Z0-9_]*)\s+ADD\s+COLUMN\s+([a-zA-Z_][a-zA-Z0-9_]*)\b/i);
+        if (alterMatch) {
+          const [, tableName, colName] = alterMatch;
+          const cols = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>;
+          if (cols.some((c) => c.name.toLowerCase() === colName.toLowerCase())) {
+            continue;
+          }
+        }
+        db.exec(`${stmt};`);
+      }
       db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(
         file,
         new Date().toISOString()
@@ -276,6 +295,62 @@ export function seedInitialData(): void {
         markets: ['Domestic'],
         mfa: 0,
       },
+      {
+        id: 'USR-EV06',
+        name: 'Aisha Khan',
+        email: 'aisha.khan@sylvaeval.com',
+        username: 'aisha.evaluator',
+        role: 'EVALUATOR',
+        initials: 'AK',
+        phone: '+971 50 555 0142',
+        timezone: 'Asia/Dubai',
+        depts: ['Backend Engineering'],
+        clients: ['Infosys', 'Solis Energy Grid'],
+        markets: ['Domestic'],
+        mfa: 0,
+      },
+      {
+        id: 'USR-EV07',
+        name: 'Oliver Grant',
+        email: 'oliver.grant@sylvaeval.com',
+        username: 'oliver.evaluator',
+        role: 'EVALUATOR',
+        initials: 'OG',
+        phone: '+44 20 7946 0718',
+        timezone: 'Europe/London',
+        depts: ['Quality & Security'],
+        clients: ['Veridian Financial', 'Morgan Stanley'],
+        markets: ['UK', 'US'],
+        mfa: 0,
+      },
+      {
+        id: 'USR-EV08',
+        name: 'Rina Patel',
+        email: 'rina.patel@sylvaeval.com',
+        username: 'rina.evaluator',
+        role: 'EVALUATOR',
+        initials: 'RP',
+        phone: '+91 99876 22145',
+        timezone: 'Asia/Kolkata',
+        depts: ['Data & Analytics'],
+        clients: ['Solis Energy Grid', 'Infosys'],
+        markets: ['Domestic'],
+        mfa: 0,
+      },
+      {
+        id: 'USR-EV09',
+        name: 'Kavita Iyer',
+        email: 'kavita.iyer@sylvaeval.com',
+        username: 'kavita.evaluator',
+        role: 'EVALUATOR',
+        initials: 'KI',
+        phone: '+91 98220 55412',
+        timezone: 'Asia/Kolkata',
+        depts: ['Cloud Infrastructure'],
+        clients: ['Solis Energy Grid', 'Infosys'],
+        markets: ['Domestic'],
+        mfa: 0,
+      },
     ];
 
     const insertUser = db.prepare(`
@@ -424,6 +499,94 @@ export function seedInitialData(): void {
           { id: 'ES-24', name: 'Generative AI', cat: 'Data & AI', exp: 3, level: 'Advanced', primary: 1, rank: 3 },
           { id: 'ES-25', name: 'Python', cat: 'Backend', exp: 8, level: 'Expert', primary: 0, rank: 4 },
           { id: 'ES-26', name: 'Data Engineering', cat: 'Data & AI', exp: 6, level: 'Advanced', primary: 0, rank: 5 },
+        ],
+      },
+      {
+        id: 'EV-06',
+        userId: 'USR-EV06',
+        employeeId: 'EMP-TE-106',
+        name: 'Aisha Khan',
+        email: 'aisha.khan@sylvaeval.com',
+        contactNumber: '+971 50 555 0142',
+        department: 'Backend Engineering',
+        team: 'Distributed Systems',
+        market: 'Domestic',
+        timezone: 'Asia/Dubai',
+        overallExp: 12,
+        expertiseLevel: 'Expert',
+        status: 'Available',
+        bio: 'Distributed systems architect focused on Java, Spring Boot, Kafka, microservices, and system design.',
+        skills: [
+          { id: 'ES-27', name: 'Java', cat: 'Backend', exp: 10, level: 'Expert', primary: 1, rank: 1 },
+          { id: 'ES-28', name: 'Spring Boot', cat: 'Backend', exp: 9, level: 'Expert', primary: 1, rank: 2 },
+          { id: 'ES-29', name: 'Kafka', cat: 'Backend', exp: 7, level: 'Expert', primary: 1, rank: 3 },
+          { id: 'ES-30', name: 'System Design', cat: 'Architecture', exp: 8, level: 'Expert', primary: 0, rank: 4 },
+        ],
+      },
+      {
+        id: 'EV-07',
+        userId: 'USR-EV07',
+        employeeId: 'EMP-TE-107',
+        name: 'Oliver Grant',
+        email: 'oliver.grant@sylvaeval.com',
+        contactNumber: '+44 20 7946 0718',
+        department: 'Quality & Security',
+        team: 'AppSec',
+        market: 'UK',
+        timezone: 'Europe/London',
+        overallExp: 14,
+        expertiseLevel: 'Expert',
+        status: 'Available',
+        bio: 'Application security and cloud IAM evaluator specializing in OWASP, OAuth, penetration testing, and Python.',
+        skills: [
+          { id: 'ES-31', name: 'OWASP', cat: 'Security', exp: 10, level: 'Expert', primary: 1, rank: 1 },
+          { id: 'ES-32', name: 'OAuth 2.0', cat: 'Security', exp: 8, level: 'Expert', primary: 1, rank: 2 },
+          { id: 'ES-33', name: 'Cloud Security', cat: 'Security', exp: 9, level: 'Expert', primary: 1, rank: 3 },
+          { id: 'ES-34', name: 'Python', cat: 'Backend', exp: 6, level: 'Advanced', primary: 0, rank: 4 },
+        ],
+      },
+      {
+        id: 'EV-08',
+        userId: 'USR-EV08',
+        employeeId: 'EMP-TE-108',
+        name: 'Rina Patel',
+        email: 'rina.patel@sylvaeval.com',
+        contactNumber: '+91 99876 22145',
+        department: 'Data & Analytics',
+        team: 'Data Warehousing',
+        market: 'Domestic',
+        timezone: 'Asia/Kolkata',
+        overallExp: 10,
+        expertiseLevel: 'Expert',
+        status: 'Available',
+        bio: 'Data engineering evaluator with expertise in Snowflake, Spark, SQL, dbt, and Python pipelines.',
+        skills: [
+          { id: 'ES-35', name: 'Snowflake', cat: 'Data & AI', exp: 7, level: 'Expert', primary: 1, rank: 1 },
+          { id: 'ES-36', name: 'Spark', cat: 'Data & AI', exp: 8, level: 'Expert', primary: 1, rank: 2 },
+          { id: 'ES-37', name: 'dbt', cat: 'Data & AI', exp: 5, level: 'Advanced', primary: 1, rank: 3 },
+          { id: 'ES-38', name: 'Python', cat: 'Backend', exp: 7, level: 'Expert', primary: 0, rank: 4 },
+        ],
+      },
+      {
+        id: 'EV-09',
+        userId: 'USR-EV09',
+        employeeId: 'EMP-TE-109',
+        name: 'Kavita Iyer',
+        email: 'kavita.iyer@sylvaeval.com',
+        contactNumber: '+91 98220 55412',
+        department: 'Cloud Infrastructure',
+        team: 'DevOps Automation',
+        market: 'Domestic',
+        timezone: 'Asia/Kolkata',
+        overallExp: 10,
+        expertiseLevel: 'Expert',
+        status: 'Available',
+        bio: 'Cloud DevOps evaluator for AWS, Terraform, Docker, Ansible, Linux, and GitHub Actions.',
+        skills: [
+          { id: 'ES-39', name: 'AWS', cat: 'Cloud & DevOps', exp: 8, level: 'Expert', primary: 1, rank: 1 },
+          { id: 'ES-40', name: 'Terraform', cat: 'Cloud & DevOps', exp: 7, level: 'Expert', primary: 1, rank: 2 },
+          { id: 'ES-41', name: 'Docker', cat: 'Cloud & DevOps', exp: 6, level: 'Advanced', primary: 1, rank: 3 },
+          { id: 'ES-42', name: 'GitHub Actions', cat: 'Cloud & DevOps', exp: 5, level: 'Advanced', primary: 0, rank: 4 },
         ],
       },
     ];
@@ -631,6 +794,150 @@ export function seedInitialData(): void {
         primarySkills: ['Python', 'PostgreSQL'],
         secondarySkills: ['FastAPI', 'AWS'],
       },
+      {
+        id: 'CND-2026-005',
+        name: 'Neha Deshpande',
+        email: 'neha.deshpande@example-candidate.org',
+        phone: '+91 98765 12345',
+        position: 'Staff Frontend Engineer',
+        clientId: 'CL-01',
+        clientName: 'Infosys',
+        dept: 'Frontend & Design Systems',
+        team: 'Enterprise Web',
+        market: 'Domestic',
+        reqExp: 8,
+        duration: 60,
+        prefDate: '2026-12-14',
+        prefTime: '11:00',
+        jd: 'Build accessible enterprise React interfaces, reusable design systems, and GraphQL integrations.',
+        resumeName: 'Neha_Deshpande_Resume.pdf',
+        resumeText: '9 years React.js, 7 years TypeScript, 5 years GraphQL and design systems.',
+        status: 'Evaluation Requested',
+        company: 'FinStack Technologies',
+        location: 'Pune, IN',
+        primarySkills: ['React.js', 'TypeScript'],
+        secondarySkills: ['JavaScript', 'GraphQL'],
+      },
+      {
+        id: 'CND-2026-006',
+        name: 'Ishita Sengupta',
+        email: 'ishita.sengupta@example-candidate.org',
+        phone: '+91 98980 22561',
+        position: 'DevOps Lead',
+        clientId: 'CL-05',
+        clientName: 'Solis Energy Grid',
+        dept: 'Cloud Infrastructure',
+        team: 'DevOps Automation',
+        market: 'Domestic',
+        reqExp: 7,
+        duration: 60,
+        prefDate: '2026-12-15',
+        prefTime: '15:00',
+        jd: 'Lead AWS cloud automation with Terraform, Docker, Linux, and CI/CD governance.',
+        resumeName: 'Ishita_Sengupta_Resume.pdf',
+        resumeText: '8 years AWS, 6 years Terraform, 5 years Docker and GitHub Actions.',
+        status: 'Pending Assignment',
+        company: 'VoltGrid India',
+        location: 'Mumbai, IN',
+        primarySkills: ['AWS', 'Terraform'],
+        secondarySkills: ['Docker', 'GitHub Actions'],
+      },
+      {
+        id: 'CND-2026-007',
+        name: 'Maya Srinivasan',
+        email: 'maya.srinivasan@example-candidate.org',
+        phone: '+91 98420 66152',
+        position: 'Senior React Engineer',
+        clientId: 'CL-05',
+        clientName: 'Solis Energy Grid',
+        dept: 'Frontend & Design Systems',
+        team: 'Enterprise Web',
+        market: 'Domestic',
+        reqExp: 6,
+        duration: 45,
+        prefDate: '2026-12-16',
+        prefTime: '10:30',
+        jd: 'Implement scalable React.js and Next.js applications with accessibility and performance testing.',
+        resumeName: 'Maya_Srinivasan_Resume.pdf',
+        resumeText: '7 years React.js, 5 years Next.js, 4 years TypeScript.',
+        status: 'Scheduled',
+        company: 'Solaris Soft',
+        location: 'Chennai, IN',
+        primarySkills: ['React.js', 'TypeScript'],
+        secondarySkills: ['JavaScript', 'Node.js'],
+      },
+      {
+        id: 'CND-2026-008',
+        name: 'Anjali Krishnan',
+        email: 'anjali.krishnan@example-candidate.org',
+        phone: '+91 97770 54113',
+        position: 'Analytics Engineer',
+        clientId: 'CL-05',
+        clientName: 'Solis Energy Grid',
+        dept: 'Data & Analytics',
+        team: 'BI Engineering',
+        market: 'Domestic',
+        reqExp: 5,
+        duration: 60,
+        prefDate: '2026-12-17',
+        prefTime: '14:00',
+        jd: 'Build data models and Python pipelines using Snowflake, dbt, Spark, and SQL.',
+        resumeName: 'Anjali_Krishnan_Resume.pdf',
+        resumeText: '5 years SQL, 4 years Python, 3 years Snowflake and dbt.',
+        status: 'Evaluation Requested',
+        company: 'GreenPulse Data',
+        location: 'Kochi, IN',
+        primarySkills: ['Python', 'Snowflake'],
+        secondarySkills: ['dbt', 'Spark'],
+      },
+      {
+        id: 'CND-2026-009',
+        name: 'Devansh Joshi',
+        email: 'devansh.joshi@example-candidate.org',
+        phone: '+91 98110 77644',
+        position: 'Backend Microservices Lead',
+        clientId: 'CL-01',
+        clientName: 'Infosys',
+        dept: 'Backend Engineering',
+        team: 'Distributed Systems',
+        market: 'Domestic',
+        reqExp: 9,
+        duration: 90,
+        prefDate: '2026-12-18',
+        prefTime: '16:00',
+        jd: 'Architect resilient Java microservices using Spring Boot, Kafka, PostgreSQL, and distributed system patterns.',
+        resumeName: 'Devansh_Joshi_Resume.pdf',
+        resumeText: '10 years Java, 8 years Spring Boot, 7 years Kafka and microservices.',
+        status: 'Pending Assignment',
+        company: 'SwiftFreight',
+        location: 'Bengaluru, IN',
+        primarySkills: ['Java', 'Spring Boot'],
+        secondarySkills: ['Kafka', 'System Design'],
+      },
+      {
+        id: 'CND-2026-010',
+        name: 'Ethan Morales',
+        email: 'ethan.morales@example-candidate.org',
+        phone: '+1 312 555 0199',
+        position: 'Cloud Security Architect',
+        clientId: 'CL-04',
+        clientName: 'Veridian Financial',
+        dept: 'Quality & Security',
+        team: 'AppSec',
+        market: 'US',
+        reqExp: 11,
+        duration: 60,
+        prefDate: '2026-12-19',
+        prefTime: '13:00',
+        jd: 'Lead application security reviews, IAM threat models, OAuth implementation, and OWASP assessments.',
+        resumeName: 'Ethan_Morales_Resume.pdf',
+        resumeText: '12 years security engineering, 8 years IAM and OAuth 2.0, 6 years cloud security.',
+        status: 'Evaluation Requested',
+        company: 'Vanguard Care',
+        location: 'Chicago, US',
+        primarySkills: ['Cloud Security', 'OAuth 2.0'],
+        secondarySkills: ['OWASP', 'Python'],
+      },
     ];
 
     const insertCandidate = db.prepare(`
@@ -766,6 +1073,146 @@ export function seedInitialData(): void {
       now
     );
 
+    insertInterview.run(
+      'INT-2026-005',
+      'CND-2026-005',
+      null,
+      'CL-01',
+      'Staff Frontend Engineer',
+      JSON.stringify(['React.js', 'TypeScript', 'JavaScript', 'GraphQL']),
+      8,
+      60,
+      null,
+      null,
+      15,
+      null,
+      'Asia/Kolkata',
+      null,
+      null,
+      null,
+      'Evaluation Requested',
+      'Evaluate React architecture, TypeScript design patterns, accessibility, and GraphQL state handling.',
+      '',
+      'Standard',
+      1,
+      now,
+      null,
+      null,
+      now
+    );
+
+    insertInterview.run(
+      'INT-2026-006',
+      'CND-2026-006',
+      null,
+      'CL-05',
+      'DevOps Lead',
+      JSON.stringify(['AWS', 'Terraform', 'Docker', 'GitHub Actions']),
+      7,
+      60,
+      null,
+      null,
+      15,
+      null,
+      'Asia/Kolkata',
+      null,
+      null,
+      null,
+      'Pending Assignment',
+      'Assess AWS architecture, Terraform modules, CI/CD security, and Docker operational practices.',
+      '',
+      'Priority',
+      2,
+      now,
+      null,
+      null,
+      now
+    );
+
+    insertInterview.run(
+      'INT-2026-008',
+      'CND-2026-008',
+      null,
+      'CL-05',
+      'Analytics Engineer',
+      JSON.stringify(['Python', 'Snowflake', 'dbt', 'Spark']),
+      5,
+      60,
+      null,
+      null,
+      15,
+      null,
+      'Asia/Kolkata',
+      null,
+      null,
+      null,
+      'Evaluation Requested',
+      'Evaluate analytics modeling, dbt transformations, SQL optimization, and Spark/Python pipelines.',
+      '',
+      'Standard',
+      1,
+      now,
+      null,
+      null,
+      now
+    );
+
+    insertInterview.run(
+      'INT-2026-009',
+      'CND-2026-009',
+      null,
+      'CL-01',
+      'Backend Microservices Lead',
+      JSON.stringify(['Java', 'Spring Boot', 'Kafka', 'System Design']),
+      9,
+      90,
+      null,
+      null,
+      15,
+      null,
+      'Asia/Kolkata',
+      null,
+      null,
+      null,
+      'Pending Assignment',
+      'Assess distributed architecture, Spring Boot observability, Kafka delivery guarantees, and system design.',
+      '',
+      'Urgent',
+      2,
+      now,
+      null,
+      null,
+      now
+    );
+
+    insertInterview.run(
+      'INT-2026-010',
+      'CND-2026-010',
+      null,
+      'CL-04',
+      'Cloud Security Architect',
+      JSON.stringify(['Cloud Security', 'OAuth 2.0', 'OWASP', 'Python']),
+      11,
+      60,
+      null,
+      null,
+      15,
+      null,
+      'America/Chicago',
+      null,
+      null,
+      null,
+      'Evaluation Requested',
+      'Assess identity architecture, OAuth/OIDC flows, threat modeling, OWASP controls, and cloud security.',
+      '',
+      'Priority',
+      1,
+      now,
+      null,
+      null,
+      now
+    );
+
     // Scheduled interview for Sophia Alvarez with Priya Subramanian (EV-02)
     insertInterview.run(
       'INT-2026-002',
@@ -786,6 +1233,34 @@ export function seedInitialData(): void {
       null,
       'Scheduled',
       'Assess React rendering optimization, TypeScript type narrowing, and Node.js event loop internals.',
+      '',
+      'Standard',
+      4,
+      now,
+      null,
+      null,
+      now
+    );
+
+    insertInterview.run(
+      'INT-2026-007',
+      'CND-2026-007',
+      'EV-02',
+      'CL-05',
+      'Senior React Engineer',
+      JSON.stringify(['React.js', 'TypeScript', 'JavaScript', 'Node.js']),
+      6,
+      45,
+      '2026-12-16T05:00:00.000Z',
+      '2026-12-16T05:45:00.000Z',
+      15,
+      '2026-12-16T06:00:00.000Z',
+      'Asia/Kolkata',
+      'Microsoft Teams',
+      null,
+      null,
+      'Scheduled',
+      'Evaluate React rendering, Next.js routing, accessibility, performance, and frontend testing.',
       '',
       'Standard',
       4,
@@ -869,11 +1344,81 @@ export function seedInitialData(): void {
       'CND-2026-002',
       'EV-02',
       'diarized-engine',
+      'Draft Review',
+      1,
+      '2026-12-12T10:00:10.000Z',
+      JSON.stringify([
+        { speakerRole: 'evaluator', speakerName: 'Priya Subramanian', text: 'How would you optimize React rendering for a large trading dashboard?', startTime: '00:02:10', endTime: '00:02:18' },
+        { speakerRole: 'candidate', speakerName: 'Sophia Alvarez', text: 'I would start with profiling, isolate expensive components, memoize only stable boundaries, virtualize long lists, and move derived calculations outside render where possible.', startTime: '00:02:19', endTime: '00:03:05' },
+        { speakerRole: 'evaluator', speakerName: 'Priya Subramanian', text: 'How does React reconciliation handle changing component types?', startTime: '00:05:20', endTime: '00:05:28' },
+        { speakerRole: 'candidate', speakerName: 'Sophia Alvarez', text: 'React treats a component type change as a replacement and tears down the old subtree before mounting the new one.', startTime: '00:05:29', endTime: '00:05:55' },
+        { speakerRole: 'evaluator', speakerName: 'Priya Subramanian', text: 'Explain the tradeoffs of server-side rendering and client-side rendering.', startTime: '00:08:05', endTime: '00:08:15' },
+        { speakerRole: 'candidate', speakerName: 'Sophia Alvarez', text: 'SSR improves initial content and SEO but adds server cost and hydration complexity, while CSR reduces server rendering load but may have slower first meaningful paint.', startTime: '00:08:16', endTime: '00:09:02' },
+      ]),
+      'Candidate demonstrated strong React profiling and rendering knowledge. Follow-up SSR tradeoff analysis was complete.',
+      JSON.stringify([
+        { target: 'Question', questionId: 'TQ-002-1', questionNumber: '1', previousText: 'How would you optimize React rendering?', newText: 'How would you optimize React rendering for a large trading dashboard?', editedBy: 'Priya Subramanian', editedAt: '2026-12-12T10:12:00.000Z' }
+      ]),
+      now,
+      now,
+      null
+    );
+
+    insertTranscript.run(
+      'TR-2026-001',
+      'INT-2026-001',
+      'CND-2026-001',
+      null,
+      'diarized-engine',
+      'Draft Review',
+      1,
+      '2026-12-12T10:02:10.000Z',
+      JSON.stringify([
+        { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'How would you design a FastAPI service for high-throughput traffic?', startTime: '00:01:30', endTime: '00:01:38' },
+        { speakerRole: 'candidate', speakerName: 'Aarav Kulkarni', text: 'I would use async endpoints, connection pooling, bounded worker pools, caching for hot reads, and structured observability from the start.', startTime: '00:01:39', endTime: '00:02:30' },
+        { speakerRole: 'evaluator', speakerName: 'Siddharth Verma', text: 'Explain how you would tune a PostgreSQL query.', startTime: '00:04:10', endTime: '00:04:18' },
+        { speakerRole: 'candidate', speakerName: 'Aarav Kulkarni', text: 'Use EXPLAIN ANALYZE, identify scan or join bottlenecks, validate data distribution, and add focused indexes without over-indexing writes.', startTime: '00:04:19', endTime: '00:05:05' }
+      ]),
+      'Candidate showed strong FastAPI concurrency and database tuning fundamentals.',
+      '[]',
+      now,
+      now,
+      null
+    );
+
+    insertTranscript.run(
+      'TR-2026-005',
+      'INT-2026-005',
+      'CND-2026-005',
+      null,
+      'diarized-engine',
       'Pending',
       0,
       null,
       '[]',
       '',
+      '[]',
+      now,
+      now,
+      null
+    );
+
+    insertTranscript.run(
+      'TR-2026-007',
+      'INT-2026-007',
+      'CND-2026-007',
+      'EV-02',
+      'diarized-engine',
+      'In Progress',
+      1,
+      '2026-12-16T05:02:00.000Z',
+      JSON.stringify([
+        { speakerRole: 'evaluator', speakerName: 'Priya Subramanian', text: 'How do you prevent unnecessary re-renders in a React application?', startTime: '00:01:05', endTime: '00:01:14' },
+        { speakerRole: 'candidate', speakerName: 'Maya Srinivasan', text: 'I profile first, then stabilize props and state boundaries, use memoization selectively, virtualize long lists, and avoid creating unstable callbacks inside render.', startTime: '00:01:15', endTime: '00:02:00' },
+        { speakerRole: 'evaluator', speakerName: 'Priya Subramanian', text: 'Describe the benefits and risks of React Suspense.', startTime: '00:03:30', endTime: '00:03:38' },
+        { speakerRole: 'candidate', speakerName: 'Maya Srinivasan', text: 'Suspense gives a declarative loading boundary and can coordinate resource readiness, but it requires careful fallback UX and server or data integration planning.', startTime: '00:03:39', endTime: '00:04:20' }
+      ]),
+      'Live interview transcript in progress.',
       '[]',
       now,
       now,
@@ -976,6 +1521,85 @@ export function seedInitialData(): void {
 
     insertQ.run('TQ-004-3', 'TR-2026-004', null, '3', 4, 'Explain the difference between multiprocessing and multithreading in Python.', '00:05:45', 'Siddharth Verma', 'Answered', 'Explain the difference between multiprocessing and multithreading in Python.', now, now);
     insertA.run('TA-004-3', 'TQ-004-3', 'Multiprocessing spawns separate OS processes each with its own Python interpreter and memory space bypassing the GIL for CPU-bound work, while multithreading runs threads within one process and suits I/O-bound workloads.', '00:05:55', '00:06:35', 40, 'Rohan Malhotra', 'Multiprocessing spawns separate OS processes each with its own Python interpreter and memory space bypassing the GIL for CPU-bound work, while multithreading runs threads within one process and suits I/O-bound workloads.', now, now);
+
+    db.prepare(`
+      INSERT OR IGNORE INTO evaluation_feedback (
+        id, interview_id, candidate_id, evaluator_id, status, overall_rating, recommendation,
+        strengths, areas_of_improvement, additional_comments, conclusion, current_version,
+        is_locked, submitted_at, submitted_by, updated_at, created_at
+      ) VALUES (?, ?, ?, ?, 'Approved', ?, ?, ?, ?, ?, ?, 1, 1, ?, 'Siddharth Verma', ?, ?)
+    `).run(
+      'FDB-2026-004',
+      'INT-2026-004',
+      'CND-2026-004',
+      'EV-01',
+      4.6,
+      'Fit',
+      'Strong Python fundamentals, concise REST API explanations, and solid PostgreSQL reasoning.',
+      'Expand production concurrency tuning examples and distributed tracing depth.',
+      'Candidate is suitable for the Staff Python Backend Engineer role.',
+      'Fit for the position with strong backend fundamentals.',
+      '2026-12-11T05:35:00.000Z',
+      now,
+      now
+    );
+    const seedRatings = [
+      ['Python', 5, 'Excellent language fundamentals and GIL understanding.'],
+      ['PostgreSQL', 4, 'Strong indexing and query analysis approach.'],
+      ['FastAPI', 4, 'Clear API design knowledge with practical examples.'],
+      ['REST API Design', 5, 'Excellent resource and method semantics.'],
+    ] as const;
+    for (const [skill, rating, remarks] of seedRatings) {
+      db.prepare(`
+        INSERT OR IGNORE INTO evaluation_feedback_skill_ratings (
+          id, feedback_id, skill_name, rating, remarks, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(`RTG-004-${skill.replace(/\s+/g, '-')}`, 'FDB-2026-004', skill, rating, remarks, now, now);
+    }
+
+    db.prepare(`
+      INSERT OR IGNORE INTO tech_evaluation_sheets (
+        id, evaluation_id, candidate_id, evaluator_id, status, criteria_json, images_json,
+        overall_rating, submitted_at, submitted_by, updated_at, created_at
+      ) VALUES (?, ?, ?, ?, 'Submitted', ?, '[]', ?, ?, ?, ?, ?)
+    `).run(
+      'TES-2026-004',
+      'INT-2026-004',
+      'CND-2026-004',
+      'EV-01',
+      JSON.stringify([
+        { id: 'criterion-1', criterion: 'Python & Backend Engineering', rating: 5, remarks: 'Excellent Python fundamentals and strong understanding of concurrency and GIL behavior.' },
+        { id: 'criterion-2', criterion: 'FastAPI & REST API Design', rating: 4, remarks: 'Clear API design, resource semantics, and practical FastAPI implementation approach.' },
+        { id: 'criterion-3', criterion: 'PostgreSQL & Data Modeling', rating: 4, remarks: 'Good indexing and query analysis approach using execution plans.' },
+        { id: 'criterion-4', criterion: 'AWS & Cloud Deployment', rating: 4, remarks: 'Demonstrated practical awareness of containerized AWS deployments.' },
+      ]),
+      4.3,
+      '2026-12-11T05:40:00.000Z',
+      'Siddharth Verma',
+      now,
+      now
+    );
+
+    insertQ.run('TQ-001-1', 'TR-2026-001', null, '1', 1, 'How would you design a FastAPI service for high-throughput traffic?', '00:01:30', 'Siddharth Verma', 'Answered', 'How would you design a FastAPI service for high-throughput traffic?', now, now);
+    insertA.run('TA-001-1', 'TQ-001-1', 'Use async endpoints, connection pooling, bounded worker pools, caching for hot reads, and structured observability from the start.', '00:01:39', '00:02:30', 51, 'Aarav Kulkarni', 'Use async endpoints, connection pooling, bounded worker pools, caching for hot reads, and structured observability from the start.', now, now);
+
+    insertQ.run('TQ-001-2', 'TR-2026-001', null, '2', 2, 'Explain how you would tune a PostgreSQL query.', '00:04:10', 'Siddharth Verma', 'Answered', 'Explain how you would tune a PostgreSQL query.', now, now);
+    insertA.run('TA-001-2', 'TQ-001-2', 'Use EXPLAIN ANALYZE, identify scan or join bottlenecks, validate data distribution, and add focused indexes without over-indexing writes.', '00:04:19', '00:05:05', 46, 'Aarav Kulkarni', 'Use EXPLAIN ANALYZE, identify scan or join bottlenecks, validate data distribution, and add focused indexes without over-indexing writes.', now, now);
+
+    insertQ.run('TQ-002-1', 'TR-2026-002', null, '1', 1, 'How would you optimize React rendering for a large trading dashboard?', '00:02:10', 'Priya Subramanian', 'Answered', 'How would you optimize React rendering for a large trading dashboard?', now, now);
+    insertA.run('TA-002-1', 'TQ-002-1', 'Start with profiling, isolate expensive components, memoize stable boundaries, virtualize long lists, and move derived calculations outside render.', '00:02:19', '00:03:05', 46, 'Sophia Alvarez', 'Start with profiling, isolate expensive components, memoize stable boundaries, virtualize long lists, and move derived calculations outside render.', now, now);
+
+    insertQ.run('TQ-002-2', 'TR-2026-002', null, '2', 2, 'How does React reconciliation handle changing component types?', '00:05:20', 'Priya Subramanian', 'Answered', 'How does React reconciliation handle changing component types?', now, now);
+    insertA.run('TA-002-2', 'TQ-002-2', 'React treats a component type change as a replacement and tears down the old subtree before mounting the new one.', '00:05:29', '00:05:55', 26, 'Sophia Alvarez', 'React treats a component type change as a replacement and tears down the old subtree before mounting the new one.', now, now);
+
+    insertQ.run('TQ-002-3', 'TR-2026-002', null, '3', 3, 'Explain the tradeoffs of server-side and client-side rendering.', '00:08:05', 'Priya Subramanian', 'Partial', 'Explain the tradeoffs of server-side and client-side rendering.', now, now);
+    insertA.run('TA-002-3', 'TQ-002-3', 'SSR improves initial content and SEO but increases server cost and hydration complexity; CSR reduces server rendering load but may affect first meaningful paint.', '00:08:16', '00:09:02', 46, 'Sophia Alvarez', 'SSR improves initial content and SEO but increases server cost and hydration complexity; CSR reduces server rendering load but may affect first meaningful paint.', now, now);
+
+    insertQ.run('TQ-007-1', 'TR-2026-007', null, '1', 1, 'How do you prevent unnecessary re-renders in React?', '00:01:05', 'Priya Subramanian', 'Answered', 'How do you prevent unnecessary re-renders in React?', now, now);
+    insertA.run('TA-007-1', 'TQ-007-1', 'Profile first, stabilize props and state boundaries, memoize selectively, virtualize long lists, and avoid unstable callbacks created inside render.', '00:01:15', '00:02:00', 45, 'Maya Srinivasan', 'Profile first, stabilize props and state boundaries, memoize selectively, virtualize long lists, and avoid unstable callbacks created inside render.', now, now);
+
+    insertQ.run('TQ-007-2', 'TR-2026-007', null, '2', 2, 'Describe the benefits and risks of React Suspense.', '00:03:30', 'Priya Subramanian', 'Clarification', 'Describe the benefits and risks of React Suspense.', now, now);
+    insertA.run('TA-007-2', 'TQ-007-2', 'Suspense provides declarative loading boundaries and coordinated resource readiness, but fallback UX and server or data integration need careful planning.', '00:03:39', '00:04:20', 41, 'Maya Srinivasan', 'Suspense provides declarative loading boundaries and coordinated resource readiness, but fallback UX and server or data integration need careful planning.', now, now);
 
     // 8. Seed initial Audit Log & Notification
     db.prepare(`
@@ -1094,10 +1718,10 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
     WHERE interview_id = 'INT-2026-002' AND event_type = 'interview'
   `).run();
 
-  // Seed Today's Scheduled (INT-2026-005 on 2026-12-11) and Upcoming Pending (INT-2026-006 on 2026-12-14) for EV-01
+  // Seed Today's Scheduled and Upcoming interviews for EV-01 without colliding with CND/INT-005..010
   const extraInterviews = [
     {
-      candId: 'CND-2026-005',
+      candId: 'CND-2026-105',
       name: 'Vikramaditya Rao',
       email: 'vikramaditya.rao@example-candidate.org',
       phone: '+91 98204 51129',
@@ -1115,20 +1739,20 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
       resumeName: 'Vikramaditya_Rao_Resume.pdf',
       resumeText: '7 years Python, 5 years Django & DRF, 4 years PostgreSQL query tuning, 4 years AWS (ECS, RDS, S3, CloudWatch). Previously Senior Software Engineer at CloudScale FinTech.',
       skills: ['Python', 'Django', 'PostgreSQL', 'AWS'],
-      intId: 'INT-2026-005',
+      intId: 'INT-2026-105',
       startIso: '2026-12-11T12:00:00.000Z',
       endIso: '2026-12-11T13:00:00.000Z',
       bufferEndIso: '2026-12-11T13:15:00.000Z',
       platform: 'Zoom',
       inviteLink: 'https://zoom.us/j/98412055411?pwd=vikram-infosys-panel',
       instructions: 'Focus on Django ORM optimization, database connection pooling, and AWS multi-AZ deployment patterns.',
-      calIntId: 'CAL-005-INT',
-      calBufId: 'CAL-005-BUF',
-      slotId: 'BK-005',
-      trId: 'TR-2026-005',
+      calIntId: 'CAL-105-INT',
+      calBufId: 'CAL-105-BUF',
+      slotId: 'BK-105',
+      trId: 'TR-2026-105',
     },
     {
-      candId: 'CND-2026-006',
+      candId: 'CND-2026-106',
       name: 'Neha Deshmukh',
       email: 'neha.deshmukh@example-candidate.org',
       phone: '+91 98455 77109',
@@ -1146,20 +1770,20 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
       resumeName: 'Neha_Deshmukh_Resume.pdf',
       resumeText: '8 years Python backend architecture, 5 years FastAPI & Pydantic, 6 years PostgreSQL, Docker, Kubernetes & AWS EKS. Built real-time settlement pipelines handling 15k req/sec.',
       skills: ['Python', 'FastAPI', 'PostgreSQL', 'Docker'],
-      intId: 'INT-2026-006',
+      intId: 'INT-2026-106',
       startIso: '2026-12-14T06:00:00.000Z',
       endIso: '2026-12-14T07:00:00.000Z',
       bufferEndIso: '2026-12-14T07:15:00.000Z',
       platform: 'Google Meet',
       inviteLink: 'https://meet.google.com/jpmc-neha-panel-2026',
       instructions: 'Assess FastAPI async concurrency, idempotent payment API design, and PostgreSQL isolation levels.',
-      calIntId: 'CAL-006-INT',
-      calBufId: 'CAL-006-BUF',
-      slotId: 'BK-006',
-      trId: 'TR-2026-006',
+      calIntId: 'CAL-106-INT',
+      calBufId: 'CAL-106-BUF',
+      slotId: 'BK-106',
+      trId: 'TR-2026-106',
     },
     {
-      candId: 'CND-2026-007',
+      candId: 'CND-2026-107',
       name: 'Kabir Mehta',
       email: 'kabir.mehta@example-candidate.org',
       phone: '+91 98210 66341',
@@ -1177,21 +1801,33 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
       resumeName: 'Kabir_Mehta_Resume.pdf',
       resumeText: '6 years AWS & Kubernetes platform engineering, Docker, Python automation, Terraform, and Prometheus/Grafana observability.',
       skills: ['Kubernetes', 'AWS', 'Docker', 'Python'],
-      intId: 'INT-2026-007',
+      intId: 'INT-2026-107',
       startIso: '2026-12-16T06:00:00.000Z',
       endIso: '2026-12-16T07:00:00.000Z',
       bufferEndIso: '2026-12-16T07:15:00.000Z',
       platform: 'Microsoft Teams',
       inviteLink: 'https://teams.microsoft.com/l/meetup-join/kabir-morganstanley-2026',
       instructions: 'Focus on Kubernetes pod scheduling, EKS IAM roles, Docker multi-stage builds, and incident recovery.',
-      calIntId: 'CAL-007-INT',
-      calBufId: 'CAL-007-BUF',
-      slotId: 'BK-007',
-      trId: 'TR-2026-007',
+      calIntId: 'CAL-107-INT',
+      calBufId: 'CAL-107-BUF',
+      slotId: 'BK-107',
+      trId: 'TR-2026-107',
     },
   ];
 
   for (const item of extraInterviews) {
+    const existingByEmail = db
+      .prepare('SELECT id FROM candidates WHERE email = ? ORDER BY id ASC LIMIT 1')
+      .get(item.email) as { id: string } | undefined;
+    if (existingByEmail && existingByEmail.id !== item.candId) {
+      // Remove duplicate sample rows if the original candidate (e.g. CND-2026-005..007) already exists
+      db.prepare('DELETE FROM evaluator_blocked_slots WHERE evaluation_id = ?').run(item.intId);
+      db.prepare('DELETE FROM calendar_events WHERE interview_id = ?').run(item.intId);
+      db.prepare('DELETE FROM interview_schedules WHERE id = ?').run(item.intId);
+      db.prepare('DELETE FROM candidates WHERE id = ?').run(item.candId);
+      continue;
+    }
+
     db.prepare(`
       INSERT OR IGNORE INTO candidates (
         id, name, email, phone, applied_position, client_id, client_name, department, team, market,

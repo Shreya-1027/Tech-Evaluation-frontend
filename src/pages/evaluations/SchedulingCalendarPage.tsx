@@ -9,6 +9,7 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  IconButton,
   MenuItem,
   Paper,
   TextField,
@@ -28,6 +29,7 @@ import { useAppTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { PageTransition } from '../../components/PageTransition';
 import { CandidateInterviewDetails } from '../../components/CandidateInterviewDetails';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { StatusBadge } from '../../components/StatusBadge';
 import { calendarApi, clientsApi, evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { ThemePaletteTokens } from '../../theme/theme';
@@ -542,6 +544,7 @@ export const SchedulingCalendarPage: React.FC = () => {
 
   const isEvaluator = currentUser?.role === UserRole.EVALUATOR;
   const isAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN || currentUser?.role === UserRole.MAIN_ADMIN;
+  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
 
   const [events, setEvents] = useState<CalendarEventDto[]>([]);
@@ -575,11 +578,14 @@ export const SchedulingCalendarPage: React.FC = () => {
   const [blockSaving, setBlockSaving] = useState(false);
 
   const [evaluatorFilter, setEvaluatorFilter] = useState('All');
+  const [evaluatorSearch, setEvaluatorSearch] = useState('');
   const [clientFilter, setClientFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [skillFilter, setSkillFilter] = useState('');
   const [availabilityFilter, setAvailabilityFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
   const [timezone, setTimezone] = useState(currentUser?.timezone || 'UTC');
   const [activeCalendarView, setActiveCalendarView] = useState<string>(isEvaluator ? 'timeGridDay' : 'timeGridWeek');
   const [sidebarScope, setSidebarScope] = useState<'day' | 'week' | 'month'>('day');
@@ -635,7 +641,6 @@ export const SchedulingCalendarPage: React.FC = () => {
         .filter((ev) => ev.eventType === 'interview')
         .map((ev) => getTimezoneDateKey(ev.start, timezone))
     );
-
     const visibleBase = events.filter((ev) => {
       if (isEvaluator) {
         if (ev.eventType === 'buffer' || ev.eventType === 'available') return false;
@@ -651,7 +656,20 @@ export const SchedulingCalendarPage: React.FC = () => {
         }
         return true;
       }
-      return showBufferAndAvailability || ev.eventType === 'interview';
+      if (!(showBufferAndAvailability || ev.eventType === 'interview')) return false;
+      const date = ev.start.slice(0, 10);
+      if ((appliedFromDate && date < appliedFromDate) || (appliedToDate && date > appliedToDate)) {
+        return false;
+      }
+      const query = evaluatorSearch.trim().toLowerCase();
+      if (query) {
+        const matchesSearch =
+          ev.evaluatorName.toLowerCase().includes(query) ||
+          (ev.candidateName || '').toLowerCase().includes(query) ||
+          (ev.clientName || '').toLowerCase().includes(query);
+        if (!matchesSearch) return false;
+      }
+      return true;
     });
 
     // Reflect assigned shift break windows on Day/Week views (never clutter Month view)
@@ -775,6 +793,9 @@ export const SchedulingCalendarPage: React.FC = () => {
     activeViewRange,
     dateFilter,
     focusedDay,
+    appliedFromDate,
+    appliedToDate,
+    evaluatorSearch,
   ]);
 
   const getFcMarkerDateKey = useCallback(
@@ -1085,6 +1106,16 @@ export const SchedulingCalendarPage: React.FC = () => {
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 1.75 }}>
           {isAdmin && (
             <TextField
+              size="small"
+              label="Search Evaluator / Candidate / Client"
+              placeholder="Start typing..."
+              value={evaluatorSearch}
+              onChange={(e) => setEvaluatorSearch(e.target.value)}
+              sx={{ minWidth: 245, flex: '1 1 245px' }}
+            />
+          )}
+          {isAdmin && (
+            <TextField
               select
               size="small"
               label="Evaluator View"
@@ -1152,6 +1183,24 @@ export const SchedulingCalendarPage: React.FC = () => {
               }
             }}
           />
+
+          {!isEvaluator && (
+            <DateRangeFilter
+              label="Schedule Date"
+              appliedFrom={appliedFromDate}
+              appliedTo={appliedToDate}
+              onApply={(from, to) => {
+                setAppliedFromDate(from);
+                setAppliedToDate(to);
+                if (from) setDateFilter(from);
+              }}
+              onClear={() => {
+                setAppliedFromDate('');
+                setAppliedToDate('');
+                setDateFilter('');
+              }}
+            />
+          )}
 
           <TextField select size="small" label="Timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} sx={{ minWidth: 195 }}>
             {ALL_TIMEZONES.map((tz) => (

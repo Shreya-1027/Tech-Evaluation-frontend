@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -36,6 +37,7 @@ import { useToast } from '../../context/ToastContext';
 import { transcriptsApi } from '../../services/apiClient';
 import { TranscriptBundleDto, TranscriptQuestionDto } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
 
 interface TranscriptsPageProps {
   embeddedInterviewId?: string;
@@ -50,6 +52,12 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
     embeddedInterviewId || searchParams.get('interviewId') || ''
   );
   const [searchQuery, setSearchQuery] = useState('');
+  const [consentObtained, setConsentObtained] = useState(true);
+  const [sttProvider, setSttProvider] = useState('diarized-engine');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
 
   // Edit Question / Answer modal
   const [editTarget, setEditTarget] = useState<TranscriptQuestionDto | null>(null);
@@ -66,27 +74,37 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
   const [listeningTarget, setListeningTarget] = useState<'question' | 'answer' | null>(null);
 
   const loadTranscripts = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
     try {
       if (embeddedInterviewId) {
         const res = await transcriptsApi.get(embeddedInterviewId);
-        setTranscripts([res.transcript]);
+        setTranscripts(res?.transcript ? [res.transcript] : []);
         setSelectedInterviewId(embeddedInterviewId);
       } else {
         const res = await transcriptsApi.list(searchQuery.trim() || undefined);
-        setTranscripts(res.transcripts);
-        if (res.transcripts.length > 0) {
+        const records = Array.isArray(res?.transcripts) ? res.transcripts : [];
+        setTranscripts(records);
+        if (records.length > 0) {
           const requested = searchParams.get('interviewId');
           setSelectedInterviewId((prev) =>
-            requested && res.transcripts.some((t) => t.interview_id === requested)
+            requested && records.some((t) => t.interview_id === requested)
               ? requested
-              : prev && res.transcripts.some((t) => t.interview_id === prev)
+              : prev && records.some((t) => t.interview_id === prev)
               ? prev
-              : res.transcripts[0].interview_id
+              : records[0].interview_id
           );
+        } else {
+          setSelectedInterviewId('');
         }
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to load transcripts', 'error');
+      const message = err instanceof Error ? err.message : 'Failed to load transcripts';
+      setLoadError(message);
+      setTranscripts([]);
+      showToast(message, 'error');
+    } finally {
+      setLoading(false);
     }
   }, [embeddedInterviewId, searchParams, searchQuery, showToast]);
 
@@ -94,10 +112,26 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
     void loadTranscripts();
   }, [loadTranscripts]);
 
-  const activeTranscript = useMemo(
-    () => transcripts.find((t) => t.interview_id === selectedInterviewId) || transcripts[0] || null,
-    [transcripts, selectedInterviewId]
+  const filteredTranscripts = useMemo(
+    () => transcripts.filter((t) => {
+      const dateValue = t.scheduled_start || t.created_at;
+      const date = dateValue ? dateValue.slice(0, 10) : '';
+      return (!appliedFromDate || (date && date >= appliedFromDate)) &&
+        (!appliedToDate || (date && date <= appliedToDate));
+    }),
+    [transcripts, appliedFromDate, appliedToDate]
   );
+
+  const activeTranscript = useMemo(
+    () => filteredTranscripts.find((t) => t.interview_id === selectedInterviewId) || filteredTranscripts[0] || null,
+    [filteredTranscripts, selectedInterviewId]
+  );
+
+  useEffect(() => {
+    if (activeTranscript) {
+      setConsentObtained(Boolean(activeTranscript.consentObtained));
+    }
+  }, [activeTranscript?.id]);
 
   const replaceTranscript = (updated: TranscriptBundleDto) => {
     setTranscripts((prev) => prev.map((t) => (t.interview_id === updated.interview_id ? updated : t)));
@@ -235,7 +269,25 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
         </Box>
       )}
 
-      {!embeddedInterviewId && transcripts.length > 0 && (
+      {!embeddedInterviewId && (
+        <Box sx={{ mb: 2 }}>
+          <DateRangeFilter
+            label="Interview / Transcript Date"
+            appliedFrom={appliedFromDate}
+            appliedTo={appliedToDate}
+            onApply={(from, to) => {
+              setAppliedFromDate(from);
+              setAppliedToDate(to);
+            }}
+            onClear={() => {
+              setAppliedFromDate('');
+              setAppliedToDate('');
+            }}
+          />
+        </Box>
+      )}
+
+      {!embeddedInterviewId && filteredTranscripts.length > 0 && (
         <Paper sx={{ p: 2, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
           <TextField
             select
@@ -245,7 +297,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
             onChange={(e) => setSelectedInterviewId(e.target.value)}
             sx={{ minWidth: 360 }}
           >
-            {transcripts.map((t) => (
+            {filteredTranscripts.map((t) => (
               <MenuItem key={t.interview_id} value={t.interview_id}>
                 {t.interview_id} — {t.candidate_name} ({t.client_name}) · {t.questions.length} Qs [{t.status}]
               </MenuItem>
@@ -254,9 +306,24 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
         </Paper>
       )}
 
-      {!activeTranscript ? (
+      {loading ? (
         <Paper sx={{ p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-          <Typography color="text.secondary">No interview transcripts match your filter.</Typography>
+          <CircularProgress size={28} />
+          <Typography color="text.secondary" sx={{ mt: 1.5 }}>Loading interview transcripts...</Typography>
+        </Paper>
+      ) : loadError ? (
+        <Alert severity="error" sx={{ borderRadius: '10px' }} action={
+          <Button color="inherit" size="small" onClick={() => void loadTranscripts()}>
+            Retry
+          </Button>
+        }>
+          {loadError}
+        </Alert>
+      ) : !activeTranscript ? (
+        <Paper sx={{ p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+          <Typography color="text.secondary">
+            {searchQuery.trim() ? 'No interview transcripts match your search.' : 'No interview transcripts or interview records are available.'}
+          </Typography>
         </Paper>
       ) : (
         <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>

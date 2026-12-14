@@ -30,11 +30,12 @@ clientRouter.get('/', requireAuth, (_req, res) => {
       activeRoles: Number(r.active_roles),
       candidateCount: Number(r.candidate_count),
       interviewCount: Number(r.interview_count),
+      displayColor: String(r.display_color || '#64748B'),
     })),
   });
 });
 
-clientRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (req, res) => {
+clientRouter.post('/', requireAuth, requireRole('MAIN_ADMIN'), (req, res) => {
   const { name, market, industry, accountManager, contactEmail, activeRoles } = req.body as {
     name?: string;
     market?: string;
@@ -95,7 +96,7 @@ clientRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN')
   }
 });
 
-clientRouter.patch('/:id', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (req, res) => {
+clientRouter.patch('/:id', requireAuth, requireRole('MAIN_ADMIN'), (req, res) => {
   const id = String(req.params.id);
   const db = getDb();
   const existing = db.prepare('SELECT * FROM clients WHERE id = ?').get(id) as Record<string, unknown> | undefined;

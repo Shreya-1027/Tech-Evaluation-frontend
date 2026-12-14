@@ -267,13 +267,26 @@ export const CandidateProfilePage: React.FC = () => {
                         </Typography>
                       </Box>
                     </Box>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => showToast(`Downloading ${doc.name}...`, 'info')}
-                    >
-                      Download
-                    </Button>
+                    {doc.type === 'Resume' ? (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        component="a"
+                        href="/dummy-resume.pdf"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open Resume
+                      </Button>
+                    ) : (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => showToast(`${doc.name} is not available for preview`, 'info')}
+                      >
+                        Preview
+                      </Button>
+                    )}
                   </Box>
                 ))}
               </Box>

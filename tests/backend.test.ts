@@ -874,7 +874,7 @@ describe('7. Recruiter->Admin->Evaluator Invite Link Propagation & Swap Requests
   });
 
   it('requires reason when completing an interview as Incomplete and persists completion outcome & candidateDecision', async () => {
-    const missingReason = await api('/api/v1/interviews/INT-2026-005/complete', {
+    const missingReason = await api('/api/v1/interviews/INT-2026-105/complete', {
       method: 'POST',
       token: eval1Token,
       body: { completionOutcome: 'Incomplete' },
@@ -883,7 +883,7 @@ describe('7. Recruiter->Admin->Evaluator Invite Link Propagation & Swap Requests
 
     const incompleteRes = await api<{
       interview: { status: string; completionOutcome: string; candidateDecision: string | null; incompleteReason: string | null };
-    }>('/api/v1/interviews/INT-2026-005/complete', {
+    }>('/api/v1/interviews/INT-2026-105/complete', {
       method: 'POST',
       token: eval1Token,
       body: {
@@ -899,7 +899,7 @@ describe('7. Recruiter->Admin->Evaluator Invite Link Propagation & Swap Requests
 
     const successRes = await api<{
       interview: { status: string; completionOutcome: string; candidateDecision: string | null; incompleteReason: string | null };
-    }>('/api/v1/interviews/INT-2026-006/complete', {
+    }>('/api/v1/interviews/INT-2026-106/complete', {
       method: 'POST',
       token: eval1Token,
       body: { completionOutcome: 'Completed Successfully', candidateDecision: 'Selected' },
@@ -911,14 +911,14 @@ describe('7. Recruiter->Admin->Evaluator Invite Link Propagation & Swap Requests
     assert.equal(successRes.data.interview.incompleteReason, null);
 
     // Evaluator requests reschedule for incomplete interview -> 200 and notifies Admin; cross-evaluator -> 403
-    const forbiddenResched = await api('/api/v1/interviews/INT-2026-005/request-reschedule', {
+    const forbiddenResched = await api('/api/v1/interviews/INT-2026-105/request-reschedule', {
       method: 'POST',
       token: eval2Token,
       body: { reason: 'Unauthorized' },
     });
     assert.equal(forbiddenResched.status, 403);
 
-    const reschedRes = await api<{ ok: boolean }>('/api/v1/interviews/INT-2026-005/request-reschedule', {
+    const reschedRes = await api<{ ok: boolean }>('/api/v1/interviews/INT-2026-105/request-reschedule', {
       method: 'POST',
       token: eval1Token,
       body: { reason: 'Candidate Technical / Network Issue' },

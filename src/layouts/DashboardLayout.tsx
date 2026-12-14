@@ -47,7 +47,6 @@ import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
-import CodeOutlinedIcon from '@mui/icons-material/CodeOutlined';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
 import RecordVoiceOverOutlinedIcon from '@mui/icons-material/RecordVoiceOverOutlined';
@@ -92,15 +91,12 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
         { label: 'Evaluators', path: '/evaluators', icon: <SupervisorAccountOutlinedIcon fontSize="small" /> },
         { label: 'Candidates', path: '/candidates', icon: <BadgeOutlinedIcon fontSize="small" /> },
-        { label: 'Skillset Management', path: '/skillsets', icon: <CodeOutlinedIcon fontSize="small" /> },
         { label: 'Evaluator Matching', path: '/matching', icon: <AutoAwesomeOutlinedIcon fontSize="small" /> },
-        { label: 'Interview Assignments', path: '/assignments', icon: <AssignmentTurnedInOutlinedIcon fontSize="small" /> },
         { label: 'Availability Management', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
         { label: 'All Evaluator Calendars', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
-        { label: 'Interview Management', path: '/interviews', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
         { label: 'Transcripts', path: '/transcripts', icon: <RecordVoiceOverOutlinedIcon fontSize="small" /> },
-        { label: 'Client Management', path: '/clients', icon: <BusinessOutlinedIcon fontSize="small" /> },
-        { label: 'Settings', path: '/settings', icon: <SettingsOutlinedIcon fontSize="small" /> },
+        { label: 'Evaluation Review & Approval', path: '/feedback-review', icon: <RateReviewOutlinedIcon fontSize="small" /> },
+        { label: 'Reports & Analytics', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
         { label: 'Audit Logs', path: '/audit-logs', icon: <HistoryOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.EVALUATOR:
@@ -132,8 +128,6 @@ const BREADCRUMB_TITLES: Record<string, string> = {
   evaluators: 'Evaluators',
   departments: 'Departments & Teams',
   clients: 'Client Management',
-  skillsets: 'Skillset Management',
-  'my-skillsets': 'My Skillsets & Preferences',
   matching: 'Intelligent Evaluator Matching',
   interviews: 'Interview Management',
   transcripts: 'Question-Based Transcripts',

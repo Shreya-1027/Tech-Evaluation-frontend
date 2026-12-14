@@ -8,6 +8,7 @@ import {
 } from '../middleware/auth.ts';
 import { recordAudit } from '../services/auditService.ts';
 import { generateId, hashPassword } from '../utils/crypto.ts';
+import { assignAndScheduleInterview, validateEvaluatorSlot } from '../services/schedulingService.ts';
 
 export const evaluatorRouter = express.Router();
 
@@ -42,6 +43,7 @@ function hydrateEvaluator(evaluatorId: string) {
 
   return {
     id: String(row.id),
+    createdAt: row.created_at ? String(row.created_at) : undefined,
     userId: String(row.user_id),
     active: Boolean(row.active),
     employeeId: String(row.employee_id),
@@ -51,6 +53,13 @@ function hydrateEvaluator(evaluatorId: string) {
     department: String(row.department),
     team: String(row.team),
     market: String(row.market),
+    employmentType: String(row.employment_type || 'Full-Time'),
+    workingShift: String(row.working_shift || 'Domestic Day Shift'),
+    highestQualification: String(row.highest_qualification || ''),
+    specialization: String(row.specialization || ''),
+    certifications: JSON.parse(String(row.certifications_json || '[]')),
+    maxInterviewsPerDay: Number(row.max_interviews_per_day || 4),
+    profileStatus: String(row.profile_status || 'Active'),
     timezone: String(row.timezone),
     overallExperienceYears: Number(row.overall_experience_years),
     expertiseLevel: String(row.expertise_level),
@@ -69,6 +78,10 @@ function hydrateEvaluator(evaluatorId: string) {
     currency: String(row.currency),
     rating: Number(row.rating),
     completedCount: Number(row.completed_count),
+    candidateSwitchPermission: Boolean(
+      (db.prepare('SELECT enabled FROM evaluator_candidate_switch_permissions WHERE evaluator_id=?').get(evaluatorId) as { enabled: number } | undefined)?.enabled ||
+      row.candidate_switch_permission
+    ),
     bio: String(row.bio || ''),
     timesheetAccess: String(row.timesheet_access),
     skillsets: skillsets.map((s) => ({
@@ -202,6 +215,13 @@ evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
     department?: string;
     team?: string;
     market?: string;
+    employmentType?: 'Full-Time' | 'Freelance';
+    workingShift?: 'Domestic Day Shift' | 'US/UK Night Shift' | 'Custom Shift';
+    highestQualification?: string;
+    specialization?: string;
+    certifications?: string[];
+    maxInterviewsPerDay?: number;
+    profileStatus?: 'Active' | 'Inactive';
     timezone?: string;
     overallExperienceYears?: number;
     expertiseLevel?: string;
@@ -303,8 +323,9 @@ evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
           id, user_id, employee_id, name, email, contact_number, department, team, market, timezone,
           overall_experience_years, expertise_level, working_days_json, working_hours_start, working_hours_end,
           shift_id, shift_name, break_times_json, payroll_type, monthly_salary, rate_per_evaluation, currency,
-          availability_status, bio, timesheet_access, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'write', ?, ?)
+          availability_status, employment_type, working_shift, highest_qualification, specialization,
+          certifications_json, max_interviews_per_day, profile_status, bio, timesheet_access, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'write', ?, ?)
       `).run(
         evaluatorId,
         userId,
@@ -329,6 +350,13 @@ evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
         ratePerEvaluation,
         currency,
         body.availabilityStatus || 'Available',
+        body.employmentType || 'Full-Time',
+        body.workingShift || (body.market === 'US' || body.market === 'UK' ? 'US/UK Night Shift' : 'Domestic Day Shift'),
+        body.highestQualification || '',
+        body.specialization || '',
+        JSON.stringify(body.certifications || []),
+        Number(body.maxInterviewsPerDay ?? 4),
+        body.profileStatus || 'Active',
         body.bio || '',
         now,
         now
@@ -417,6 +445,14 @@ evaluatorRouter.patch('/:id', requireAuth, (req, res) => {
     contactNumber: string;
     department: string;
     team: string;
+    market: string;
+    employmentType: 'Full-Time' | 'Freelance';
+    workingShift: 'Domestic Day Shift' | 'US/UK Night Shift' | 'Custom Shift';
+    highestQualification: string;
+    specialization: string;
+    certifications: string[];
+    maxInterviewsPerDay: number;
+    profileStatus: 'Active' | 'Inactive';
     timezone: string;
     overallExperienceYears: number;
     expertiseLevel: string;
@@ -499,17 +535,19 @@ evaluatorRouter.patch('/:id', requireAuth, (req, res) => {
   runInImmediateTransaction((tx) => {
     tx.prepare(`
       UPDATE evaluator_profiles
-      SET name = ?, contact_number = ?, department = ?, team = ?, timezone = ?,
+      SET name = ?, contact_number = ?, department = ?, team = ?, market = ?, timezone = ?,
           overall_experience_years = ?, expertise_level = ?, working_days_json = ?,
           working_hours_start = ?, working_hours_end = ?, shift_id = ?, shift_name = ?,
           break_times_json = ?, payroll_type = ?, monthly_salary = ?, rate_per_evaluation = ?, currency = ?,
-          availability_status = ?, bio = ?, updated_at = ?
+          availability_status = ?, employment_type = ?, working_shift = ?, highest_qualification = ?, specialization = ?,
+          certifications_json = ?, max_interviews_per_day = ?, profile_status = ?, bio = ?, updated_at = ?
       WHERE id = ?
     `).run(
       nextName,
       nextPhone,
       body.department || String(existing.department),
       body.team || String(existing.team),
+      body.market || String(existing.market),
       nextTimezone,
       body.overallExperienceYears ?? Number(existing.overall_experience_years),
       body.expertiseLevel || String(existing.expertise_level),
@@ -524,6 +562,13 @@ evaluatorRouter.patch('/:id', requireAuth, (req, res) => {
       nextRatePerEval,
       nextCurrency,
       nextStatus,
+      body.employmentType || String(existing.employment_type),
+      body.workingShift || String(existing.working_shift),
+      body.highestQualification !== undefined ? body.highestQualification : String(existing.highest_qualification),
+      body.specialization !== undefined ? body.specialization : String(existing.specialization),
+      body.certifications ? JSON.stringify(body.certifications) : String(existing.certifications_json),
+      body.maxInterviewsPerDay ?? Number(existing.max_interviews_per_day),
+      body.profileStatus || String(existing.profile_status),
       body.bio !== undefined ? body.bio : String(existing.bio),
       now,
       id
@@ -777,6 +822,191 @@ evaluatorRouter.patch('/:id/skillsets/:skillId', requireAuth, (req, res) => {
   });
 
   res.json({ evaluator: hydrateEvaluator(evaluatorId) });
+});
+
+// Candidate switching permission and audited replacement workflow
+evaluatorRouter.put('/:id/switch-permission', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (req, res) => {
+  const evaluatorId = String(req.params.id);
+  const enabled = req.body?.enabled;
+  if (typeof enabled !== 'boolean') {
+    res.status(400).json({ error: 'enabled must be a boolean.' });
+    return;
+  }
+  const db = getDb();
+  const evaluator = db.prepare('SELECT name FROM evaluator_profiles WHERE id=?').get(evaluatorId) as { name: string } | undefined;
+  if (!evaluator) {
+    res.status(404).json({ error: 'Evaluator not found.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO evaluator_candidate_switch_permissions (evaluator_id, enabled, updated_by, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(evaluator_id) DO UPDATE SET enabled=excluded.enabled, updated_by=excluded.updated_by, updated_at=excluded.updated_at
+  `).run(evaluatorId, enabled ? 1 : 0, req.authUser!.name, now);
+  db.prepare('UPDATE evaluator_profiles SET candidate_switch_permission=?, updated_at=? WHERE id=?')
+    .run(enabled ? 1 : 0, now, evaluatorId);
+  recordAudit({
+    userId: req.authUser!.id,
+    userName: req.authUser!.name,
+    userRole: req.authUser!.role,
+    action: 'Candidate Switching Permission Updated',
+    module: 'Evaluations',
+    recordReference: evaluatorId,
+    previousValue: enabled ? 'Disabled' : 'Enabled',
+    updatedValue: enabled ? 'Enabled' : 'Disabled',
+    details: `${enabled ? 'Enabled' : 'Disabled'} candidate switching for ${evaluator.name}`,
+  });
+  res.json({ evaluator: hydrateEvaluator(evaluatorId) });
+});
+
+evaluatorRouter.post('/switch-candidate', requireAuth, requireRole('EVALUATOR', 'EVALUATOR_ADMIN', 'MAIN_ADMIN'), async (req, res) => {
+  const body = req.body as {
+    interviewId?: string;
+    replacementEvaluatorId?: string;
+    reason?: string;
+  };
+  if (!body.interviewId || !body.replacementEvaluatorId || !body.reason?.trim()) {
+    res.status(400).json({ error: 'interviewId, replacementEvaluatorId, and reason are required.' });
+    return;
+  }
+  const db = getDb();
+  const interview = db.prepare(`
+    SELECT i.*, c.name as candidate_name
+    FROM interview_schedules i JOIN candidates c ON c.id=i.candidate_id
+    WHERE i.id=?
+  `).get(body.interviewId) as Record<string, unknown> | undefined;
+  if (!interview) {
+    res.status(404).json({ error: 'Interview not found.' });
+    return;
+  }
+  const originalEvaluatorId = interview.evaluator_id ? String(interview.evaluator_id) : '';
+  if (req.authUser!.role === 'EVALUATOR') {
+    if (!req.authUser!.evaluatorId || req.authUser!.evaluatorId !== originalEvaluatorId) {
+      res.status(403).json({ error: 'You can only switch candidates assigned to you.' });
+      return;
+    }
+    const permission = db.prepare(`
+      SELECT enabled FROM evaluator_candidate_switch_permissions WHERE evaluator_id=? 
+    `).get(originalEvaluatorId) as { enabled: number } | undefined;
+    if (!permission?.enabled) {
+      res.status(403).json({ error: 'Candidate switching permission is not enabled for this evaluator.' });
+      return;
+    }
+  }
+  if (!originalEvaluatorId || originalEvaluatorId === body.replacementEvaluatorId) {
+    res.status(400).json({ error: 'Select a different eligible evaluator.' });
+    return;
+  }
+  const replacement = db.prepare('SELECT id,name,availability_status FROM evaluator_profiles WHERE id=?')
+    .get(body.replacementEvaluatorId) as { id: string; name: string; availability_status: string } | undefined;
+  if (!replacement) {
+    res.status(404).json({ error: 'Replacement evaluator not found.' });
+    return;
+  }
+  if (replacement.availability_status !== 'Available') {
+    res.status(409).json({ error: `${replacement.name} is not currently available.` });
+    return;
+  }
+  if (!interview.scheduled_start || !interview.scheduled_end) {
+    res.status(400).json({ error: 'The interview must already have a scheduled date and time.' });
+    return;
+  }
+  const validation = validateEvaluatorSlot({
+    evaluatorId: body.replacementEvaluatorId,
+    startIso: String(interview.scheduled_start),
+    endIso: String(interview.scheduled_end),
+    ignoreInterviewId: body.interviewId,
+  });
+  if (!validation.valid) {
+    res.status(409).json({ error: validation.reason || 'Replacement evaluator has a scheduling conflict.' });
+    return;
+  }
+  const requiredSkills = JSON.parse(String(interview.required_skills_json || '[]')) as string[];
+  const replacementSkills = db.prepare('SELECT skill_name FROM evaluator_skillsets WHERE evaluator_id=?')
+    .all(body.replacementEvaluatorId) as Array<{ skill_name: string }>;
+  const skillNames = new Set(replacementSkills.map((s) => s.skill_name));
+  if (requiredSkills.some((skill) => !skillNames.has(skill))) {
+    res.status(409).json({ error: 'Replacement evaluator does not match all required candidate skills.' });
+    return;
+  }
+
+  const result = await assignAndScheduleInterview({
+    interviewId: body.interviewId,
+    evaluatorId: body.replacementEvaluatorId,
+    startIso: String(interview.scheduled_start),
+    endIso: String(interview.scheduled_end),
+    timezone: String(interview.timezone || 'UTC'),
+    meetingPlatform: interview.meeting_platform ? String(interview.meeting_platform) as 'Zoom' | 'Microsoft Teams' | 'Google Meet' : 'Zoom',
+    isManualOverride: false,
+    overrideReason: body.reason.trim(),
+    actor: {
+      id: req.authUser!.id,
+      name: req.authUser!.name,
+      role: req.authUser!.role,
+    },
+  });
+  if (!result.ok) {
+    res.status(result.statusCode).json({ error: result.error });
+    return;
+  }
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO evaluator_candidate_switch_history (
+      id,candidate_id,interview_id,original_evaluator_id,replacement_evaluator_id,
+      initiated_by_user_id,reason,switched_at,audit_details
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    generateId('SWH'), String(interview.candidate_id), body.interviewId,
+    originalEvaluatorId, body.replacementEvaluatorId, req.authUser!.id,
+    body.reason.trim(), now, `Switched ${String(interview.candidate_name)} after availability or scheduling review`
+  );
+  recordAudit({
+    userId: req.authUser!.id,
+    userName: req.authUser!.name,
+    userRole: req.authUser!.role,
+    action: 'Candidate Evaluator Switched',
+    module: 'Evaluations',
+    recordReference: body.interviewId,
+    previousValue: originalEvaluatorId,
+    updatedValue: body.replacementEvaluatorId,
+    details: body.reason.trim(),
+  });
+  res.json({
+    ok: true,
+    replacementEvaluatorId: body.replacementEvaluatorId,
+    originalEvaluatorId,
+  });
+});
+
+evaluatorRouter.get('/switch-history/list', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (_req, res) => {
+  const db = getDb();
+  const rows = db.prepare(`
+    SELECT h.*, c.name as candidate_name, i.applied_position,
+           oe.name as original_evaluator_name, re.name as replacement_evaluator_name
+    FROM evaluator_candidate_switch_history h
+    JOIN candidates c ON c.id=h.candidate_id
+    JOIN interview_schedules i ON i.id=h.interview_id
+    JOIN evaluator_profiles oe ON oe.id=h.original_evaluator_id
+    JOIN evaluator_profiles re ON re.id=h.replacement_evaluator_id
+    ORDER BY h.switched_at DESC
+  `).all() as Array<Record<string, unknown>>;
+  res.json({
+    history: rows.map((r) => ({
+      id: String(r.id),
+      candidateId: String(r.candidate_id),
+      candidateName: String(r.candidate_name),
+      interviewId: String(r.interview_id),
+      appliedPosition: String(r.applied_position),
+      originalEvaluatorId: String(r.original_evaluator_id),
+      originalEvaluatorName: String(r.original_evaluator_name),
+      replacementEvaluatorId: String(r.replacement_evaluator_id),
+      replacementEvaluatorName: String(r.replacement_evaluator_name),
+      reason: String(r.reason),
+      switchedAt: String(r.switched_at),
+      auditDetails: String(r.audit_details),
+    })),
+  });
 });
 
 evaluatorRouter.delete('/:id/skillsets/:skillId', requireAuth, (req, res) => {

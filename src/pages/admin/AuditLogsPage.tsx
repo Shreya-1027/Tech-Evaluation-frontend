@@ -15,21 +15,31 @@ import { useToast } from '../../context/ToastContext';
 import { adminApi } from '../../services/apiClient';
 import { AuditLogEntry, ROLE_LABELS } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
 
 export const AuditLogsPage: React.FC = () => {
   const { showToast } = useToast();
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [moduleFilter, setModuleFilter] = useState('All');
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null);
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
+  const [userFilter, setUserFilter] = useState('');
+  const [activityFilter, setActivityFilter] = useState('');
 
   const loadLogs = useCallback(async () => {
     try {
-      const res = await adminApi.getAuditLogs(moduleFilter);
+      const res = await adminApi.getAuditLogs(moduleFilter, {
+        dateFrom: appliedFromDate,
+        dateTo: appliedToDate,
+        user: userFilter,
+        activity: activityFilter,
+      });
       setAuditLogs(res.auditLogs);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load audit logs', 'error');
     }
-  }, [moduleFilter, showToast]);
+  }, [moduleFilter, appliedFromDate, appliedToDate, userFilter, activityFilter, showToast]);
 
   useEffect(() => {
     void loadLogs();
@@ -123,11 +133,28 @@ export const AuditLogsPage: React.FC = () => {
           r.details.toLowerCase().includes(q)
         }
         toolbarExtras={
-          <TextField select size="small" label="Module" value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)} sx={{ minWidth: 185 }}>
-            {['All', 'Authentication', 'Candidates', 'Evaluations', 'Scheduling', 'Settings & RBAC', 'Masters'].map((m) => (
-              <MenuItem key={m} value={m}>{m}</MenuItem>
-            ))}
-          </TextField>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+            <TextField select size="small" label="Module" value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)} sx={{ minWidth: 185 }}>
+              {['All', 'Authentication', 'Candidates', 'Evaluations', 'Scheduling', 'Feedback', 'Reports', 'Settings & RBAC', 'Masters'].map((m) => (
+                <MenuItem key={m} value={m}>{m}</MenuItem>
+              ))}
+            </TextField>
+            <TextField size="small" label="User" value={userFilter} onChange={(e) => setUserFilter(e.target.value)} sx={{ minWidth: 150 }} />
+            <TextField size="small" label="Activity" value={activityFilter} onChange={(e) => setActivityFilter(e.target.value)} sx={{ minWidth: 160 }} />
+            <DateRangeFilter
+              label="Activity Date"
+              appliedFrom={appliedFromDate}
+              appliedTo={appliedToDate}
+              onApply={(from, to) => {
+                setAppliedFromDate(from);
+                setAppliedToDate(to);
+              }}
+              onClear={() => {
+                setAppliedFromDate('');
+                setAppliedToDate('');
+              }}
+            />
+          </Box>
         }
       />
 

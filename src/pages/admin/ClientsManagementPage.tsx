@@ -21,11 +21,15 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
+import { UserRole } from '../../types';
 import { candidatesApi, clientsApi } from '../../services/apiClient';
 import { CandidateDto, ClientDto, MarketType } from '../../types';
 
 export const ClientsManagementPage: React.FC = () => {
   const { showToast } = useToast();
+  const { currentUser } = useAuth();
+  const canManageClients = currentUser?.role === UserRole.MAIN_ADMIN;
   const [clients, setClients] = useState<ClientDto[]>([]);
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
   const [selectedClient, setSelectedClient] = useState<ClientDto | null>(null);
@@ -123,9 +127,11 @@ export const ClientsManagementPage: React.FC = () => {
             Manage client organizations (e.g., Infosys, JPMorgan Chase, Morgan Stanley), activation status, and associated candidates
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>
-          Add Client
-        </Button>
+        {canManageClients && (
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>
+            Add Client
+          </Button>
+        )}
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)', xl: 'repeat(3, 1fr)' }, gap: 2.5 }}>
@@ -135,18 +141,25 @@ export const ClientsManagementPage: React.FC = () => {
             <Paper key={cl.id} sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', opacity: cl.active ? 1 : 0.72 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
                 <Box>
-                  <Typography variant="h6" sx={{ fontWeight: 700 }}>{cl.name}</Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Box sx={{ width: 10, height: 28, borderRadius: 1, backgroundColor: cl.displayColor || '#64748B' }} />
+                    <Typography variant="h6" sx={{ fontWeight: 700 }}>{cl.name}</Typography>
+                  </Box>
                   <Typography variant="caption" color="text.secondary">
                     {cl.industry} · {cl.market}
                   </Typography>
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                  <Switch size="small" checked={cl.active} onChange={() => handleToggleActive(cl)} />
-                  <Tooltip title="Edit client">
-                    <IconButton size="small" onClick={() => openEdit(cl)}>
-                      <EditOutlinedIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
+                  {canManageClients && (
+                    <Switch size="small" checked={cl.active} onChange={() => handleToggleActive(cl)} />
+                  )}
+                  {canManageClients && (
+                    <Tooltip title="Edit client">
+                      <IconButton size="small" onClick={() => openEdit(cl)}>
+                        <EditOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
                 </Box>
               </Box>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>

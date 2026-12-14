@@ -203,12 +203,34 @@ adminRouter.post('/skills-master', requireAuth, requireRole('EVALUATOR_ADMIN', '
 adminRouter.get('/audit-logs', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'FINANCE_AUDITOR'), (req, res) => {
   const db = getDb();
   const moduleFilter = typeof req.query.module === 'string' ? req.query.module : undefined;
+  const dateFrom = typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined;
+  const dateTo = typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined;
+  const userFilter = typeof req.query.user === 'string' ? req.query.user : undefined;
+  const activityFilter = typeof req.query.activity === 'string' ? req.query.activity : undefined;
   let sql = 'SELECT * FROM audit_logs';
+  const where: string[] = [];
   const params: string[] = [];
   if (moduleFilter && moduleFilter !== 'All') {
-    sql += ' WHERE module = ?';
+    where.push('module = ?');
     params.push(moduleFilter);
   }
+  if (dateFrom) {
+    where.push("substr(timestamp, 1, 10) >= ?");
+    params.push(dateFrom);
+  }
+  if (dateTo) {
+    where.push("substr(timestamp, 1, 10) <= ?");
+    params.push(dateTo);
+  }
+  if (userFilter) {
+    where.push('user_name LIKE ?');
+    params.push(`%${userFilter}%`);
+  }
+  if (activityFilter) {
+    where.push('action LIKE ?');
+    params.push(`%${activityFilter}%`);
+  }
+  if (where.length) sql += ` WHERE ${where.join(' AND ')}`;
   sql += ' ORDER BY timestamp DESC LIMIT 250';
   const rows = db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
   res.json({

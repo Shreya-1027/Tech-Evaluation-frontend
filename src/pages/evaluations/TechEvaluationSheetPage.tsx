@@ -47,6 +47,7 @@ import {
 import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
+import { feedbackApi } from '../../services/apiClient';
 
 export const TechEvaluationSheetPage: React.FC = () => {
   const { currentUser } = useAuth();
@@ -88,10 +89,49 @@ export const TechEvaluationSheetPage: React.FC = () => {
   );
   const [images, setImages] = useState<TechEvaluationSheetImage[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<TechEvaluationSheetRecord | null>(null);
+  const [submittedSheetsFromBackend, setSubmittedSheetsFromBackend] = useState<TechEvaluationSheetRecord[]>([]);
+  const [conclusion, setConclusion] = useState<'Fit' | 'Borderline Fit' | 'Not Fit'>('Fit');
+  const [strengths, setStrengths] = useState('');
+  const [areasOfImprovement, setAreasOfImprovement] = useState('');
+  const [additionalComments, setAdditionalComments] = useState('');
   const sheetEditorRef = useRef<HTMLDivElement | null>(null);
   const appliedParamRef = useRef<string | null>(null);
   const [sheetPage, setSheetPage] = useState(0);
   const [sheetRowsPerPage, setSheetRowsPerPage] = useState(10);
+
+  useEffect(() => {
+    if (!canViewSharedSheets) return;
+    feedbackApi
+      .listSheets()
+      .then((res) => {
+        const mapped = (res.sheets || [])
+          .filter((s) => String(s.status) === 'Submitted')
+          .map((s): TechEvaluationSheetRecord => {
+            const crit = Array.isArray(s.criteria) ? (s.criteria as TechEvaluationSheetCriterion[]) : [];
+            return {
+              id: String(s.id || s.evaluation_id || ''),
+              evaluationId: String(s.evaluation_id || s.evaluationId || ''),
+              candidateId: String(s.candidate_id || s.candidateId || ''),
+              candidateName: String(s.candidate_name || s.candidateName || ''),
+              evaluatorId: String(s.evaluator_id || s.evaluatorId || ''),
+              evaluatorName: String(s.evaluator_name || s.evaluatorName || ''),
+              department: String(s.department || 'Backend Engineering'),
+              market: (s.market as TechEvaluationSheetRecord['market']) || 'Domestic',
+              clientName: String(s.client_name || s.clientName || ''),
+              skills: Array.isArray(s.skills) ? (s.skills as string[]) : [],
+              evaluationDate: String(s.evaluation_date || s.scheduled_start || s.updated_at || ''),
+              criteria: crit,
+              images: Array.isArray(s.images) ? (s.images as TechEvaluationSheetImage[]) : [],
+              overallRating: Number(s.overall_rating || s.overallRating || 0),
+              status: 'Submitted',
+              updatedAt: String(s.updated_at || s.updatedAt || ''),
+              submittedAt: s.submitted_at ? String(s.submitted_at) : undefined,
+            };
+          });
+        setSubmittedSheetsFromBackend(mapped);
+      })
+      .catch(() => {});
+  }, [canViewSharedSheets]);
 
   const interviewedEvaluations = useMemo(
     () =>
@@ -203,7 +243,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
 
   if (canViewSharedSheets) {
     // Only completed & submitted sheets are shared with Tech Evaluator Admin and Recruiter
-    const scopedSheets = techEvaluationSheets.filter((sheet) => sheet.status === 'Submitted');
+    const stateSubmittedSheets = techEvaluationSheets.filter((sheet) => sheet.status === 'Submitted');
+    const scopedSheetsById = new Map<string, TechEvaluationSheetRecord>();
+    stateSubmittedSheets.forEach((sheet) => scopedSheetsById.set(sheet.id, sheet));
+    submittedSheetsFromBackend.forEach((sheet) => scopedSheetsById.set(sheet.id, sheet));
+    const scopedSheets = Array.from(scopedSheetsById.values());
 
     const columns: ColumnDef<TechEvaluationSheetRecord>[] = [
       {
@@ -341,7 +385,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
 
   const completenessCheck = isEvaluationSheetComplete(criteria);
 
-  const handleSave = (asDraft: boolean) => {
+  const handleSave = async (asDraft: boolean) => {
     if (!selectedEvaluation) return;
     if (!asDraft && !completenessCheck.complete) {
       showToast(
@@ -352,6 +396,30 @@ export const TechEvaluationSheetPage: React.FC = () => {
       return;
     }
     saveTechEvaluationSheet(selectedEvaluation.id, criteria, images, asDraft);
+    await feedbackApi.submitSheet(selectedEvaluation.id, {
+      status: asDraft ? 'Draft' : 'Submitted',
+      criteria,
+      images: images.map((image) => ({ name: image.name, type: image.type })),
+    }).catch((err) => {
+      showToast(err instanceof Error ? err.message : 'Failed to save technical evaluation sheet', 'error');
+    });
+    if (!asDraft) {
+      await feedbackApi.submit(selectedEvaluation.id, {
+        overallRating,
+        recommendation: conclusion,
+        strengths,
+        areasOfImprovement,
+        additionalComments,
+        conclusion,
+        ratings: ratedCriteria.map((criterion) => ({
+          skillName: criterion.criterion,
+          rating: criterion.rating,
+          remarks: criterion.remarks,
+        })),
+      }).catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to submit backend evaluation report', 'error');
+      });
+    }
     showToast(
       asDraft
         ? 'Tech evaluation sheet saved as draft (not shared until completed & submitted)'
@@ -604,6 +672,22 @@ export const TechEvaluationSheetPage: React.FC = () => {
               images={images}
               onImagesChange={setImages}
             />
+
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
+              <TextField
+                select
+                label="Final Conclusion"
+                value={conclusion}
+                onChange={(e) => setConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
+              >
+                <MenuItem value="Fit">Fit</MenuItem>
+                <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
+                <MenuItem value="Not Fit">Not Fit</MenuItem>
+              </TextField>
+              <TextField label="Strengths" value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
+              <TextField label="Areas of Improvement" value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
+              <TextField label="Additional Comments" value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
+            </Box>
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
               <Button variant="text" onClick={handleCancelSheet}>

@@ -113,7 +113,7 @@ interface AppStateContextValue {
   ) => void;
   reviewFeedback: (
     feedbackId: string,
-    action: 'Approved' | 'Returned for Correction',
+    action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested',
     comments: string
   ) => void;
   // Reports
@@ -898,12 +898,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const reviewFeedback = useCallback(
-    (feedbackId: string, action: 'Approved' | 'Returned for Correction', comments: string) => {
+    (feedbackId: string, action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested', comments: string) => {
       const fb = feedbacks.find((f) => f.id === feedbackId);
       if (!fb || fb.isLocked) return;
 
       const nextStatus: FeedbackRecord['status'] =
-        action === 'Approved' ? 'Approved' : 'Correction Required';
+        action === 'Approved'
+          ? 'Approved'
+          : action === 'Returned for Correction'
+            ? 'Correction Required'
+            : 'Additional Information Requested';
       const now = new Date().toISOString();
 
       setFeedbacks((prev) =>

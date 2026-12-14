@@ -8,6 +8,8 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Drawer,
+  Divider,
   IconButton,
   MenuItem,
   Paper,
@@ -41,8 +43,26 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
 import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, InterviewDto, UserRole, WeeklyAvailabilityDto } from '../../types';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
 
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+interface CalendarEventDetail {
+  title?: string;
+  start?: string;
+  end?: string;
+  kind?: string;
+  status?: string;
+  name?: string;
+  clientName?: string;
+  jobRole?: string;
+  meetingPlatform?: string;
+  meetingLink?: string;
+  timezone?: string;
+  interviewId?: string;
+  reason?: string;
+  bufferMinutes?: number;
+}
 
 export const EvaluatorAvailabilityPage: React.FC = () => {
   const { currentUser, evaluatorId } = useAuth();
@@ -70,6 +90,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const [startTime, setStartTime] = useState('09:30');
   const [endTime, setEndTime] = useState('12:30');
   const [slotReason, setSlotReason] = useState('');
+  const [selectedCalendarEvent, setSelectedCalendarEvent] = useState<CalendarEventDetail | null>(null);
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
 
   const loadAll = useCallback(async () => {
     try {
@@ -122,49 +145,88 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
     if (!activeEvaluator) return [];
     const slotEvents = activeEvaluator.slots
       .filter((s) => s.slotType !== 'booked')
+      .filter((s) => {
+        const date = s.start.slice(0, 10);
+        return (!appliedFromDate || date >= appliedFromDate) &&
+          (!appliedToDate || date <= appliedToDate);
+      })
       .map((s) => {
         const isOpen = s.slotType === 'available';
         return {
           id: s.id,
-          title: `${s.slotType.toUpperCase()}: ${s.title}`,
+          title: s.title,
           start: s.start,
           end: s.end,
           backgroundColor: isOpen ? tokens.secondarySoft : tokens.errorSoft,
           borderColor: isOpen ? tokens.secondary : tokens.error,
           textColor: isOpen ? tokens.textPrimary : tokens.errorText,
+          extendedProps: {
+            kind: s.slotType === 'available' ? 'Open Slot' : s.slotType === 'leave' ? 'Leave' : s.slotType === 'holiday' ? 'Holiday' : 'Blocked',
+            status: s.slotType === 'available' ? 'Open' : s.slotType === 'leave' ? 'Leave' : s.slotType === 'holiday' ? 'Holiday' : 'Blocked',
+            name: s.title,
+            reason: s.reason,
+            recurring: s.recurring,
+            timezone: s.timezone,
+          },
         };
       });
 
     const evalEvents = interviews
       .filter((iv) => iv.evaluatorId === activeEvaluator.id && iv.scheduledStart && iv.status !== 'Cancelled')
+      .filter((iv) => {
+        const date = iv.scheduledStart!.slice(0, 10);
+        return (!appliedFromDate || date >= appliedFromDate) &&
+          (!appliedToDate || date <= appliedToDate);
+      })
       .flatMap((iv) => {
-        const items = [
+        const items: Array<Record<string, unknown>> = [
           {
             id: iv.id,
-            title: `${iv.candidateName} — ${iv.clientName} (${iv.status})`,
+            title: iv.candidateName,
             start: iv.scheduledStart!,
             end: iv.scheduledEnd || iv.scheduledStart!,
             backgroundColor: tokens.primarySolid,
             borderColor: tokens.primaryDark,
             textColor: '#FFFFFF',
+            extendedProps: {
+              kind: 'Interview',
+              status: iv.status,
+              name: iv.candidateName,
+              clientName: iv.clientName,
+              jobRole: iv.appliedPosition,
+              meetingPlatform: iv.meetingPlatform,
+              meetingLink: iv.meetingLink,
+              timezone: iv.timezone,
+              interviewId: iv.id,
+            },
           },
         ];
         if (iv.bufferEnd && iv.scheduledEnd) {
           items.push({
             id: `${iv.id}-buf`,
-            title: `Buffer (${iv.bufferMins}m) — ${iv.clientName}`,
+            title: `Buffer · ${iv.bufferMins}m`,
             start: iv.scheduledEnd,
             end: iv.bufferEnd,
             backgroundColor: tokens.pendingSoft,
             borderColor: tokens.pendingBorder,
             textColor: tokens.textPrimary,
+            extendedProps: {
+              kind: 'Buffer',
+              status: 'Reserved',
+              name: iv.candidateName,
+              clientName: iv.clientName,
+              jobRole: iv.appliedPosition,
+              bufferMinutes: iv.bufferMins,
+              interviewId: iv.id,
+              timezone: iv.timezone,
+            },
           });
         }
         return items;
       });
 
     return [...slotEvents, ...evalEvents];
-  }, [activeEvaluator, interviews, tokens]);
+  }, [activeEvaluator, interviews, tokens, appliedFromDate, appliedToDate]);
 
   const handleSaveWeeklySchedule = async () => {
     if (!activeEvaluator) return;
@@ -286,6 +348,20 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           ))}
         </TextField>
 
+        <DateRangeFilter
+          label="Availability / Blocked Slot Date"
+          appliedFrom={appliedFromDate}
+          appliedTo={appliedToDate}
+          onApply={(from, to) => {
+            setAppliedFromDate(from);
+            setAppliedToDate(to);
+          }}
+          onClear={() => {
+            setAppliedFromDate('');
+            setAppliedToDate('');
+          }}
+        />
+
         <Button variant="contained" startIcon={<SaveOutlinedIcon />} onClick={handleSaveWeeklySchedule} disabled={!activeEvaluator}>
           Save Working Schedule
         </Button>
@@ -368,24 +444,203 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
 
         {/* Calendar Preview */}
         <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
-            Synchronized Slot & Interview Timeline
-          </Typography>
-          <FullCalendar
-            plugins={[classicThemePlugin, dayGridPlugin, timeGridPlugin, interactionPlugin]}
-            initialView="timeGridWeek"
-            initialDate="2026-12-11"
-            headerToolbar={{
-              left: 'prev,next today',
-              center: 'title',
-              right: 'timeGridDay,timeGridWeek,dayGridMonth',
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1.25, flexWrap: 'wrap' }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              Synchronized Slot & Interview Timeline
+            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+              {[
+                { label: 'Interview', color: tokens.primarySolid },
+                { label: 'Open', color: tokens.secondary },
+                { label: 'Blocked', color: tokens.error },
+                { label: 'Buffer', color: tokens.pendingBorder },
+              ].map((item) => (
+                <Box key={item.label} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <Box sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: item.color }} />
+                  <Typography variant="caption" color="text.secondary">{item.label}</Typography>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+          <Box
+            sx={{
+              '& .fc': { fontSize: '0.78rem' },
+              '& .fc-toolbar-title': { fontSize: '1.15rem', fontWeight: 700 },
+              '& .fc-button': { borderRadius: '6px', textTransform: 'none', boxShadow: 'none' },
+              '& .fc-button-primary': {
+                backgroundColor: 'var(--color-bg-card)',
+                borderColor: 'var(--color-border)',
+                color: 'var(--color-text-primary)',
+              },
+              '& .fc-button-primary:not(:disabled).fc-button-active': {
+                backgroundColor: 'var(--color-primary)',
+                borderColor: 'var(--color-primary)',
+                color: '#fff',
+              },
+              '& .fc-today': { backgroundColor: 'color-mix(in srgb, var(--color-primary) 6%, transparent)' },
+              '& .fc-day-today .fc-col-header-cell-cushion': {
+                color: 'var(--color-primary)',
+                fontWeight: 800,
+              },
+              '& .fc-event': {
+                borderRadius: '5px',
+                borderLeftWidth: '3px',
+                padding: '1px 2px',
+                cursor: 'pointer',
+                overflow: 'hidden',
+              },
+              '& .fc-timegrid-event': { margin: '1px 2px', minHeight: 20 },
+              '& .fc-event-main': { minWidth: 0, overflow: 'hidden' },
+              '& .fc-event-time': { fontWeight: 700, opacity: 0.88 },
+              '& .fc-event-title': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+              '& .fc-theme-standard td, & .fc-theme-standard th': { borderColor: 'var(--color-border-subtle)' },
             }}
-            height={420}
-            timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
-            events={calendarEvents}
-          />
+          >
+            <FullCalendar
+              plugins={[classicThemePlugin, dayGridPlugin, timeGridPlugin, interactionPlugin]}
+              initialView="timeGridWeek"
+              initialDate={new Date()}
+              nowIndicator
+              height={420}
+              headerToolbar={{
+                left: 'prev,next today',
+                center: 'title',
+                right: 'timeGridDay,timeGridWeek,dayGridMonth',
+              }}
+              timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
+              events={calendarEvents}
+              eventContent={(arg) => {
+                const props = arg.event.extendedProps as Record<string, unknown>;
+                const status = String(props.status || '');
+                const name = String(props.name || arg.event.title || '');
+                return (
+                  <Box sx={{ px: 0.35, py: 0.15, minWidth: 0, lineHeight: 1.05, overflow: 'hidden' }}>
+                    <Typography
+                      component="div"
+                      sx={{ fontSize: '0.68rem', fontWeight: 800, lineHeight: 1.1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    >
+                      {name}
+                    </Typography>
+                    <Typography
+                      component="div"
+                      sx={{ fontSize: '0.62rem', lineHeight: 1.15, opacity: 0.9, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    >
+                      {arg.timeText}{status ? ` · ${status}` : ''}
+                    </Typography>
+                  </Box>
+                );
+              }}
+              eventClick={(info) => {
+                setSelectedCalendarEvent({
+                  title: info.event.title,
+                  start: info.event.start?.toISOString(),
+                  end: info.event.end?.toISOString(),
+                  ...info.event.extendedProps,
+                } as CalendarEventDetail);
+              }}
+            />
+          </Box>
         </Paper>
       </Box>
+
+      <Drawer
+        anchor="right"
+        open={Boolean(selectedCalendarEvent)}
+        onClose={() => setSelectedCalendarEvent(null)}
+        slotProps={{ paper: { sx: { width: { xs: '92vw', sm: 420 }, p: 0 } } }}
+      >
+        {selectedCalendarEvent && (
+          <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ px: 3, py: 2.25, borderBottom: '1px solid var(--color-border)' }}>
+              <Typography variant="overline" sx={{ color: 'var(--color-primary)', fontWeight: 800, letterSpacing: '0.08em' }}>
+                {String(selectedCalendarEvent.kind || 'Calendar Event')}
+              </Typography>
+              <Typography variant="h6" sx={{ fontWeight: 800, mt: 0.25 }}>
+                {String(selectedCalendarEvent.name || selectedCalendarEvent.title || 'Event')}
+              </Typography>
+              {selectedCalendarEvent.status && (
+                <Box sx={{ mt: 1 }}>
+                  <StatusBadge status={String(selectedCalendarEvent.status)} />
+                </Box>
+              )}
+            </Box>
+
+            <Box sx={{ px: 3, py: 2.25, display: 'flex', flexDirection: 'column', gap: 2, overflowY: 'auto' }}>
+              <Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Date & Time</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {selectedCalendarEvent.start ? formatDateTime(String(selectedCalendarEvent.start), timezone) : 'Not set'}
+                </Typography>
+                {selectedCalendarEvent.end && (
+                  <Typography variant="caption" color="text.secondary">
+                    Ends {formatDateTime(String(selectedCalendarEvent.end), timezone)}
+                  </Typography>
+                )}
+              </Box>
+
+              {selectedCalendarEvent.clientName && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Client</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{String(selectedCalendarEvent.clientName)}</Typography>
+                </Box>
+              )}
+              {selectedCalendarEvent.jobRole && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Job Role</Typography>
+                  <Typography variant="body2">{String(selectedCalendarEvent.jobRole)}</Typography>
+                </Box>
+              )}
+              {selectedCalendarEvent.meetingPlatform && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Meeting Platform</Typography>
+                  <Typography variant="body2">{String(selectedCalendarEvent.meetingPlatform)}</Typography>
+                </Box>
+              )}
+              {selectedCalendarEvent.meetingLink && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Meeting Link</Typography>
+                  <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>{String(selectedCalendarEvent.meetingLink)}</Typography>
+                </Box>
+              )}
+              {selectedCalendarEvent.reason && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Reason</Typography>
+                  <Typography variant="body2">{String(selectedCalendarEvent.reason)}</Typography>
+                </Box>
+              )}
+              {selectedCalendarEvent.bufferMinutes && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Buffer Duration</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{String(selectedCalendarEvent.bufferMinutes)} minutes</Typography>
+                </Box>
+              )}
+
+              <Divider />
+              <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Evaluator</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{activeEvaluator?.name || '—'}</Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Timezone</Typography>
+                  <Typography variant="body2">{timezone}</Typography>
+                </Box>
+              </Box>
+              {selectedCalendarEvent.interviewId && (
+                <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                  Interview ID: {String(selectedCalendarEvent.interviewId)}
+                </Typography>
+              )}
+            </Box>
+
+            <Box sx={{ mt: 'auto', p: 2.25, borderTop: '1px solid var(--color-border)' }}>
+              <Button fullWidth variant="outlined" onClick={() => setSelectedCalendarEvent(null)}>
+                Close
+              </Button>
+            </Box>
+          </Box>
+        )}
+      </Drawer>
 
       {/* Slot & Leave List */}
       <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
