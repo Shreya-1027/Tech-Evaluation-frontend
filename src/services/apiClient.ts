@@ -463,6 +463,9 @@ export const feedbackApi = {
   list: () => apiFetch<{ feedback: Array<Record<string, unknown>> }>('/feedback'),
   tracking: () => apiFetch<{ tracking: Array<Record<string, unknown>> }>('/feedback/tracking'),
   listSheets: () => apiFetch<{ sheets: Array<Record<string, unknown>> }>('/feedback/sheets/list'),
+  sheetHistory: (sheetId: string) => apiFetch<{ versions: Array<Record<string, unknown>>; actions: Array<Record<string, unknown>> }>(`/feedback/sheets/${encodeURIComponent(sheetId)}/history`),
+  reviewSheet: (sheetId: string, action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested', comments?: string) =>
+    apiFetch<{ ok: boolean }>(`/feedback/sheets/${encodeURIComponent(sheetId)}/review`, { method: 'POST', body: JSON.stringify({ action, comments }) }),
   submitSheet: (evaluationId: string, payload: Record<string, unknown>) =>
     apiFetch<{ sheet: Record<string, unknown> }>(`/feedback/sheets/submit/${encodeURIComponent(evaluationId)}`, {
       method: 'POST',

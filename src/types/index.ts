@@ -226,6 +226,11 @@ export interface TechEvaluationSheetRecord {
   status: TechEvaluationSheetStatus;
   updatedAt: string;
   submittedAt?: string;
+  finalRecommendation?: string;
+  strengths?: string;
+  areasOfImprovement?: string;
+  additionalComments?: string;
+  reportStatus?: string;
 }
 
 export interface FeedbackVersion {
