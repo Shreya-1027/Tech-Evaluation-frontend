@@ -29,9 +29,18 @@ import { useToast } from '../../context/ToastContext';
 import { interviewsApi } from '../../services/apiClient';
 import { InterviewDto, MeetingPlatformType, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
+import { EvaluatorInterviewsView } from './EvaluatorInterviewsView';
 import { TranscriptsPage } from './TranscriptsPage';
 
 export const InterviewWorkspacePage: React.FC = () => {
+  const { currentUser } = useAuth();
+  if (currentUser?.role === UserRole.EVALUATOR) {
+    return <EvaluatorInterviewsView />;
+  }
+  return <AdminInterviewWorkspaceView />;
+};
+
+const AdminInterviewWorkspaceView: React.FC = () => {
   const { currentUser } = useAuth();
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();

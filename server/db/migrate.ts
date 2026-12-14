@@ -152,6 +152,7 @@ export function seedInitialData(): void {
 
   const existingEvalCount = (db.prepare('SELECT COUNT(*) as cnt FROM evaluator_profiles').get() as { cnt: number }).cnt;
   if (existingEvalCount > 0) {
+    ensureEvaluatorInviteAndSampleData(db);
     return;
   }
 
@@ -1030,4 +1031,389 @@ export function seedInitialData(): void {
     db.exec('ROLLBACK;');
     throw err;
   }
+
+  ensureEvaluatorInviteAndSampleData(db);
+}
+
+/**
+ * Idempotently populates recruiter->admin->evaluator invite links on seeded scheduled interviews
+ * and ensures EV-01 has Today, Pending, and Completed interviews for the simplified Evaluator view
+ * without interfering with 2026-12-12 test schedules.
+ */
+function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void {
+  const now = new Date().toISOString();
+
+  // Populate forwarded invite links on existing seeded scheduled/completed interviews (INT-2026-002, INT-2026-004)
+  db.prepare(`
+    UPDATE candidates
+    SET recruiter_id = 'USR-02',
+        recruiter_name = 'Ananya Sharma',
+        recruiter_invite_link = COALESCE(recruiter_invite_link, 'https://teams.microsoft.com/l/meetup-join/19:rohan-malhotra-int-2026-004'),
+        recruiter_invite_platform = COALESCE(recruiter_invite_platform, 'Microsoft Teams')
+    WHERE id = 'CND-2026-004'
+  `).run();
+
+  db.prepare(`
+    UPDATE interview_schedules
+    SET meeting_link = COALESCE(meeting_link, 'https://teams.microsoft.com/l/meetup-join/19:rohan-malhotra-int-2026-004'),
+        recruiter_invite_link = COALESCE(recruiter_invite_link, 'https://teams.microsoft.com/l/meetup-join/19:rohan-malhotra-int-2026-004'),
+        invite_sent_by = COALESCE(invite_sent_by, 'Ananya Sharma (Recruiter)'),
+        invite_forwarded_by = COALESCE(invite_forwarded_by, 'Meera Nair (Tech Evaluator Admin)'),
+        invite_forwarded_at = COALESCE(invite_forwarded_at, ?)
+    WHERE id = 'INT-2026-004'
+  `).run(now);
+
+  db.prepare(`
+    UPDATE calendar_events
+    SET meeting_link = COALESCE(meeting_link, 'https://teams.microsoft.com/l/meetup-join/19:rohan-malhotra-int-2026-004')
+    WHERE interview_id = 'INT-2026-004' AND event_type = 'interview'
+  `).run();
+
+  db.prepare(`
+    UPDATE candidates
+    SET recruiter_id = 'USR-02',
+        recruiter_name = 'Ananya Sharma',
+        recruiter_invite_link = COALESCE(recruiter_invite_link, 'https://zoom.us/j/94120853102?pwd=sophia-jpmc-invite'),
+        recruiter_invite_platform = COALESCE(recruiter_invite_platform, 'Zoom')
+    WHERE id = 'CND-2026-002'
+  `).run();
+
+  db.prepare(`
+    UPDATE interview_schedules
+    SET meeting_link = COALESCE(meeting_link, 'https://zoom.us/j/94120853102?pwd=sophia-jpmc-invite'),
+        recruiter_invite_link = COALESCE(recruiter_invite_link, 'https://zoom.us/j/94120853102?pwd=sophia-jpmc-invite'),
+        invite_sent_by = COALESCE(invite_sent_by, 'Ananya Sharma (Recruiter)'),
+        invite_forwarded_by = COALESCE(invite_forwarded_by, 'Meera Nair (Tech Evaluator Admin)'),
+        invite_forwarded_at = COALESCE(invite_forwarded_at, ?)
+    WHERE id = 'INT-2026-002'
+  `).run(now);
+
+  db.prepare(`
+    UPDATE calendar_events
+    SET meeting_link = COALESCE(meeting_link, 'https://zoom.us/j/94120853102?pwd=sophia-jpmc-invite')
+    WHERE interview_id = 'INT-2026-002' AND event_type = 'interview'
+  `).run();
+
+  // Seed Today's Scheduled (INT-2026-005 on 2026-12-11) and Upcoming Pending (INT-2026-006 on 2026-12-14) for EV-01
+  const extraInterviews = [
+    {
+      candId: 'CND-2026-005',
+      name: 'Vikramaditya Rao',
+      email: 'vikramaditya.rao@example-candidate.org',
+      phone: '+91 98204 51129',
+      position: 'Senior Django & AWS Platform Engineer',
+      clientId: 'CL-01',
+      clientName: 'Infosys',
+      dept: 'Backend Engineering',
+      team: 'Core APIs',
+      market: 'Domestic',
+      reqExp: 6,
+      duration: 60,
+      prefDate: '2026-12-11',
+      prefTime: '17:30',
+      jd: 'Lead Django REST and Python backend services on AWS ECS/RDS with high-availability PostgreSQL clustering, async task queues, and observability.',
+      resumeName: 'Vikramaditya_Rao_Resume.pdf',
+      resumeText: '7 years Python, 5 years Django & DRF, 4 years PostgreSQL query tuning, 4 years AWS (ECS, RDS, S3, CloudWatch). Previously Senior Software Engineer at CloudScale FinTech.',
+      skills: ['Python', 'Django', 'PostgreSQL', 'AWS'],
+      intId: 'INT-2026-005',
+      startIso: '2026-12-11T12:00:00.000Z',
+      endIso: '2026-12-11T13:00:00.000Z',
+      bufferEndIso: '2026-12-11T13:15:00.000Z',
+      platform: 'Zoom',
+      inviteLink: 'https://zoom.us/j/98412055411?pwd=vikram-infosys-panel',
+      instructions: 'Focus on Django ORM optimization, database connection pooling, and AWS multi-AZ deployment patterns.',
+      calIntId: 'CAL-005-INT',
+      calBufId: 'CAL-005-BUF',
+      slotId: 'BK-005',
+      trId: 'TR-2026-005',
+    },
+    {
+      candId: 'CND-2026-006',
+      name: 'Neha Deshmukh',
+      email: 'neha.deshmukh@example-candidate.org',
+      phone: '+91 98455 77109',
+      position: 'Staff FastAPI & Distributed Systems Engineer',
+      clientId: 'CL-02',
+      clientName: 'JPMorgan Chase (JPMC)',
+      dept: 'Backend Engineering',
+      team: 'Core APIs',
+      market: 'US',
+      reqExp: 7,
+      duration: 60,
+      prefDate: '2026-12-14',
+      prefTime: '11:30',
+      jd: 'Architect resilient FastAPI event-driven payment gateways, PostgreSQL partitioning, Dockerized microservices, and zero-downtime schema migrations.',
+      resumeName: 'Neha_Deshmukh_Resume.pdf',
+      resumeText: '8 years Python backend architecture, 5 years FastAPI & Pydantic, 6 years PostgreSQL, Docker, Kubernetes & AWS EKS. Built real-time settlement pipelines handling 15k req/sec.',
+      skills: ['Python', 'FastAPI', 'PostgreSQL', 'Docker'],
+      intId: 'INT-2026-006',
+      startIso: '2026-12-14T06:00:00.000Z',
+      endIso: '2026-12-14T07:00:00.000Z',
+      bufferEndIso: '2026-12-14T07:15:00.000Z',
+      platform: 'Google Meet',
+      inviteLink: 'https://meet.google.com/jpmc-neha-panel-2026',
+      instructions: 'Assess FastAPI async concurrency, idempotent payment API design, and PostgreSQL isolation levels.',
+      calIntId: 'CAL-006-INT',
+      calBufId: 'CAL-006-BUF',
+      slotId: 'BK-006',
+      trId: 'TR-2026-006',
+    },
+    {
+      candId: 'CND-2026-007',
+      name: 'Kabir Mehta',
+      email: 'kabir.mehta@example-candidate.org',
+      phone: '+91 98210 66341',
+      position: 'Senior Cloud & Kubernetes Engineer',
+      clientId: 'CL-03',
+      clientName: 'Morgan Stanley',
+      dept: 'Cloud Infrastructure',
+      team: 'Platform Reliability',
+      market: 'US',
+      reqExp: 6,
+      duration: 60,
+      prefDate: '2026-12-16',
+      prefTime: '11:30',
+      jd: 'Design multi-cluster Kubernetes workloads, AWS EKS autoscaling, Terraform modules, and zero-trust microservice ingress.',
+      resumeName: 'Kabir_Mehta_Resume.pdf',
+      resumeText: '6 years AWS & Kubernetes platform engineering, Docker, Python automation, Terraform, and Prometheus/Grafana observability.',
+      skills: ['Kubernetes', 'AWS', 'Docker', 'Python'],
+      intId: 'INT-2026-007',
+      startIso: '2026-12-16T06:00:00.000Z',
+      endIso: '2026-12-16T07:00:00.000Z',
+      bufferEndIso: '2026-12-16T07:15:00.000Z',
+      platform: 'Microsoft Teams',
+      inviteLink: 'https://teams.microsoft.com/l/meetup-join/kabir-morganstanley-2026',
+      instructions: 'Focus on Kubernetes pod scheduling, EKS IAM roles, Docker multi-stage builds, and incident recovery.',
+      calIntId: 'CAL-007-INT',
+      calBufId: 'CAL-007-BUF',
+      slotId: 'BK-007',
+      trId: 'TR-2026-007',
+    },
+  ];
+
+  for (const item of extraInterviews) {
+    db.prepare(`
+      INSERT OR IGNORE INTO candidates (
+        id, name, email, phone, applied_position, client_id, client_name, department, team, market,
+        required_experience_years, interview_duration_mins, preferred_date, preferred_time,
+        job_description, resume_name, resume_text, evaluation_status, current_company, notice_period,
+        location, summary, recruiter_id, recruiter_name, recruiter_invite_link, recruiter_invite_platform,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Scheduled', 'Apex Digital', '30 Days', 'Pune, IN', ?, 'USR-02', 'Ananya Sharma', ?, ?, ?, ?)
+    `).run(
+      item.candId,
+      item.name,
+      item.email,
+      item.phone,
+      item.position,
+      item.clientId,
+      item.clientName,
+      item.dept,
+      item.team,
+      item.market,
+      item.reqExp,
+      item.duration,
+      item.prefDate,
+      item.prefTime,
+      item.jd,
+      item.resumeName,
+      item.resumeText,
+      item.resumeText,
+      item.inviteLink,
+      item.platform,
+      now,
+      now
+    );
+
+    item.skills.forEach((sk, idx) => {
+      db.prepare(`
+        INSERT OR IGNORE INTO candidate_required_skillsets (id, candidate_id, skill_name, is_primary, min_experience_years)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(`CS-${item.candId}-${idx + 1}`, item.candId, sk, idx < 2 ? 1 : 0, idx < 2 ? item.reqExp : Math.max(1, item.reqExp - 2));
+    });
+
+    db.prepare(`
+      INSERT OR IGNORE INTO interview_schedules (
+        id, candidate_id, evaluator_id, client_id, applied_position, required_skills_json,
+        required_experience_years, duration_mins, scheduled_start, scheduled_end,
+        buffer_mins, buffer_end, timezone, meeting_platform, meeting_link, meeting_external_id,
+        recruiter_invite_link, invite_sent_by, invite_forwarded_by, invite_forwarded_at,
+        status, instructions, notes, priority, workflow_step_index, requested_at, started_at, completed_at, updated_at
+      ) VALUES (?, ?, 'EV-01', ?, ?, ?, ?, ?, ?, ?, 15, ?, 'Asia/Kolkata', ?, ?, NULL, ?, 'Ananya Sharma (Recruiter)', 'Meera Nair (Tech Evaluator Admin)', ?, 'Scheduled', ?, '', 'Standard', 4, ?, NULL, NULL, ?)
+    `).run(
+      item.intId,
+      item.candId,
+      item.clientId,
+      item.position,
+      JSON.stringify(item.skills),
+      item.reqExp,
+      item.duration,
+      item.startIso,
+      item.endIso,
+      item.bufferEndIso,
+      item.platform,
+      item.inviteLink,
+      item.inviteLink,
+      now,
+      item.instructions,
+      now,
+      now
+    );
+
+    db.prepare(`
+      INSERT OR IGNORE INTO calendar_events (
+        id, interview_id, evaluator_id, client_id, client_name, title, event_type,
+        start_iso, end_iso, status, meeting_platform, meeting_link, created_at, updated_at
+      ) VALUES (?, ?, 'EV-01', ?, ?, ?, 'interview', ?, ?, 'Scheduled', ?, ?, ?, ?)
+    `).run(
+      item.calIntId,
+      item.intId,
+      item.clientId,
+      item.clientName,
+      `${item.name} — ${item.clientName}`,
+      item.startIso,
+      item.endIso,
+      item.platform,
+      item.inviteLink,
+      now,
+      now
+    );
+
+    db.prepare(`
+      INSERT OR IGNORE INTO calendar_events (
+        id, interview_id, evaluator_id, client_id, client_name, title, event_type,
+        start_iso, end_iso, status, meeting_platform, meeting_link, created_at, updated_at
+      ) VALUES (?, ?, 'EV-01', ?, ?, ?, 'buffer', ?, ?, 'Buffer', NULL, NULL, ?, ?)
+    `).run(
+      item.calBufId,
+      item.intId,
+      item.clientId,
+      item.clientName,
+      `Buffer Period (15m) — ${item.clientName}`,
+      item.endIso,
+      item.bufferEndIso,
+      now,
+      now
+    );
+
+    db.prepare(`
+      INSERT OR IGNORE INTO evaluator_blocked_slots (
+        id, evaluator_id, title, slot_type, start_iso, end_iso, recurring, timezone,
+        evaluation_id, reason, created_by, created_at
+      ) VALUES (?, 'EV-01', ?, 'booked', ?, ?, 'none', 'Asia/Kolkata', ?, 'Interview + 15m buffer', 'Meera Nair', ?)
+    `).run(
+      item.slotId,
+      `Booked: ${item.name} (${item.clientName})`,
+      item.startIso,
+      item.bufferEndIso,
+      item.intId,
+      now
+    );
+
+    db.prepare(`
+      INSERT OR IGNORE INTO interview_transcripts (
+        id, interview_id, candidate_id, evaluator_id, provider, status, consent_obtained,
+        consent_timestamp, raw_utterances_json, summary_notes, edit_history_json, created_at, updated_at, finalized_at
+      ) VALUES (?, ?, ?, 'EV-01', 'diarized-engine', 'Pending', 0, NULL, '[]', '', '[]', ?, ?, NULL)
+    `).run(item.trId, item.intId, item.candId, now, now);
+  }
+
+  // Ensure evaluator availability & blocked windows are reflected on the calendar
+  db.prepare(`
+    INSERT OR IGNORE INTO evaluator_blocked_slots (
+      id, evaluator_id, title, slot_type, start_iso, end_iso, recurring, timezone,
+      evaluation_id, reason, created_by, created_at
+    ) VALUES ('AV-05', 'EV-01', 'Morning Open Evaluation Slot', 'available', '2026-12-14T04:00:00.000Z', '2026-12-14T05:30:00.000Z', 'none', 'Asia/Kolkata', NULL, 'Open before scheduled interviews', 'Siddharth Verma', ?)
+  `).run(now);
+
+  const mirroredSlots = [
+    { id: 'CAL-AV-01', evaluatorId: 'EV-01', title: 'Morning Evaluation Window', eventType: 'available', startIso: '2026-12-11T04:00:00.000Z', endIso: '2026-12-11T08:00:00.000Z', status: 'Available' },
+    { id: 'CAL-AV-02', evaluatorId: 'EV-01', title: 'Afternoon Evaluation Window', eventType: 'available', startIso: '2026-12-12T04:00:00.000Z', endIso: '2026-12-12T12:00:00.000Z', status: 'Available' },
+    { id: 'CAL-AV-03', evaluatorId: 'EV-01', title: 'Team Architecture Sync (Blocked)', eventType: 'unavailable', startIso: '2026-12-14T09:00:00.000Z', endIso: '2026-12-14T11:00:00.000Z', status: 'Unavailable' },
+    { id: 'CAL-AV-05', evaluatorId: 'EV-01', title: 'Morning Open Evaluation Slot', eventType: 'available', startIso: '2026-12-14T04:00:00.000Z', endIso: '2026-12-14T05:30:00.000Z', status: 'Available' },
+  ];
+
+  for (const ms of mirroredSlots) {
+    db.prepare(`
+      INSERT OR IGNORE INTO calendar_events (
+        id, interview_id, evaluator_id, client_id, client_name, title, event_type,
+        start_iso, end_iso, status, meeting_platform, meeting_link, created_at, updated_at
+      ) VALUES (?, NULL, ?, NULL, '', ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+    `).run(ms.id, ms.evaluatorId, ms.title, ms.eventType, ms.startIso, ms.endIso, ms.status, now, now);
+  }
+
+  // Seed default Working Shifts with included break times
+  const defaultShifts = [
+    {
+      id: 'SHF-DAY',
+      name: 'Day Shift (IST Standard)',
+      startTime: '09:30',
+      endTime: '18:30',
+      workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+      breaks: [
+        { id: 'BRK-LUNCH', label: 'Lunch Break', startTime: '13:45', endTime: '14:30' },
+        { id: 'BRK-TEA', label: 'Tea Break', startTime: '16:45', endTime: '17:00' },
+      ],
+      timezone: 'Asia/Kolkata',
+    },
+    {
+      id: 'SHF-MORNING',
+      name: 'Morning Shift',
+      startTime: '07:00',
+      endTime: '16:00',
+      workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+      breaks: [
+        { id: 'BRK-MORN', label: 'Breakfast Break', startTime: '09:30', endTime: '10:00' },
+        { id: 'BRK-M-LUNCH', label: 'Lunch Break', startTime: '12:30', endTime: '13:15' },
+      ],
+      timezone: 'Asia/Kolkata',
+    },
+    {
+      id: 'SHF-AFTERNOON',
+      name: 'Afternoon / EMEA Shift',
+      startTime: '13:00',
+      endTime: '22:00',
+      workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+      breaks: [
+        { id: 'BRK-A-TEA', label: 'Tea Break', startTime: '16:00', endTime: '16:15' },
+        { id: 'BRK-A-DIN', label: 'Dinner Break', startTime: '19:00', endTime: '19:45' },
+      ],
+      timezone: 'Asia/Kolkata',
+    },
+    {
+      id: 'SHF-US-OVERLAP',
+      name: 'Evening / US Overlap Shift',
+      startTime: '14:30',
+      endTime: '23:30',
+      workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+      breaks: [
+        { id: 'BRK-U-BRK', label: 'Evening Break', startTime: '17:30', endTime: '17:45' },
+        { id: 'BRK-U-DIN', label: 'Dinner Break', startTime: '20:00', endTime: '20:45' },
+      ],
+      timezone: 'Asia/Kolkata',
+    },
+  ];
+
+  for (const sh of defaultShifts) {
+    db.prepare(`
+      INSERT OR IGNORE INTO working_shifts (
+        id, name, start_time, end_time, working_days_json, break_times_json, timezone, active, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+    `).run(sh.id, sh.name, sh.startTime, sh.endTime, JSON.stringify(sh.workingDays), JSON.stringify(sh.breaks), sh.timezone, now, now);
+  }
+
+  // Backfill shift & payroll defaults only on evaluators without a shift assigned yet
+  const dayBreaksJson = JSON.stringify(defaultShifts[0].breaks);
+  db.prepare(`
+    UPDATE evaluator_profiles
+    SET shift_id = 'SHF-DAY',
+        shift_name = 'Day Shift (IST Standard)',
+        break_times_json = CASE WHEN break_times_json = '[]' THEN ? ELSE break_times_json END,
+        payroll_type = CASE WHEN id IN ('EV-01', 'EV-03') THEN 'Hybrid' ELSE 'Per Evaluation' END,
+        monthly_salary = CASE WHEN id = 'EV-01' AND monthly_salary = 0 THEN 125000
+                              WHEN id = 'EV-03' AND monthly_salary = 0 THEN 9500
+                              ELSE monthly_salary END,
+        currency = CASE WHEN market = 'US' THEN 'USD' WHEN market = 'UK' THEN 'GBP' ELSE currency END
+    WHERE shift_id IS NULL
+  `).run(dayBreaksJson);
 }

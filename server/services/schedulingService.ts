@@ -104,8 +104,8 @@ export function validateEvaluatorSlot(
   }
 
   const evaluator = db
-    .prepare('SELECT ep.id, ep.name, ep.timezone, ep.availability_status, u.active FROM evaluator_profiles ep JOIN users u ON u.id = ep.user_id WHERE ep.id = ?')
-    .get(params.evaluatorId) as { id: string; name: string; timezone: string; availability_status: string; active: number } | undefined;
+    .prepare('SELECT ep.id, ep.name, ep.timezone, ep.availability_status, ep.break_times_json, u.active FROM evaluator_profiles ep JOIN users u ON u.id = ep.user_id WHERE ep.id = ?')
+    .get(params.evaluatorId) as { id: string; name: string; timezone: string; availability_status: string; break_times_json: string; active: number } | undefined;
 
   if (!evaluator) {
     return { valid: false, conflictType: 'unavailable_status', reason: 'Evaluator profile not found.' };
@@ -210,9 +210,24 @@ export function validateEvaluatorSlot(
       return startMs >= wStart && endMs <= wEnd;
     });
 
+    const localStart = getLocalDayAndMinutes(params.startIso, evaluator.timezone);
+    const localEnd = getLocalDayAndMinutes(params.endIso, evaluator.timezone);
+    const breakTimes: Array<{ label: string; startTime: string; endTime: string }> = JSON.parse(
+      String(evaluator.break_times_json || '[]')
+    );
+    for (const brk of breakTimes) {
+      const bStart = parseHhMmToMinutes(brk.startTime);
+      const bEnd = parseHhMmToMinutes(brk.endTime);
+      if (bEnd > bStart && localStart.totalMinutes < bEnd && localEnd.totalMinutes > bStart) {
+        return {
+          valid: false,
+          conflictType: 'blocked_slot',
+          reason: `Conflicts with ${evaluator.name}'s shift break "${brk.label}" (${brk.startTime} – ${brk.endTime} ${evaluator.timezone}).`,
+        };
+      }
+    }
+
     if (!fitsExplicitOpen) {
-      const localStart = getLocalDayAndMinutes(params.startIso, evaluator.timezone);
-      const localEnd = getLocalDayAndMinutes(params.endIso, evaluator.timezone);
       const dayRow = db
         .prepare(
           `SELECT start_time, end_time, is_available FROM evaluator_availability
@@ -272,7 +287,9 @@ export async function assignAndScheduleInterview(params: {
   // Pre-fetch metadata for external meeting provisioning (we only call external OAuth API after validating slot!)
   const preCheck = db
     .prepare(
-      `SELECT i.id, i.candidate_id, i.applied_position, c.name as candidate_name, c.email as candidate_email,
+      `SELECT i.id, i.candidate_id, i.applied_position, i.recruiter_invite_link, i.invite_sent_by,
+              c.name as candidate_name, c.email as candidate_email, c.recruiter_name,
+              c.recruiter_invite_link as cand_recruiter_invite_link,
               c.client_id, cl.name as client_name
        FROM interview_schedules i
        JOIN candidates c ON c.id = i.candidate_id
@@ -284,8 +301,12 @@ export async function assignAndScheduleInterview(params: {
         id: string;
         candidate_id: string;
         applied_position: string;
+        recruiter_invite_link: string | null;
+        invite_sent_by: string | null;
         candidate_name: string;
         candidate_email: string;
+        recruiter_name: string | null;
+        cand_recruiter_invite_link: string | null;
         client_id: string;
         client_name: string;
       }
@@ -377,12 +398,21 @@ export async function assignAndScheduleInterview(params: {
       );
       tx.prepare('DELETE FROM calendar_events WHERE interview_id = ?').run(params.interviewId);
 
+      const forwardedInviteLink =
+        meetingResult.joinUrl || preCheck.recruiter_invite_link || preCheck.cand_recruiter_invite_link || null;
+      const inviteSentBy = preCheck.invite_sent_by || preCheck.recruiter_name || 'Recruiter';
+
       // Update interview schedule
       tx.prepare(`
         UPDATE interview_schedules
         SET evaluator_id = ?, duration_mins = ?, scheduled_start = ?, scheduled_end = ?,
             buffer_mins = ?, buffer_end = ?, timezone = ?, meeting_platform = ?,
-            meeting_link = ?, meeting_external_id = ?, status = ?, workflow_step_index = 4, updated_at = ?
+            meeting_link = ?, meeting_external_id = ?,
+            recruiter_invite_link = COALESCE(recruiter_invite_link, ?),
+            invite_sent_by = COALESCE(invite_sent_by, ?),
+            invite_forwarded_by = ?,
+            invite_forwarded_at = ?,
+            status = ?, workflow_step_index = 4, updated_at = ?
         WHERE id = ?
       `).run(
         params.evaluatorId,
@@ -393,8 +423,12 @@ export async function assignAndScheduleInterview(params: {
         bufferEndIso,
         params.timezone,
         params.meetingPlatform,
-        meetingResult.joinUrl,
+        forwardedInviteLink,
         meetingResult.externalMeetingId,
+        preCheck.cand_recruiter_invite_link,
+        inviteSentBy,
+        `${params.actor.name} (Tech Evaluator Admin)`,
+        now,
         nextStatus,
         now,
         params.interviewId
@@ -461,7 +495,7 @@ export async function assignAndScheduleInterview(params: {
         params.endIso,
         nextStatus,
         params.meetingPlatform,
-        meetingResult.joinUrl,
+        forwardedInviteLink,
         now,
         now
       );

@@ -36,6 +36,20 @@ export function formatCurrency(amount: number, currency: CurrencyType): string {
   }).format(amount);
 }
 
+export function getLocalDateKey(isoString?: string | null, timeZone = 'Asia/Kolkata'): string {
+  if (!isoString) return '';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(isoString));
+  } catch {
+    return isoString.slice(0, 10);
+  }
+}
+
 export function formatDateTime(isoString?: string, timeZone = 'UTC'): string {
   if (!isoString) return '—';
   try {

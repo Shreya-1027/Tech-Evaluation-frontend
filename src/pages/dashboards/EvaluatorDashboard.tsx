@@ -55,9 +55,6 @@ export const EvaluatorDashboard: React.FC = () => {
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
-          <Button variant="outlined" onClick={() => navigate('/profile')}>
-            Profile & Skillsets
-          </Button>
           <Button variant="contained" onClick={() => navigate('/calendar')}>
             Calendar & Availability
           </Button>

@@ -40,7 +40,8 @@ function hydrateCandidate(candidateId: string) {
               c.department, c.team, c.market, c.required_experience_years, c.interview_duration_mins,
               c.preferred_date, c.preferred_time, c.job_description, c.resume_name, c.resume_text,
               c.evaluation_status, c.current_company, c.notice_period, c.location, c.summary,
-              c.created_at, c.recruiter_name, c.resume_file IS NOT NULL as has_resume_file,
+              c.created_at, c.recruiter_name, c.recruiter_invite_link, c.recruiter_invite_platform,
+              c.resume_file IS NOT NULL as has_resume_file,
               i.id as interview_id, i.evaluator_id, ep.name as evaluator_name,
               i.scheduled_start, i.scheduled_end, i.meeting_platform, i.meeting_link, i.status as interview_status
        FROM candidates c
@@ -89,6 +90,8 @@ function hydrateCandidate(candidateId: string) {
     assignedEvaluatorName: row.evaluator_name ? String(row.evaluator_name) : null,
     scheduledStart: row.scheduled_start ? String(row.scheduled_start) : null,
     meetingPlatform: row.meeting_platform ? String(row.meeting_platform) : null,
+    recruiterInviteLink: row.recruiter_invite_link ? String(row.recruiter_invite_link) : null,
+    recruiterInvitePlatform: row.recruiter_invite_platform ? String(row.recruiter_invite_platform) : null,
     primarySkills: reqSkills.filter((s) => s.is_primary === 1).map((s) => s.skill_name),
     secondarySkills: reqSkills.filter((s) => s.is_primary === 0).map((s) => s.skill_name),
     requiredSkillsets: reqSkills.map((s) => ({
@@ -204,6 +207,8 @@ candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
     createInterviewRequest?: boolean;
     priority?: 'Standard' | 'Priority' | 'Urgent';
     instructions?: string;
+    recruiterInviteLink?: string;
+    recruiterInvitePlatform?: string;
   };
 
   const resumeBase64 = body.resumeBase64;
@@ -251,14 +256,18 @@ candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
   const reqExp = Number(body.requiredExperienceYears ?? 3);
   const durationMins = Number(body.interviewDurationMins ?? 60);
 
+  const recruiterInviteLink = body.recruiterInviteLink?.trim() || null;
+  const recruiterInvitePlatform = body.recruiterInvitePlatform?.trim() || null;
+
   runInImmediateTransaction((tx) => {
     tx.prepare(`
       INSERT INTO candidates (
         id, name, email, phone, applied_position, client_id, client_name, department, team, market,
         required_experience_years, interview_duration_mins, preferred_date, preferred_time,
         job_description, resume_name, resume_text, evaluation_status, current_company,
-        notice_period, location, summary, recruiter_id, recruiter_name, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '30 Days', ?, ?, ?, ?, ?, ?)
+        notice_period, location, summary, recruiter_id, recruiter_name, recruiter_invite_link,
+        recruiter_invite_platform, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '30 Days', ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       candId,
       body.name!.trim(),
@@ -283,6 +292,8 @@ candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
       body.summary || `${reqExp}+ yrs required across ${[...primarySkills, ...secondarySkills].join(', ')}`,
       req.authUser!.id,
       req.authUser!.name,
+      recruiterInviteLink,
+      recruiterInvitePlatform,
       now,
       now
     );
@@ -309,12 +320,17 @@ candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
 
     if (shouldCreateRequest) {
       const intId = generateId('INT');
+      const invitePlatform =
+        recruiterInvitePlatform && ['Zoom', 'Microsoft Teams', 'Google Meet'].includes(recruiterInvitePlatform)
+          ? recruiterInvitePlatform
+          : null;
       tx.prepare(`
         INSERT INTO interview_schedules (
           id, candidate_id, evaluator_id, client_id, applied_position, required_skills_json,
-          required_experience_years, duration_mins, timezone, status, instructions, priority,
+          required_experience_years, duration_mins, timezone, meeting_platform, meeting_link,
+          recruiter_invite_link, invite_sent_by, status, instructions, priority,
           workflow_step_index, requested_at, updated_at
-        ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'Asia/Kolkata', 'Evaluation Requested', ?, ?, 1, ?, ?)
+        ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'Asia/Kolkata', ?, ?, ?, ?, 'Evaluation Requested', ?, ?, 1, ?, ?)
       `).run(
         intId,
         candId,
@@ -323,6 +339,10 @@ candidateRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
         JSON.stringify([...primarySkills, ...secondarySkills]),
         reqExp,
         durationMins,
+        invitePlatform,
+        recruiterInviteLink,
+        recruiterInviteLink,
+        `${req.authUser!.name} (${req.authUser!.role === 'RECRUITER' ? 'Recruiter' : req.authUser!.role})`,
         body.instructions || `Assess ${[...primarySkills, ...secondarySkills].join(', ')} for ${clientRow!.name}.`,
         body.priority || 'Standard',
         now,

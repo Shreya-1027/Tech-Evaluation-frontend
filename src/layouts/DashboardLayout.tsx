@@ -106,12 +106,11 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
     case UserRole.EVALUATOR:
       return [
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
-        { label: 'Profile', path: '/profile', icon: <PersonOutlineIcon fontSize="small" /> },
         { label: 'Interviews', path: '/my-evaluations', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
         { label: 'Calendar', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
         { label: 'Submit Feedback', path: '/submit-feedback', icon: <RateReviewOutlinedIcon fontSize="small" /> },
         { label: 'Tech Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
-        { label: 'Transcripts', path: '/transcripts', icon: <RecordVoiceOverOutlinedIcon fontSize="small" /> },
+        { label: 'Evaluation History', path: '/evaluation-history', icon: <HistoryOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.FINANCE_AUDITOR:
       return [

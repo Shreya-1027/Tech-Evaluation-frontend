@@ -14,6 +14,7 @@ import {
   EvaluatorAvailabilitySlot,
   FeedbackRecord,
   FeedbackVersion,
+  InterviewDto,
   MarketBillingConfig,
   MarketType,
   PaymentStatus,
@@ -88,6 +89,7 @@ interface AppStateContextValue {
   ) => { ok: boolean; error?: string };
   cancelEvaluation: (evaluationId: string, reason: string) => void;
   markEvaluationConducted: (evaluationId: string) => void;
+  syncBackendInterviews: (items: InterviewDto[]) => void;
   // Evaluators, Availability & Timesheet Permissions
   addEvaluator: (
     evaluator: Omit<Evaluator, 'id' | 'userId' | 'completedCount' | 'rating' | 'currentLoad'>
@@ -514,6 +516,63 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     },
     [evaluations, pushAudit]
   );
+
+  const syncBackendInterviews = useCallback((items: InterviewDto[]) => {
+    if (items.length === 0) return;
+    setEvaluations((prev) => {
+      const next = [...prev];
+      let changed = false;
+      for (const iv of items) {
+        const mappedStatus: EvaluationStatus =
+          iv.status === 'Completed'
+            ? 'Awaiting Feedback'
+            : iv.status === 'Cancelled'
+            ? 'Cancelled'
+            : 'Scheduled';
+        const idx = next.findIndex((e) => e.id === iv.id);
+        if (idx === -1) {
+          changed = true;
+          next.unshift({
+            id: iv.id,
+            candidateId: iv.candidateId,
+            candidateName: iv.candidateName,
+            appliedPosition: iv.appliedPosition,
+            clientId: iv.clientId,
+            clientName: iv.clientName,
+            department: iv.department || 'Backend Engineering',
+            team: 'Core APIs',
+            market: iv.market || 'Domestic',
+            recruiterId: 'USR-02',
+            recruiterName: iv.inviteSentBy || 'Ananya Sharma',
+            evaluatorId: iv.evaluatorId || undefined,
+            evaluatorName: iv.evaluatorName || undefined,
+            requiredSkills: iv.requiredSkills,
+            status: mappedStatus,
+            requestedAt: iv.requestedAt,
+            scheduledStart: iv.scheduledStart || undefined,
+            scheduledEnd: iv.scheduledEnd || undefined,
+            timezone: iv.timezone,
+            meetingPlatform: iv.meetingPlatform || undefined,
+            meetingLink: iv.meetingLink || undefined,
+            instructions: iv.instructions,
+            priority: iv.priority,
+            workflowStepIndex: iv.workflowStepIndex,
+          });
+        } else {
+          const cur = next[idx];
+          if (
+            iv.status === 'Completed' &&
+            !['Feedback Submitted', 'Under Review', 'Approved', 'Report Generated', 'Completed'].includes(cur.status) &&
+            cur.status !== 'Awaiting Feedback'
+          ) {
+            changed = true;
+            next[idx] = { ...cur, status: 'Awaiting Feedback' };
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
 
   const addAvailabilitySlot = useCallback(
     (slot: Omit<EvaluatorAvailabilitySlot, 'id'>) => {
@@ -1426,6 +1485,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         assignAndScheduleEvaluation,
         cancelEvaluation,
         markEvaluationConducted,
+        syncBackendInterviews,
         addEvaluator,
         removeEvaluator,
         addAvailabilitySlot,

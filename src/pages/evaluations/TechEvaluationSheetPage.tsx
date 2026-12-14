@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Dialog,
@@ -16,6 +17,7 @@ import {
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   Tooltip,
@@ -23,9 +25,11 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import { useSearchParams } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { interviewsApi } from '../../services/apiClient';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -40,6 +44,7 @@ import {
   exportEvaluationSheetToExcel,
   isEvaluationSheetComplete,
 } from '../../utils/evaluationSheet';
+import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
 
@@ -50,12 +55,22 @@ export const TechEvaluationSheetPage: React.FC = () => {
     evaluators,
     techEvaluationSheets,
     saveTechEvaluationSheet,
+    syncBackendInterviews,
   } = useAppState();
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isTechAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const canViewSharedSheets = isTechAdmin || isRecruiter;
   const myEvaluator = evaluators.find((evaluator) => evaluator.userId === currentUser?.id);
+
+  useEffect(() => {
+    if (currentUser?.role !== UserRole.EVALUATOR) return;
+    interviewsApi
+      .list()
+      .then((res) => syncBackendInterviews(res.interviews))
+      .catch(() => {});
+  }, [currentUser?.role, syncBackendInterviews]);
 
   const myEvaluations = useMemo(
     () =>
@@ -73,12 +88,61 @@ export const TechEvaluationSheetPage: React.FC = () => {
   );
   const [images, setImages] = useState<TechEvaluationSheetImage[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<TechEvaluationSheetRecord | null>(null);
+  const sheetEditorRef = useRef<HTMLDivElement | null>(null);
+  const appliedParamRef = useRef<string | null>(null);
+  const [sheetPage, setSheetPage] = useState(0);
+  const [sheetRowsPerPage, setSheetRowsPerPage] = useState(10);
+
+  const interviewedEvaluations = useMemo(
+    () =>
+      myEvaluations.filter((ev) => {
+        const hasSheet = techEvaluationSheets.some((s) => s.evaluationId === ev.id);
+        return (
+          hasSheet ||
+          [
+            'Awaiting Feedback',
+            'Feedback Submitted',
+            'Under Review',
+            'Correction Required',
+            'Approved',
+            'Report Generated',
+            'Completed',
+          ].includes(ev.status)
+        );
+      }),
+    [myEvaluations, techEvaluationSheets]
+  );
+
+  const paginatedEvaluations = useMemo(
+    () =>
+      interviewedEvaluations.slice(
+        sheetPage * sheetRowsPerPage,
+        sheetPage * sheetRowsPerPage + sheetRowsPerPage
+      ),
+    [interviewedEvaluations, sheetPage, sheetRowsPerPage]
+  );
 
   useEffect(() => {
+    const paramId = searchParams.get('evalId');
+    if (paramId && appliedParamRef.current !== paramId && myEvaluations.some((e) => e.id === paramId)) {
+      appliedParamRef.current = paramId;
+      setSelectedEvalId(paramId);
+      return;
+    }
     if (!selectedEvalId && myEvaluations.length > 0) {
       setSelectedEvalId(myEvaluations[0].id);
     }
-  }, [myEvaluations, selectedEvalId]);
+  }, [searchParams, myEvaluations, selectedEvalId]);
+
+  const handleSelectEvaluation = (id: string, shouldScroll = false) => {
+    setSelectedEvalId(id);
+    if (searchParams.get('evalId')) {
+      setSearchParams({}, { replace: true });
+    }
+    if (shouldScroll) {
+      sheetEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const selectedEvaluation = myEvaluations.find((evaluation) => evaluation.id === selectedEvalId);
   const savedSheet = techEvaluationSheets.find((sheet) => sheet.evaluationId === selectedEvalId);
@@ -316,6 +380,36 @@ export const TechEvaluationSheetPage: React.FC = () => {
     showToast('Tech evaluation sheet exported to Excel (.xlsx)', 'success');
   };
 
+  const handleEvaluatorDownloadPdf = () => {
+    if (!selectedEvaluation) return;
+    if (!completenessCheck.complete) {
+      showToast(
+        completenessCheck.error || 'Complete the evaluation sheet before downloading PDF.',
+        'error'
+      );
+      return;
+    }
+    const bytes = buildEvaluationSheetPdfBytes({
+      candidateName: selectedEvaluation.candidateName,
+      evaluationId: selectedEvaluation.id,
+      skills: selectedEvaluation.requiredSkills.join(', '),
+      evaluationDate: formatDateOnly(selectedEvaluation.scheduledStart || selectedEvaluation.requestedAt),
+      overallRating,
+      rows: completenessCheck.filledRows,
+      images,
+    });
+    const safeName = `${selectedEvaluation.candidateName.replace(/\s+/g, '_')}_${selectedEvaluation.id}_evaluation_sheet.pdf`;
+    triggerPdfDownload(bytes, safeName);
+    showToast('Tech evaluation sheet downloaded as PDF', 'success');
+  };
+
+  const handleCancelSheet = () => {
+    setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
+    setImages(savedSheet?.images || []);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast('Cancelled — unsaved changes discarded', 'info');
+  };
+
   return (
     <PageTransition>
       <Box sx={{ mb: 3 }}>
@@ -323,27 +417,156 @@ export const TechEvaluationSheetPage: React.FC = () => {
           Tech Evaluation Sheet
         </Typography>
         <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-          Complete and submit the separate technical evaluation worksheet for an assigned candidate.
+          View evaluation sheets across all interviewed candidates, fill ratings, export Excel, or download PDF.
         </Typography>
       </Box>
 
-      <Paper sx={{ p: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+      {/* All Interviewed Candidates Tech Evaluation Sheets Overview */}
+      <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
+          Interviewed Candidates — Tech Evaluation Sheets ({interviewedEvaluations.length})
+        </Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.75 }}>
+          Click any interviewed candidate below to fill, review, export Excel, or download PDF
+        </Typography>
+        <TableContainer component={Paper} variant="outlined">
+          <Table size="small">
+            <TableHead>
+              <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
+                <TableCell sx={{ fontWeight: 700 }}>Candidate Name</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Evaluation Date</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Sheet Status</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Overall Rating</TableCell>
+                <TableCell sx={{ fontWeight: 700 }} align="right">Actions</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {paginatedEvaluations.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
+                    No interviewed candidates available yet.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                paginatedEvaluations.map((ev) => {
+                  const sheet = techEvaluationSheets.find((s) => s.evaluationId === ev.id);
+                  const isSelected = ev.id === selectedEvalId;
+                  return (
+                    <TableRow
+                      key={ev.id}
+                      hover
+                      selected={isSelected}
+                      onClick={() => handleSelectEvaluation(ev.id, true)}
+                      sx={{ cursor: 'pointer' }}
+                    >
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 700 }}>{ev.candidateName}</Typography>
+                        <Typography variant="caption" color="text.secondary">{ev.appliedPosition}</Typography>
+                      </TableCell>
+                      <TableCell>{ev.clientName}</TableCell>
+                      <TableCell className="font-mono-tabular">
+                        {formatDateOnly(ev.scheduledStart || ev.requestedAt)}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={sheet?.status || 'Pending'} />
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                          {sheet ? `${sheet.overallRating} / 5.0` : '—'}
+                        </Typography>
+                      </TableCell>
+                      <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+                          {sheet?.status === 'Submitted' && (
+                            <>
+                              <Button size="small" variant="outlined" onClick={() => void exportSheet(sheet)}>
+                                Export Excel
+                              </Button>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={() => {
+                                  const check = isEvaluationSheetComplete(sheet.criteria);
+                                  if (!check.complete) return;
+                                  const bytes = buildEvaluationSheetPdfBytes({
+                                    candidateName: sheet.candidateName,
+                                    evaluationId: sheet.evaluationId,
+                                    skills: sheet.skills.join(', '),
+                                    evaluationDate: formatDateOnly(sheet.evaluationDate),
+                                    overallRating: sheet.overallRating,
+                                    rows: check.filledRows,
+                                    images: sheet.images || [],
+                                  });
+                                  triggerPdfDownload(
+                                    bytes,
+                                    `${sheet.candidateName.replace(/\s+/g, '_')}_${sheet.evaluationId}_evaluation_sheet.pdf`
+                                  );
+                                }}
+                              >
+                                Download PDF
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            size="small"
+                            variant={isSelected ? 'contained' : 'outlined'}
+                            onClick={() => handleSelectEvaluation(ev.id, true)}
+                          >
+                            {sheet ? 'View / Edit' : 'Fill Sheet'}
+                          </Button>
+                        </Box>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        <TablePagination
+          component="div"
+          count={interviewedEvaluations.length}
+          page={sheetPage}
+          onPageChange={(_, newPage) => setSheetPage(newPage)}
+          rowsPerPage={sheetRowsPerPage}
+          onRowsPerPageChange={(e) => {
+            setSheetRowsPerPage(parseInt(e.target.value, 10));
+            setSheetPage(0);
+          }}
+          rowsPerPageOptions={[10, 25, 50]}
+        />
+      </Paper>
+
+      <Paper ref={sheetEditorRef} sx={{ p: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
-          <TextField
-            select
-            label="Select Evaluation"
+          <Autocomplete
             size="small"
-            value={selectedEvalId}
-            onChange={(event) => setSelectedEvalId(event.target.value)}
-            sx={{ minWidth: { xs: '100%', sm: 380 } }}
+            options={myEvaluations}
+            value={selectedEvaluation || null}
+            onChange={(_, val) => {
+              if (val) handleSelectEvaluation(val.id, false);
+            }}
+            getOptionLabel={(option) => `${option.id} — ${option.candidateName} (${option.clientName})`}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
+            filterOptions={(options, { inputValue }) => {
+              const q = inputValue.trim().toLowerCase();
+              if (!q) return options;
+              return options.filter(
+                (o) =>
+                  o.candidateName.toLowerCase().includes(q) ||
+                  o.id.toLowerCase().includes(q) ||
+                  o.clientName.toLowerCase().includes(q) ||
+                  o.appliedPosition.toLowerCase().includes(q)
+              );
+            }}
+            disableClearable={Boolean(selectedEvaluation)}
             disabled={myEvaluations.length === 0}
-          >
-            {myEvaluations.map((evaluation) => (
-              <MenuItem key={evaluation.id} value={evaluation.id}>
-                {evaluation.id} — {evaluation.candidateName}
-              </MenuItem>
-            ))}
-          </TextField>
+            sx={{ minWidth: { xs: '100%', sm: 420 } }}
+            renderInput={(params) => (
+              <TextField {...params} label="Search / Select Candidate Evaluation" placeholder="Type candidate name or ID..." />
+            )}
+          />
           {savedSheet && <StatusBadge status={savedSheet.status} size="md" />}
         </Box>
 
@@ -383,8 +606,14 @@ export const TechEvaluationSheetPage: React.FC = () => {
             />
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
+              <Button variant="text" onClick={handleCancelSheet}>
+                Cancel
+              </Button>
               <Button variant="outlined" onClick={() => void handleEvaluatorExport()} disabled={!completenessCheck.complete}>
                 Export Excel
+              </Button>
+              <Button variant="outlined" onClick={handleEvaluatorDownloadPdf} disabled={!completenessCheck.complete}>
+                Download PDF
               </Button>
               <Button variant="outlined" onClick={() => handleSave(true)}>Save as Draft</Button>
               <Button variant="contained" onClick={() => handleSave(false)} disabled={!completenessCheck.complete}>

@@ -10,7 +10,15 @@ import { EditableProfile, saveUserProfile } from '../services/profileStorage';
 import { evaluatorsApi } from '../services/apiClient';
 import { SkillsetManagementPage } from './evaluators/SkillsetManagementPage';
 
-const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const format12h = (hhmm: string): string => {
+  const [hStr, mStr] = (hhmm || '09:30').split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+};
 
 export const ProfilePage: React.FC = () => {
   const { currentUser, evaluatorId, updateCurrentUserProfile } = useAuth();
@@ -27,9 +35,6 @@ export const ProfilePage: React.FC = () => {
   const [overallExp, setOverallExp] = useState<number>(5);
   const [expertiseLevel, setExpertiseLevel] = useState<ExpertiseLevel>('Advanced');
   const [availabilityStatus, setAvailabilityStatus] = useState<EvaluatorAvailabilityStatus>('Available');
-  const [workingDays, setWorkingDays] = useState<string[]>(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']);
-  const [workingHoursStart, setWorkingHoursStart] = useState('09:30');
-  const [workingHoursEnd, setWorkingHoursEnd] = useState('18:30');
   const [bio, setBio] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ name?: string; phone?: string }>({});
 
@@ -52,9 +57,6 @@ export const ProfilePage: React.FC = () => {
         setOverallExp(ep.overallExperienceYears);
         setExpertiseLevel(ep.expertiseLevel);
         setAvailabilityStatus(ep.availabilityStatus);
-        setWorkingDays(ep.workingDays);
-        setWorkingHoursStart(ep.workingHoursStart);
-        setWorkingHoursEnd(ep.workingHoursEnd);
         setBio(ep.bio);
       })
       .catch(() => {});
@@ -63,10 +65,6 @@ export const ProfilePage: React.FC = () => {
   if (!profileUser) {
     return null;
   }
-
-  const toggleWorkingDay = (day: string) => {
-    setWorkingDays((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]));
-  };
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -113,9 +111,6 @@ export const ProfilePage: React.FC = () => {
           overallExperienceYears: Number(overallExp),
           expertiseLevel,
           availabilityStatus,
-          workingDays,
-          workingHoursStart,
-          workingHoursEnd,
           bio,
         });
         setEvalProfile(res.evaluator);
@@ -141,8 +136,8 @@ export const ProfilePage: React.FC = () => {
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             {isEvaluator
-              ? 'Manage your evaluator profile, working hours, timezone, availability status, and technical skillsets.'
-              : 'Manage your evaluator profile, working hours, timezone, availability status, and technical expertise.'}
+              ? 'Manage your evaluator profile, timezone, availability status, technical skillsets, and review your Admin-assigned shift and payroll.'
+              : 'Manage your profile, timezone, and personal preferences.'}
           </Typography>
         </Box>
       </Box>
@@ -248,7 +243,7 @@ export const ProfilePage: React.FC = () => {
           <>
             <Divider sx={{ my: 2.5 }} />
             <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
-              Technical Experience & Working Schedule
+              Technical Experience & Assigned Shift / Payroll
             </Typography>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, mb: 2 }}>
               <TextField
@@ -269,38 +264,66 @@ export const ProfilePage: React.FC = () => {
                 <MenuItem value="Advanced">Advanced</MenuItem>
                 <MenuItem value="Expert">Expert</MenuItem>
               </TextField>
-              <TextField
-                label="Working Hours From"
-                type="time"
-                value={workingHoursStart}
-                onChange={(e) => setWorkingHoursStart(e.target.value)}
-              />
-              <TextField
-                label="Working Hours Until"
-                type="time"
-                value={workingHoursEnd}
-                onChange={(e) => setWorkingHoursEnd(e.target.value)}
-              />
             </Box>
 
-            <Box sx={{ mb: 2.5 }}>
-              <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mb: 1 }}>
-                Working Days
-              </Typography>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {WEEKDAYS.map((day) => {
-                  const selected = workingDays.includes(day);
-                  return (
-                    <Chip
-                      key={day}
-                      label={day}
-                      clickable
-                      color={selected ? 'primary' : 'default'}
-                      variant={selected ? 'filled' : 'outlined'}
-                      onClick={() => toggleWorkingDay(day)}
-                    />
-                  );
-                })}
+            <Box
+              sx={{
+                p: 2,
+                mb: 2.5,
+                borderRadius: '8px',
+                border: '1px solid var(--color-border-subtle)',
+                backgroundColor: 'var(--color-bg-subtle)',
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                gap: 2,
+              }}
+            >
+              <Box>
+                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mb: 0.5 }}>
+                  Assigned Working Shift (Set by Admin)
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {evalProfile.shiftName || 'Day Shift (IST Standard)'} · {format12h(evalProfile.workingHoursStart)} – {format12h(evalProfile.workingHoursEnd)}
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6, mt: 1 }}>
+                  {(evalProfile.workingDays || []).map((day) => (
+                    <Chip key={day} size="small" label={day} color="primary" variant="outlined" />
+                  ))}
+                </Box>
+                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mt: 1.5, mb: 0.5 }}>
+                  Shift Break Times
+                </Typography>
+                {evalProfile.breakTimes?.length ? (
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6 }}>
+                    {evalProfile.breakTimes.map((brk) => (
+                      <Chip
+                        key={brk.id}
+                        size="small"
+                        variant="outlined"
+                        label={`${brk.label}: ${format12h(brk.startTime)} – ${format12h(brk.endTime)}`}
+                      />
+                    ))}
+                  </Box>
+                ) : (
+                  <Typography variant="caption" color="text.secondary">No scheduled break windows</Typography>
+                )}
+              </Box>
+
+              <Box>
+                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mb: 0.5 }}>
+                  Payroll Structure (Set by Admin)
+                </Typography>
+                <Chip size="small" label={evalProfile.payrollType || 'Per Evaluation'} color="primary" sx={{ mb: 1, fontWeight: 700 }} />
+                <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 700 }}>
+                  {evalProfile.payrollType === 'Monthly Fixed'
+                    ? `${evalProfile.currency} ${Number(evalProfile.monthlySalary || 0).toLocaleString()} / month`
+                    : evalProfile.payrollType === 'Hybrid'
+                    ? `${evalProfile.currency} ${Number(evalProfile.monthlySalary || 0).toLocaleString()} / month + ${evalProfile.currency} ${Number(evalProfile.ratePerEvaluation || 0).toLocaleString()} / evaluation`
+                    : `${evalProfile.currency} ${Number(evalProfile.ratePerEvaluation || 0).toLocaleString()} / evaluation`}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                  Working shifts, break windows, and payroll terms are managed by your Technical Evaluator Admin.
+                </Typography>
               </Box>
             </Box>
 

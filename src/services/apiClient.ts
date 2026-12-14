@@ -10,6 +10,7 @@ import {
   MeetingPlatformType,
   SchedulingConfigDto,
   TranscriptBundleDto,
+  WorkingShiftDto,
 } from '../types';
 
 export const API_CONFIG = {
@@ -141,6 +142,15 @@ export const authApi = {
 
 export const evaluatorsApi = {
   list: () => apiFetch<{ evaluators: EvaluatorProfileDto[] }>('/evaluators'),
+  listShifts: () => apiFetch<{ shifts: WorkingShiftDto[] }>('/evaluators/shifts'),
+  createShift: (payload: {
+    name: string;
+    startTime: string;
+    endTime: string;
+    workingDays: string[];
+    breakTimes: Array<{ label: string; startTime: string; endTime: string }>;
+    timezone?: string;
+  }) => apiFetch<{ shift: WorkingShiftDto }>('/evaluators/shifts', { method: 'POST', body: JSON.stringify(payload) }),
   setActive: (id: string, active: boolean) =>
     apiFetch<{ evaluator: EvaluatorProfileDto }>(`/evaluators/${encodeURIComponent(id)}/active`, {
       method: 'PATCH',
@@ -321,7 +331,16 @@ export const interviewsApi = {
     }),
   start: (interviewId: string) =>
     apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(interviewId)}/start`, { method: 'POST' }),
-  complete: (interviewId: string, payload: { notes?: string; finalizeTranscript?: boolean }) =>
+  complete: (
+    interviewId: string,
+    payload: {
+      notes?: string;
+      finalizeTranscript?: boolean;
+      completionOutcome?: 'Completed Successfully' | 'Incomplete';
+      candidateDecision?: 'Selected' | 'Rejected';
+      incompleteReason?: string;
+    }
+  ) =>
     apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(interviewId)}/complete`, {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -336,6 +355,22 @@ export const interviewsApi = {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
+  requestSwap: (interviewId: string, reason: string) =>
+    apiFetch<{ interview: InterviewDto; swapRequest: { id: string; status: string; reason: string; createdAt: string } }>(
+      `/interviews/${encodeURIComponent(interviewId)}/request-swap`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }
+    ),
+  requestReschedule: (interviewId: string, reason?: string) =>
+    apiFetch<{ ok: boolean; interview: InterviewDto }>(
+      `/interviews/${encodeURIComponent(interviewId)}/request-reschedule`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }
+    ),
 };
 
 export const calendarApi = {
@@ -366,6 +401,9 @@ export const calendarApi = {
         workingDays: string[];
         workingHoursStart: string;
         workingHoursEnd: string;
+        shiftId?: string | null;
+        shiftName?: string;
+        breakTimes?: Array<{ id: string; label: string; startTime: string; endTime: string }>;
         timezone: string;
       }>;
     }>(`/calendar${suffix}`);

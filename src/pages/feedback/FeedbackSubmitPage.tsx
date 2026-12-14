@@ -1,12 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Divider,
   MenuItem,
   Paper,
   Rating,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TablePagination,
+  TableRow,
   TextField,
   Typography,
 } from '@mui/material';
@@ -18,15 +26,26 @@ import { useToast } from '../../context/ToastContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
+import { interviewsApi } from '../../services/apiClient';
 import { RecommendationOption, UserRole } from '../../types';
+import { formatDateOnly } from '../../utils/formatters';
 
 export const FeedbackSubmitPage: React.FC = () => {
   const { currentUser } = useAuth();
-  const { evaluations, evaluators, feedbacks, saveFeedback } = useAppState();
+  const { evaluations, evaluators, feedbacks, saveFeedback, syncBackendInterviews } = useAppState();
   const { showToast } = useToast();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
+  useEffect(() => {
+    if (currentUser?.role !== UserRole.EVALUATOR) return;
+    interviewsApi
+      .list()
+      .then((res) => syncBackendInterviews(res.interviews))
+      .catch(() => {});
+  }, [currentUser?.role, syncBackendInterviews]);
+
+  const formRef = useRef<HTMLDivElement | null>(null);
   const myEvaluator = evaluators.find((e) => e.userId === currentUser?.id);
   const eligibleEvaluations = useMemo(() => {
     return evaluations.filter((ev) => {
@@ -37,6 +56,24 @@ export const FeedbackSubmitPage: React.FC = () => {
     });
   }, [evaluations, currentUser, myEvaluator]);
 
+  const interviewedCandidates = useMemo(() => {
+    return eligibleEvaluations.filter((ev) => {
+      const hasFb = feedbacks.some((f) => f.evaluationId === ev.id);
+      return (
+        hasFb ||
+        [
+          'Awaiting Feedback',
+          'Feedback Submitted',
+          'Under Review',
+          'Correction Required',
+          'Approved',
+          'Report Generated',
+          'Completed',
+        ].includes(ev.status)
+      );
+    });
+  }, [eligibleEvaluations, feedbacks]);
+
   const initialEvalId =
     searchParams.get('evalId') ||
     eligibleEvaluations.find((e) =>
@@ -46,6 +83,32 @@ export const FeedbackSubmitPage: React.FC = () => {
     '';
 
   const [selectedEvalId, setSelectedEvalId] = useState(initialEvalId);
+  const appliedParamRef = useRef<string | null>(null);
+  const [fbPage, setFbPage] = useState(0);
+  const [fbRowsPerPage, setFbRowsPerPage] = useState(10);
+
+  const paginatedCandidates = useMemo(
+    () => interviewedCandidates.slice(fbPage * fbRowsPerPage, fbPage * fbRowsPerPage + fbRowsPerPage),
+    [interviewedCandidates, fbPage, fbRowsPerPage]
+  );
+
+  useEffect(() => {
+    const paramId = searchParams.get('evalId');
+    if (paramId && appliedParamRef.current !== paramId && eligibleEvaluations.some((e) => e.id === paramId)) {
+      appliedParamRef.current = paramId;
+      setSelectedEvalId(paramId);
+    }
+  }, [searchParams, eligibleEvaluations]);
+
+  const handleSelectEvaluation = (id: string, shouldScroll = false) => {
+    setSelectedEvalId(id);
+    if (searchParams.get('evalId')) {
+      setSearchParams({}, { replace: true });
+    }
+    if (shouldScroll) {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
   const selectedEval = evaluations.find((e) => e.id === selectedEvalId);
   const existingFb = feedbacks.find((f) => f.evaluationId === selectedEvalId);
   const isLocked = Boolean(existingFb?.isLocked);
@@ -115,6 +178,34 @@ export const FeedbackSubmitPage: React.FC = () => {
     showToast('Feedback saved as draft', 'info');
   };
 
+  const handleCancelFeedback = () => {
+    setFormError('');
+    if (existingFb && existingFb.versions.length > 0) {
+      const latest = existingFb.versions[existingFb.versions.length - 1];
+      setTechnicalSkills(latest.ratings.technicalSkills);
+      setProblemSolving(latest.ratings.problemSolving);
+      setCommunication(latest.ratings.communication);
+      setRelevantExperience(latest.ratings.relevantExperience);
+      setTechnicalKnowledge(latest.ratings.technicalKnowledge);
+      setRecommendation(latest.recommendation);
+      setStrengths(latest.strengths);
+      setAreasOfImprovement(latest.areasOfImprovement);
+      setAdditionalComments(latest.additionalComments);
+    } else {
+      setTechnicalSkills(4);
+      setProblemSolving(4);
+      setCommunication(4);
+      setRelevantExperience(4);
+      setTechnicalKnowledge(4);
+      setRecommendation('Recommended');
+      setStrengths('');
+      setAreasOfImprovement('');
+      setAdditionalComments('');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast('Cancelled — unsaved feedback changes discarded', 'info');
+  };
+
   const handleOpenSubmitConfirm = () => {
     setFormError('');
     if (!strengths.trim() || !areasOfImprovement.trim()) {
@@ -147,26 +238,134 @@ export const FeedbackSubmitPage: React.FC = () => {
           Structured Evaluation Feedback
         </Typography>
         <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-          Score candidate competencies, record actionable qualitative observations, and submit final hiring recommendations
+          View feedback records across all interviewed candidates, score competencies, and submit recommendations
         </Typography>
       </Box>
 
-      <Paper sx={{ p: 3, border: '1px solid var(--color-border)', borderRadius: '10px', maxWidth: 920 }}>
+      {/* All Interviewed Candidates Feedback Summary */}
+      <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px', maxWidth: 920 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
+          Interviewed Candidates — Feedbacks ({interviewedCandidates.length})
+        </Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.75 }}>
+          Click any interviewed candidate below to view or submit their feedback
+        </Typography>
+        <TableContainer component={Paper} variant="outlined">
+          <Table size="small">
+            <TableHead>
+              <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
+                <TableCell sx={{ fontWeight: 700 }}>Candidate Name</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Interview Date</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Feedback Status</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Rating &amp; Recommendation</TableCell>
+                <TableCell sx={{ fontWeight: 700 }} align="right">Action</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {paginatedCandidates.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
+                    No interviewed candidates recorded yet.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                paginatedCandidates.map((ev) => {
+                  const fb = feedbacks.find((f) => f.evaluationId === ev.id);
+                  const latestVer = fb && fb.versions.length > 0 ? fb.versions[fb.versions.length - 1] : null;
+                  const isSelected = ev.id === selectedEvalId;
+                  return (
+                    <TableRow
+                      key={ev.id}
+                      hover
+                      selected={isSelected}
+                      onClick={() => handleSelectEvaluation(ev.id, true)}
+                      sx={{ cursor: 'pointer' }}
+                    >
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 700 }}>{ev.candidateName}</Typography>
+                        <Typography variant="caption" color="text.secondary">{ev.appliedPosition}</Typography>
+                      </TableCell>
+                      <TableCell>{ev.clientName}</TableCell>
+                      <TableCell className="font-mono-tabular">
+                        {formatDateOnly(ev.scheduledStart || ev.requestedAt)}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={fb?.status || 'Awaiting Feedback'} />
+                      </TableCell>
+                      <TableCell>
+                        {latestVer ? (
+                          <Box>
+                            <Typography variant="caption" sx={{ fontWeight: 700, display: 'block' }}>
+                              {latestVer.overallRating} / 5.0
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {latestVer.recommendation}
+                            </Typography>
+                          </Box>
+                        ) : (
+                          <Typography variant="caption" color="text.secondary">Not submitted</Typography>
+                        )}
+                      </TableCell>
+                      <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                        <Button
+                          size="small"
+                          variant={isSelected ? 'contained' : 'outlined'}
+                          onClick={() => handleSelectEvaluation(ev.id, true)}
+                        >
+                          {fb ? 'View / Edit' : 'Fill Feedback'}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        <TablePagination
+          component="div"
+          count={interviewedCandidates.length}
+          page={fbPage}
+          onPageChange={(_, newPage) => setFbPage(newPage)}
+          rowsPerPage={fbRowsPerPage}
+          onRowsPerPageChange={(e) => {
+            setFbRowsPerPage(parseInt(e.target.value, 10));
+            setFbPage(0);
+          }}
+          rowsPerPageOptions={[10, 25, 50]}
+        />
+      </Paper>
+
+      <Paper ref={formRef} sx={{ p: 3, border: '1px solid var(--color-border)', borderRadius: '10px', maxWidth: 920 }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
-          <TextField
-            select
-            label="Select Evaluation Record"
+          <Autocomplete
             size="small"
-            value={selectedEvalId}
-            onChange={(e) => setSelectedEvalId(e.target.value)}
-            sx={{ minWidth: { xs: '100%', sm: 380 } }}
-          >
-            {eligibleEvaluations.map((ev) => (
-              <MenuItem key={ev.id} value={ev.id}>
-                {ev.id} — {ev.candidateName} ({ev.status})
-              </MenuItem>
-            ))}
-          </TextField>
+            options={eligibleEvaluations}
+            value={selectedEval || null}
+            onChange={(_, val) => {
+              if (val) handleSelectEvaluation(val.id, false);
+            }}
+            getOptionLabel={(ev) => `${ev.id} — ${ev.candidateName} (${ev.clientName})`}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
+            filterOptions={(options, { inputValue }) => {
+              const q = inputValue.trim().toLowerCase();
+              if (!q) return options;
+              return options.filter(
+                (o) =>
+                  o.candidateName.toLowerCase().includes(q) ||
+                  o.id.toLowerCase().includes(q) ||
+                  o.clientName.toLowerCase().includes(q) ||
+                  o.appliedPosition.toLowerCase().includes(q)
+              );
+            }}
+            disableClearable={Boolean(selectedEval)}
+            disabled={eligibleEvaluations.length === 0}
+            sx={{ minWidth: { xs: '100%', sm: 420 } }}
+            renderInput={(params) => (
+              <TextField {...params} label="Search / Select Evaluation Record" placeholder="Type candidate name or ID..." />
+            )}
+          />
 
           {selectedEval && <StatusBadge status={existingFb?.status || selectedEval.status} size="md" />}
         </Box>
@@ -295,7 +494,10 @@ export const FeedbackSubmitPage: React.FC = () => {
         </Box>
 
         {!isLocked && (
-          <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1.5, mt: 3 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
+            <Button variant="text" onClick={handleCancelFeedback}>
+              Cancel
+            </Button>
             <Button variant="outlined" onClick={handleSaveDraft}>
               Save as Draft
             </Button>

@@ -494,6 +494,25 @@ export interface AvailabilitySlotDto {
   reason?: string;
 }
 
+export interface ShiftBreakTimeDto {
+  id: string;
+  label: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface WorkingShiftDto {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  workingDays: string[];
+  breakTimes: ShiftBreakTimeDto[];
+  timezone: string;
+}
+
+export type EvaluatorPayrollType = 'Per Evaluation' | 'Monthly Fixed' | 'Hybrid';
+
 export interface EvaluatorProfileDto {
   id: string;
   userId: string;
@@ -511,9 +530,14 @@ export interface EvaluatorProfileDto {
   workingDays: string[];
   workingHoursStart: string;
   workingHoursEnd: string;
+  shiftId?: string | null;
+  shiftName: string;
+  breakTimes: ShiftBreakTimeDto[];
   availabilityStatus: EvaluatorAvailabilityStatus;
   maxWeeklyLoad: number;
   currentLoad: number;
+  payrollType: EvaluatorPayrollType;
+  monthlySalary: number;
   ratePerEvaluation: number;
   currency: CurrencyType;
   rating: number;
@@ -615,6 +639,19 @@ export interface InterviewDto {
   timezone: string;
   meetingPlatform: MeetingPlatformType | null;
   meetingLink: string | null;
+  recruiterInviteLink?: string | null;
+  inviteSentBy?: string | null;
+  inviteForwardedBy?: string | null;
+  inviteForwardedAt?: string | null;
+  swapRequest?: {
+    id: string;
+    reason: string;
+    status: string;
+    adminNotes?: string | null;
+    resolvedBy?: string | null;
+    resolvedAt?: string | null;
+    createdAt: string;
+  } | null;
   meetingProviderStatus: string | null;
   meetingErrorMessage: string | null;
   meetingManualFallback: boolean;
@@ -627,6 +664,9 @@ export interface InterviewDto {
   requestedAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  completionOutcome?: 'Completed Successfully' | 'Incomplete' | string | null;
+  candidateDecision?: 'Selected' | 'Rejected' | string | null;
+  incompleteReason?: string | null;
   transcriptId: string | null;
   transcriptStatus: string | null;
 }
@@ -705,17 +745,36 @@ export interface CalendarEventDto {
   evaluatorTimezone: string;
   clientId: string | null;
   clientName: string;
+  candidateId?: string | null;
   candidateName: string | null;
+  candidateEmail?: string | null;
+  candidatePhone?: string | null;
   appliedPosition: string | null;
   durationMins: number | null;
   requiredSkills: string[];
+  jobDescription?: string;
+  resumeName?: string;
+  resumeText?: string;
+  instructions?: string;
   title: string;
-  eventType: 'interview' | 'buffer' | 'available' | 'unavailable' | 'leave' | 'holiday';
+  eventType: 'interview' | 'buffer' | 'break' | 'available' | 'unavailable' | 'leave' | 'holiday';
   start: string;
   end: string;
   status: string;
   meetingPlatform: MeetingPlatformType | null;
   meetingLink: string | null;
+  recruiterInviteLink?: string | null;
+  inviteSentBy?: string | null;
+  inviteForwardedBy?: string | null;
+  completionOutcome?: string | null;
+  candidateDecision?: string | null;
+  incompleteReason?: string | null;
+  swapRequest?: {
+    id: string;
+    reason: string;
+    status: string;
+    createdAt: string;
+  } | null;
 }
 
 export interface SchedulingConfigDto {

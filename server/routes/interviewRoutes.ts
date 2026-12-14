@@ -14,10 +14,11 @@ function hydrateInterview(interviewId: string) {
     .prepare(
       `SELECT i.*, c.name as candidate_name, c.email as candidate_email, c.phone as candidate_phone,
               c.resume_name, c.resume_text, c.job_description, c.department, c.market,
+              c.recruiter_name, c.recruiter_invite_link as candidate_recruiter_invite_link,
               cl.name as client_name, cl.industry as client_industry,
               ep.name as evaluator_name, ep.employee_id as evaluator_employee_id, ep.timezone as evaluator_timezone,
               mi.provider_status as meeting_provider_status, mi.error_message as meeting_error_message,
-              mi.is_manual_fallback as meeting_manual_fallback,
+              mi.is_manual_fallback as meeting_manual_fallback, mi.join_url as mi_join_url,
               t.id as transcript_id, t.status as transcript_status
        FROM interview_schedules i
        JOIN candidates c ON c.id = i.candidate_id
@@ -30,6 +31,23 @@ function hydrateInterview(interviewId: string) {
     .get(interviewId) as Record<string, unknown> | undefined;
 
   if (!row) return null;
+
+  const swapRow = db
+    .prepare(
+      `SELECT id, reason, status, admin_notes, resolved_by, resolved_at, created_at
+       FROM evaluator_swap_requests
+       WHERE interview_id = ?
+       ORDER BY created_at DESC
+       LIMIT 1`
+    )
+    .get(interviewId) as Record<string, unknown> | undefined;
+
+  const effectiveMeetingLink =
+    (row.meeting_link ? String(row.meeting_link) : null) ||
+    (row.mi_join_url ? String(row.mi_join_url) : null) ||
+    (row.recruiter_invite_link ? String(row.recruiter_invite_link) : null) ||
+    (row.candidate_recruiter_invite_link ? String(row.candidate_recruiter_invite_link) : null) ||
+    null;
 
   return {
     id: String(row.id),
@@ -58,7 +76,25 @@ function hydrateInterview(interviewId: string) {
     bufferEnd: row.buffer_end ? String(row.buffer_end) : null,
     timezone: String(row.timezone),
     meetingPlatform: row.meeting_platform ? (String(row.meeting_platform) as MeetingPlatform) : null,
-    meetingLink: row.meeting_link ? String(row.meeting_link) : null,
+    meetingLink: effectiveMeetingLink,
+    recruiterInviteLink:
+      (row.recruiter_invite_link ? String(row.recruiter_invite_link) : null) ||
+      (row.candidate_recruiter_invite_link ? String(row.candidate_recruiter_invite_link) : null) ||
+      null,
+    inviteSentBy: row.invite_sent_by ? String(row.invite_sent_by) : row.recruiter_name ? String(row.recruiter_name) : null,
+    inviteForwardedBy: row.invite_forwarded_by ? String(row.invite_forwarded_by) : null,
+    inviteForwardedAt: row.invite_forwarded_at ? String(row.invite_forwarded_at) : null,
+    swapRequest: swapRow
+      ? {
+          id: String(swapRow.id),
+          reason: String(swapRow.reason),
+          status: String(swapRow.status),
+          adminNotes: swapRow.admin_notes ? String(swapRow.admin_notes) : null,
+          resolvedBy: swapRow.resolved_by ? String(swapRow.resolved_by) : null,
+          resolvedAt: swapRow.resolved_at ? String(swapRow.resolved_at) : null,
+          createdAt: String(swapRow.created_at),
+        }
+      : null,
     meetingProviderStatus: row.meeting_provider_status ? String(row.meeting_provider_status) : null,
     meetingErrorMessage: row.meeting_error_message ? String(row.meeting_error_message) : null,
     meetingManualFallback: Boolean(row.meeting_manual_fallback),
@@ -71,6 +107,9 @@ function hydrateInterview(interviewId: string) {
     requestedAt: String(row.requested_at),
     startedAt: row.started_at ? String(row.started_at) : null,
     completedAt: row.completed_at ? String(row.completed_at) : null,
+    completionOutcome: row.completion_outcome ? String(row.completion_outcome) : null,
+    candidateDecision: row.candidate_decision ? String(row.candidate_decision) : null,
+    incompleteReason: row.incomplete_reason ? String(row.incomplete_reason) : null,
     transcriptId: row.transcript_id ? String(row.transcript_id) : null,
     transcriptStatus: row.transcript_status ? String(row.transcript_status) : null,
   };
@@ -115,6 +154,57 @@ interviewRouter.get('/', requireAuth, (req, res) => {
   const rows = db.prepare(sql).all(...params) as Array<{ id: string }>;
   const interviews = rows.map((r) => hydrateInterview(r.id)).filter(Boolean);
   res.json({ interviews });
+});
+
+interviewRouter.get('/swap-requests', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+
+  let sql = `
+    SELECT sr.*, i.applied_position, i.scheduled_start, c.name as candidate_name,
+           cl.name as client_name, ep.name as evaluator_name
+    FROM evaluator_swap_requests sr
+    JOIN interview_schedules i ON i.id = sr.interview_id
+    JOIN candidates c ON c.id = sr.candidate_id
+    JOIN clients cl ON cl.id = i.client_id
+    LEFT JOIN evaluator_profiles ep ON ep.id = sr.requested_by_evaluator_id
+    WHERE 1=1
+  `;
+  const params: string[] = [];
+
+  if (user.role === 'EVALUATOR') {
+    if (!user.evaluatorId) {
+      res.json({ swapRequests: [] });
+      return;
+    }
+    sql += ' AND sr.requested_by_evaluator_id = ?';
+    params.push(user.evaluatorId);
+  } else if (!isAdminRole(user.role)) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  sql += ' ORDER BY sr.created_at DESC';
+  const rows = db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
+  res.json({
+    swapRequests: rows.map((r) => ({
+      id: String(r.id),
+      interviewId: String(r.interview_id),
+      candidateId: String(r.candidate_id),
+      candidateName: String(r.candidate_name),
+      appliedPosition: String(r.applied_position),
+      clientName: String(r.client_name),
+      scheduledStart: r.scheduled_start ? String(r.scheduled_start) : null,
+      requestedByEvaluatorId: String(r.requested_by_evaluator_id),
+      requestedByEvaluatorName: r.evaluator_name ? String(r.evaluator_name) : '',
+      reason: String(r.reason),
+      status: String(r.status),
+      adminNotes: r.admin_notes ? String(r.admin_notes) : null,
+      resolvedBy: r.resolved_by ? String(r.resolved_by) : null,
+      resolvedAt: r.resolved_at ? String(r.resolved_at) : null,
+      createdAt: String(r.created_at),
+    })),
+  });
 });
 
 interviewRouter.get('/:id', requireAuth, (req, res) => {
@@ -323,7 +413,13 @@ interviewRouter.post('/:id/start', requireAuth, (req, res) => {
 
 interviewRouter.post('/:id/complete', requireAuth, (req, res) => {
   const interviewId = String(req.params.id);
-  const { notes, finalizeTranscript } = req.body as { notes?: string; finalizeTranscript?: boolean };
+  const { notes, finalizeTranscript, completionOutcome, candidateDecision, incompleteReason } = req.body as {
+    notes?: string;
+    finalizeTranscript?: boolean;
+    completionOutcome?: 'Completed Successfully' | 'Incomplete';
+    candidateDecision?: 'Selected' | 'Rejected';
+    incompleteReason?: string;
+  };
   const db = getDb();
   const existing = db
     .prepare(
@@ -344,12 +440,31 @@ interviewRouter.post('/:id/complete', requireAuth, (req, res) => {
     return;
   }
 
+  const outcome = completionOutcome === 'Incomplete' ? 'Incomplete' : 'Completed Successfully';
+  if (outcome === 'Incomplete' && !incompleteReason?.trim()) {
+    res.status(400).json({ error: 'Please specify a reason when marking the interview as Incomplete.' });
+    return;
+  }
+  if (outcome === 'Completed Successfully' && candidateDecision && !['Selected', 'Rejected'].includes(candidateDecision)) {
+    res.status(400).json({ error: 'candidateDecision must be Selected or Rejected.' });
+    return;
+  }
+  const cleanReason = outcome === 'Incomplete' ? incompleteReason!.trim() : null;
+  const cleanDecision = outcome === 'Completed Successfully' && candidateDecision ? candidateDecision : null;
+
   const now = new Date().toISOString();
   db.prepare(
     `UPDATE interview_schedules
-     SET status = 'Completed', notes = COALESCE(?, notes), completed_at = ?, workflow_step_index = 12, updated_at = ?
+     SET status = 'Completed',
+         notes = COALESCE(?, notes),
+         completed_at = ?,
+         completion_outcome = ?,
+         candidate_decision = ?,
+         incomplete_reason = ?,
+         workflow_step_index = 12,
+         updated_at = ?
      WHERE id = ?`
-  ).run(notes ?? null, now, now, interviewId);
+  ).run(notes ?? null, now, outcome, cleanDecision, cleanReason, now, interviewId);
 
   db.prepare('UPDATE candidates SET evaluation_status = ?, updated_at = ? WHERE id = ?').run(
     'Completed',
@@ -370,8 +485,11 @@ interviewRouter.post('/:id/complete', requireAuth, (req, res) => {
   }
 
   createNotification({
-    title: 'Interview Completed',
-    message: `${user.name} completed the technical interview for ${String(existing.candidate_name)} (${interviewId}).`,
+    title: outcome === 'Incomplete' ? 'Interview Marked Incomplete' : 'Interview Completed',
+    message:
+      outcome === 'Incomplete'
+        ? `${user.name} marked the interview for ${String(existing.candidate_name)} (${interviewId}) as Incomplete. Reason: ${cleanReason}`
+        : `${user.name} completed the technical interview for ${String(existing.candidate_name)} (${interviewId}).`,
     category: 'Feedback',
     targetRoles: ['EVALUATOR_ADMIN', 'MAIN_ADMIN'],
     relatedPath: '/interviews',
@@ -382,12 +500,20 @@ interviewRouter.post('/:id/complete', requireAuth, (req, res) => {
     userId: user.id,
     userName: user.name,
     userRole: user.role,
-    action: 'Interview Completed',
+    action: outcome === 'Incomplete' ? 'Interview Marked Incomplete' : 'Interview Completed',
     module: 'Evaluations',
     recordReference: interviewId,
     previousValue: String(existing.status),
-    updatedValue: 'Completed',
-    details: `Completed interview ${interviewId} for ${String(existing.candidate_name)}`,
+    updatedValue:
+      outcome === 'Incomplete'
+        ? `Completed (Incomplete: ${cleanReason})`
+        : cleanDecision
+        ? `Completed Successfully (${cleanDecision})`
+        : 'Completed Successfully',
+    details:
+      outcome === 'Incomplete'
+        ? `Marked interview ${interviewId} for ${String(existing.candidate_name)} as Incomplete (${cleanReason})`
+        : `Completed interview ${interviewId} for ${String(existing.candidate_name)} successfully${cleanDecision ? ` — Decision: ${cleanDecision}` : ''}`,
   });
 
   res.json({ interview: hydrateInterview(interviewId) });
@@ -486,3 +612,197 @@ interviewRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
 
   res.status(201).json({ interview: hydrateInterview(intId) });
 });
+
+// Evaluator requests Tech Evaluator Admin to swap evaluator for an assigned interview
+interviewRouter.post('/:id/request-swap', requireAuth, requireRole('EVALUATOR'), (req, res) => {
+  const interviewId = String(req.params.id);
+  const { reason } = req.body as { reason?: string };
+  if (!reason?.trim()) {
+    res.status(400).json({ error: 'Please provide a reason for requesting an evaluator swap.' });
+    return;
+  }
+
+  const user = req.authUser!;
+  if (!user.evaluatorId) {
+    res.status(403).json({ error: 'Evaluator profile not linked to your account.' });
+    return;
+  }
+
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT i.*, c.name as candidate_name, cl.name as client_name
+       FROM interview_schedules i
+       JOIN candidates c ON c.id = i.candidate_id
+       JOIN clients cl ON cl.id = i.client_id
+       WHERE i.id = ?`
+    )
+    .get(interviewId) as Record<string, unknown> | undefined;
+
+  if (!row) {
+    res.status(404).json({ error: 'Interview not found.' });
+    return;
+  }
+  if (String(row.evaluator_id || '') !== user.evaluatorId) {
+    res.status(403).json({ error: 'Forbidden: you can only request a swap for your own assigned interviews.' });
+    return;
+  }
+  if (['Completed', 'Cancelled'].includes(String(row.status))) {
+    res.status(400).json({ error: `Cannot request swap for an interview that is already ${String(row.status)}.` });
+    return;
+  }
+
+  const existingPending = db
+    .prepare(
+      `SELECT id FROM evaluator_swap_requests
+       WHERE interview_id = ? AND requested_by_evaluator_id = ? AND status = 'Pending Admin Review'`
+    )
+    .get(interviewId, user.evaluatorId) as { id: string } | undefined;
+
+  if (existingPending) {
+    res.status(409).json({ error: 'An evaluator swap request is already pending review by the Tech Evaluator Admin.' });
+    return;
+  }
+
+  const reqId = generateId('SWP');
+  const now = new Date().toISOString();
+  const cleanReason = reason.trim();
+
+  db.prepare(`
+    INSERT INTO evaluator_swap_requests (
+      id, interview_id, candidate_id, requested_by_evaluator_id, requested_by_user_id,
+      reason, status, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 'Pending Admin Review', ?, ?)
+  `).run(reqId, interviewId, String(row.candidate_id), user.evaluatorId, user.id, cleanReason, now, now);
+
+  createNotification({
+    title: 'Evaluator Swap Requested',
+    message: `${user.name} requested to swap evaluator for ${String(row.candidate_name)} (${String(row.client_name)} — ${String(row.applied_position)}). Reason: ${cleanReason}`,
+    category: 'Assignment',
+    targetRoles: ['EVALUATOR_ADMIN', 'MAIN_ADMIN'],
+    relatedPath: '/assignments',
+    relatedRecordId: interviewId,
+  });
+
+  recordAudit({
+    userId: user.id,
+    userName: user.name,
+    userRole: user.role,
+    action: 'Evaluator Swap Requested',
+    module: 'Scheduling',
+    recordReference: interviewId,
+    previousValue: user.name,
+    updatedValue: 'Pending Admin Review',
+    details: `Evaluator ${user.name} requested Tech Evaluator Admin to swap evaluator for ${String(row.candidate_name)} (${String(row.client_name)}). Reason: ${cleanReason}`,
+  });
+
+  res.status(201).json({
+    interview: hydrateInterview(interviewId),
+    swapRequest: {
+      id: reqId,
+      interviewId,
+      reason: cleanReason,
+      status: 'Pending Admin Review',
+      createdAt: now,
+    },
+  });
+});
+
+// Evaluator requests Tech Evaluator Admin to reschedule an incomplete interview
+interviewRouter.post('/:id/request-reschedule', requireAuth, requireRole('EVALUATOR'), (req, res) => {
+  const interviewId = String(req.params.id);
+  const { reason } = req.body as { reason?: string };
+  const user = req.authUser!;
+  if (!user.evaluatorId) {
+    res.status(403).json({ error: 'Evaluator profile not linked to your account.' });
+    return;
+  }
+
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT i.*, c.name as candidate_name, cl.name as client_name
+       FROM interview_schedules i
+       JOIN candidates c ON c.id = i.candidate_id
+       JOIN clients cl ON cl.id = i.client_id
+       WHERE i.id = ?`
+    )
+    .get(interviewId) as Record<string, unknown> | undefined;
+
+  if (!row) {
+    res.status(404).json({ error: 'Interview not found.' });
+    return;
+  }
+  if (String(row.evaluator_id || '') !== user.evaluatorId) {
+    res.status(403).json({ error: 'Forbidden: you can only request reschedule for your own interviews.' });
+    return;
+  }
+
+  const cleanReason = reason?.trim() || String(row.incomplete_reason || 'Technical interruption during interview');
+
+  createNotification({
+    title: 'Reschedule Requested for Incomplete Interview',
+    message: `${user.name} requested rescheduling for ${String(row.candidate_name)} (${String(row.client_name)} — ${interviewId}). Reason: ${cleanReason}`,
+    category: 'Rescheduled',
+    targetRoles: ['EVALUATOR_ADMIN', 'MAIN_ADMIN'],
+    relatedPath: '/assignments',
+    relatedRecordId: interviewId,
+  });
+
+  recordAudit({
+    userId: user.id,
+    userName: user.name,
+    userRole: user.role,
+    action: 'Interview Reschedule Requested',
+    module: 'Scheduling',
+    recordReference: interviewId,
+    previousValue: String(row.incomplete_reason || row.status),
+    updatedValue: 'Reschedule Requested',
+    details: `Evaluator ${user.name} requested Tech Evaluator Admin to reschedule ${String(row.candidate_name)} (${interviewId}). Reason: ${cleanReason}`,
+  });
+
+  res.json({ ok: true, interview: hydrateInterview(interviewId) });
+});
+
+interviewRouter.post(
+  '/:id/swap-requests/:requestId/resolve',
+  requireAuth,
+  requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'),
+  (req, res) => {
+    const interviewId = String(req.params.id);
+    const requestId = String(req.params.requestId);
+    const { status, adminNotes } = req.body as { status?: 'Approved' | 'Declined'; adminNotes?: string };
+    if (!status || !['Approved', 'Declined'].includes(status)) {
+      res.status(400).json({ error: 'status must be Approved or Declined.' });
+      return;
+    }
+
+    const db = getDb();
+    const sr = db
+      .prepare('SELECT * FROM evaluator_swap_requests WHERE id = ? AND interview_id = ?')
+      .get(requestId, interviewId) as Record<string, unknown> | undefined;
+    if (!sr) {
+      res.status(404).json({ error: 'Swap request not found.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE evaluator_swap_requests
+      SET status = ?, admin_notes = ?, resolved_by = ?, resolved_at = ?, updated_at = ?
+      WHERE id = ?
+    `).run(status, adminNotes?.trim() || null, req.authUser!.name, now, now, requestId);
+
+    createNotification({
+      title: `Evaluator Swap ${status}`,
+      message: `Your swap request (${requestId}) for interview ${interviewId} was ${status.toLowerCase()} by ${req.authUser!.name}.`,
+      category: 'Assignment',
+      targetRoles: ['EVALUATOR'],
+      targetUserId: String(sr.requested_by_user_id),
+      relatedPath: '/my-evaluations',
+      relatedRecordId: interviewId,
+    });
+
+    res.json({ interview: hydrateInterview(interviewId) });
+  }
+);

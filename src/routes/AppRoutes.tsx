@@ -21,6 +21,7 @@ import { TranscriptsPage } from '../pages/evaluations/TranscriptsPage';
 import { FeedbackSubmitPage } from '../pages/feedback/FeedbackSubmitPage';
 import { FeedbackReviewPage } from '../pages/feedback/FeedbackReviewPage';
 import { TechEvaluationSheetPage } from '../pages/evaluations/TechEvaluationSheetPage';
+import { EvaluatorHistoryPage } from '../pages/evaluations/EvaluatorHistoryPage';
 import { BillingManagementPage } from '../pages/billing/BillingManagementPage';
 import { ReportsPage } from '../pages/reports/ReportsPage';
 import { UserManagementPage } from '../pages/admin/UserManagementPage';
@@ -237,6 +238,14 @@ export const AppRoutes: React.FC = () => {
           element={
             <ProtectedRoute allowedRoles={[UserRole.EVALUATOR, UserRole.EVALUATOR_ADMIN, UserRole.RECRUITER]}>
               <TechEvaluationSheetPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="evaluation-history"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]}>
+              <EvaluatorHistoryPage />
             </ProtectedRoute>
           }
         />

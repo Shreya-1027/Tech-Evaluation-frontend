@@ -3,14 +3,12 @@ import {
   Alert,
   Box,
   Button,
-  Checkbox,
   Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Divider,
-  FormControlLabel,
   IconButton,
   MenuItem,
   Paper,
@@ -34,7 +32,6 @@ import SubdirectoryArrowRightIcon from '@mui/icons-material/SubdirectoryArrowRig
 import { useSearchParams } from 'react-router-dom';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { transcriptsApi } from '../../services/apiClient';
 import { TranscriptBundleDto, TranscriptQuestionDto } from '../../types';
@@ -45,7 +42,6 @@ interface TranscriptsPageProps {
 }
 
 export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterviewId }) => {
-  const { currentUser } = useAuth();
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
 
@@ -54,8 +50,6 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
     embeddedInterviewId || searchParams.get('interviewId') || ''
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [consentObtained, setConsentObtained] = useState(true);
-  const [sttProvider, setSttProvider] = useState('diarized-engine');
 
   // Edit Question / Answer modal
   const [editTarget, setEditTarget] = useState<TranscriptQuestionDto | null>(null);
@@ -63,21 +57,13 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
   const [editAnswerText, setEditAnswerText] = useState('');
   const [editStatus, setEditStatus] = useState<'Answered' | 'Unanswered' | 'Partial' | 'Clarification'>('Answered');
 
-  // Add Manual Question / Follow-Up modal
+  // Unified Add Question / Follow-Up + Microphone Speech modal
   const [addOpen, setAddOpen] = useState(false);
   const [newParentId, setNewParentId] = useState<string>('');
   const [newQText, setNewQText] = useState('');
   const [newQTs, setNewQTs] = useState('00:08:15');
   const [newAText, setNewAText] = useState('');
-
-  // Diarized Utterance Capture / Live Speech
-  const [captureOpen, setCaptureOpen] = useState(false);
-  const [speakerRole, setSpeakerRole] = useState<'evaluator' | 'candidate'>('evaluator');
-  const [utteranceText, setUtteranceText] = useState('');
-  const [liveUtterances, setLiveUtterances] = useState<
-    Array<{ speakerRole: 'evaluator' | 'candidate'; speakerName: string; text: string; startTime: string; endTime: string; isFollowUp?: boolean }>
-  >([]);
-  const [listening, setListening] = useState(false);
+  const [listeningTarget, setListeningTarget] = useState<'question' | 'answer' | null>(null);
 
   const loadTranscripts = useCallback(async () => {
     try {
@@ -112,15 +98,6 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
     () => transcripts.find((t) => t.interview_id === selectedInterviewId) || transcripts[0] || null,
     [transcripts, selectedInterviewId]
   );
-
-  useEffect(() => {
-    if (activeTranscript) {
-      setConsentObtained(activeTranscript.consentObtained || true);
-      setLiveUtterances(
-        activeTranscript.rawUtterances.map((u) => ({ ...u }))
-      );
-    }
-  }, [activeTranscript?.id]);
 
   const replaceTranscript = (updated: TranscriptBundleDto) => {
     setTranscripts((prev) => prev.map((t) => (t.interview_id === updated.interview_id ? updated : t)));
@@ -171,41 +148,14 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
     }
   };
 
-  const handleAppendUtterance = (isFollowUp = false) => {
-    if (!utteranceText.trim() || !activeTranscript) return;
-    const sec = liveUtterances.length * 25 + 10;
-    const fmt = (s: number) => {
-      const m = Math.floor(s / 60);
-      const r = s % 60;
-      return `00:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-    };
-    const speakerName =
-      speakerRole === 'evaluator'
-        ? activeTranscript.evaluator_name || currentUser?.name || 'Evaluator'
-        : activeTranscript.candidate_name;
-    setLiveUtterances((prev) => [
-      ...prev,
-      {
-        speakerRole,
-        speakerName,
-        text: utteranceText.trim(),
-        startTime: fmt(sec),
-        endTime: fmt(sec + 18),
-        isFollowUp,
-      },
-    ]);
-    setUtteranceText('');
-    setSpeakerRole((prev) => (prev === 'evaluator' ? 'candidate' : 'evaluator'));
-  };
-
-  const handleStartBrowserMic = () => {
+  const handleStartBrowserMic = (target: 'question' | 'answer') => {
     const SpeechRec =
       (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
         .SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      showToast('Browser Web Speech API is unavailable here; add utterances directly or upload audio.', 'info');
+      showToast('Browser Web Speech API is unavailable here; type the text directly.', 'info');
       return;
     }
 
@@ -221,40 +171,19 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
     rec.continuous = false;
     rec.interimResults = false;
     rec.lang = 'en-US';
-    setListening(true);
+    setListeningTarget(target);
     rec.onresult = (ev) => {
       const last = ev.results[ev.results.length - 1];
-      if (last?.[0]?.transcript) {
-        setUtteranceText((prev) => (prev ? `${prev} ${last[0].transcript}` : last[0].transcript));
+      const spoken = last?.[0]?.transcript;
+      if (!spoken) return;
+      if (target === 'question') {
+        setNewQText((prev) => (prev ? `${prev} ${spoken}` : spoken));
+      } else {
+        setNewAText((prev) => (prev ? `${prev} ${spoken}` : spoken));
       }
     };
-    rec.onend = () => setListening(false);
+    rec.onend = () => setListeningTarget(null);
     rec.start();
-  };
-
-  const handleProcessUtterances = async (finalize = false) => {
-    if (!activeTranscript) return;
-    if (!consentObtained) {
-      showToast('Confirm participant consent before processing transcription.', 'error');
-      return;
-    }
-    if (liveUtterances.length === 0) {
-      showToast('Add at least one spoken utterance first.', 'error');
-      return;
-    }
-    try {
-      const res = await transcriptsApi.processUtterances(activeTranscript.interview_id, {
-        utterances: liveUtterances,
-        provider: sttProvider,
-        consentObtained,
-        finalize,
-      });
-      replaceTranscript(res.transcript);
-      showToast(`Generated structured Q&A transcript (${res.transcript.questions.length} questions)`, 'success');
-      setCaptureOpen(false);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Transcription processing failed', 'error');
-    }
   };
 
   const handleFinalize = async () => {
@@ -352,9 +281,6 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
             </Box>
 
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              <Button size="small" variant="outlined" startIcon={<MicNoneOutlinedIcon />} onClick={() => setCaptureOpen(true)}>
-                Transcribe / Process Speech
-              </Button>
               <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => setAddOpen(true)}>
                 Add Question / Follow-Up
               </Button>
@@ -391,7 +317,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
                 {activeTranscript.questions.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'var(--color-text-secondary)' }}>
-                      No questions captured yet. Use "Transcribe / Process Speech" or "Add Question / Follow-Up" to build the structured Q&A transcript.
+                      No questions captured yet. Use "Add Question / Follow-Up" to build the structured Q&amp;A transcript.
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -500,7 +426,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
         </form>
       </Dialog>
 
-      {/* Add Question / Follow-Up Dialog */}
+      {/* Unified Add Question / Follow-Up + Microphone Speech Dialog */}
       <Dialog open={addOpen} onClose={() => setAddOpen(false)} maxWidth="sm" fullWidth>
         <form onSubmit={handleAddQuestion}>
           <DialogTitle sx={{ fontWeight: 700 }}>Add Question or Follow-Up</DialogTitle>
@@ -521,93 +447,51 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
                 ))}
             </TextField>
             <TextField label="Question Timestamp (HH:MM:SS)" value={newQTs} onChange={(e) => setNewQTs(e.target.value)} required />
-            <TextField label="Evaluator's Question" multiline minRows={2} value={newQText} onChange={(e) => setNewQText(e.target.value)} required />
-            <TextField label="Candidate's Answer (Optional)" multiline minRows={3} value={newAText} onChange={(e) => setNewAText(e.target.value)} />
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+              <TextField
+                fullWidth
+                label="Evaluator's Question"
+                multiline
+                minRows={2}
+                value={newQText}
+                onChange={(e) => setNewQText(e.target.value)}
+                required
+              />
+              <Tooltip title="Capture question via microphone">
+                <IconButton
+                  color={listeningTarget === 'question' ? 'error' : 'primary'}
+                  onClick={() => handleStartBrowserMic('question')}
+                  sx={{ mt: 0.5 }}
+                >
+                  {listeningTarget === 'question' ? <StopCircleOutlinedIcon /> : <MicNoneOutlinedIcon />}
+                </IconButton>
+              </Tooltip>
+            </Box>
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+              <TextField
+                fullWidth
+                label="Candidate's Answer (Optional)"
+                multiline
+                minRows={3}
+                value={newAText}
+                onChange={(e) => setNewAText(e.target.value)}
+              />
+              <Tooltip title="Capture answer via microphone">
+                <IconButton
+                  color={listeningTarget === 'answer' ? 'error' : 'primary'}
+                  onClick={() => handleStartBrowserMic('answer')}
+                  sx={{ mt: 0.5 }}
+                >
+                  {listeningTarget === 'answer' ? <StopCircleOutlinedIcon /> : <MicNoneOutlinedIcon />}
+                </IconButton>
+              </Tooltip>
+            </Box>
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
             <Button onClick={() => setAddOpen(false)}>Cancel</Button>
             <Button type="submit" variant="contained">Add to Transcript</Button>
           </DialogActions>
         </form>
-      </Dialog>
-
-      {/* Live Speech / Diarized Q&A Extraction Studio */}
-      <Dialog open={captureOpen} onClose={() => setCaptureOpen(false)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>Automated Question-Based Transcription Engine</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center', justifyContent: 'space-between' }}>
-            <FormControlLabel
-              control={<Checkbox checked={consentObtained} onChange={(e) => setConsentObtained(e.target.checked)} />}
-              label="Participant recording & transcription consent obtained"
-            />
-            <TextField select size="small" label="STT Engine" value={sttProvider} onChange={(e) => setSttProvider(e.target.value)} sx={{ minWidth: 220 }}>
-              <MenuItem value="diarized-engine">Diarized Conversation Engine</MenuItem>
-              <MenuItem value="deepgram">Deepgram (Nova-2)</MenuItem>
-              <MenuItem value="openai">OpenAI Speech-to-Text</MenuItem>
-              <MenuItem value="azure">Azure Speech Services</MenuItem>
-            </TextField>
-          </Box>
-
-          <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'flex-start' }}>
-            <TextField
-              select
-              size="small"
-              label="Speaker"
-              value={speakerRole}
-              onChange={(e) => setSpeakerRole(e.target.value as 'evaluator' | 'candidate')}
-              sx={{ minWidth: 140 }}
-            >
-              <MenuItem value="evaluator">Evaluator</MenuItem>
-              <MenuItem value="candidate">Candidate</MenuItem>
-            </TextField>
-            <TextField
-              fullWidth
-              size="small"
-              label="Spoken Utterance (or capture via microphone)"
-              value={utteranceText}
-              onChange={(e) => setUtteranceText(e.target.value)}
-            />
-            <Tooltip title="Capture from microphone">
-              <IconButton color={listening ? 'error' : 'primary'} onClick={handleStartBrowserMic}>
-                {listening ? <StopCircleOutlinedIcon /> : <MicNoneOutlinedIcon />}
-              </IconButton>
-            </Tooltip>
-            <Button variant="outlined" onClick={() => handleAppendUtterance(false)} sx={{ whiteSpace: 'nowrap' }}>
-              Add Turn
-            </Button>
-            {speakerRole === 'evaluator' && (
-              <Button variant="outlined" color="secondary" onClick={() => handleAppendUtterance(true)} sx={{ whiteSpace: 'nowrap' }}>
-                Add Follow-Up
-              </Button>
-            )}
-          </Box>
-
-          <Paper variant="outlined" sx={{ maxHeight: 220, overflowY: 'auto', p: 1.5, backgroundColor: 'var(--color-bg-subtle)' }}>
-            {liveUtterances.length === 0 ? (
-              <Typography variant="caption" color="text.secondary">
-                No utterances queued yet. Add evaluator questions, non-question comments, follow-ups, and candidate answers to extract structured Q&A pairs.
-              </Typography>
-            ) : (
-              liveUtterances.map((u, idx) => (
-                <Typography key={idx} variant="caption" sx={{ display: 'block', mb: 0.75 }}>
-                  <strong style={{ color: u.speakerRole === 'evaluator' ? 'var(--color-primary)' : 'inherit' }}>
-                    [{u.startTime}] {u.speakerName} ({u.speakerRole}{u.isFollowUp ? ' · follow-up' : ''}):
-                  </strong>{' '}
-                  {u.text}
-                </Typography>
-              ))
-            )}
-          </Paper>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button onClick={() => setCaptureOpen(false)}>Close</Button>
-          <Button variant="outlined" onClick={() => handleProcessUtterances(false)}>
-            Extract Q&A Draft
-          </Button>
-          <Button variant="contained" onClick={() => handleProcessUtterances(true)}>
-            Extract & Finalize
-          </Button>
-        </DialogActions>
       </Dialog>
     </>
   );

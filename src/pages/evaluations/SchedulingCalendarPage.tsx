@@ -1,8 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import AddIcon from '@mui/icons-material/Add';
-import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
-import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
-import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import {
   Alert,
   Box,
@@ -13,18 +9,9 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
-  IconButton,
   MenuItem,
   Paper,
-  Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   TextField,
-  Tooltip,
   Typography,
 } from '@mui/material';
 import FullCalendar from '@fullcalendar/react';
@@ -40,6 +27,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useAppTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { PageTransition } from '../../components/PageTransition';
+import { CandidateInterviewDetails } from '../../components/CandidateInterviewDetails';
 import { StatusBadge } from '../../components/StatusBadge';
 import { calendarApi, clientsApi, evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { ThemePaletteTokens } from '../../theme/theme';
@@ -50,19 +38,50 @@ import {
   EvaluatorProfileDto,
   MeetingPlatformType,
   UserRole,
-  WeeklyAvailabilityDto,
 } from '../../types';
-import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
+import { ALL_TIMEZONES, formatDateTime, getLocalDateKey as getTimezoneDateKey } from '../../utils/formatters';
 
 /**
  * Consistent status-based styling ONLY.
  * Client-based calendar color coding is strictly prohibited (Sections 10.2, 13, 16.18).
  */
+const EVALUATOR_STATUS_COLORS = {
+  scheduled: { bg: '#2563EB', border: '#1D4ED8', text: '#FFFFFF' },
+  inProgress: { bg: '#F59E0B', border: '#D97706', text: '#1F1807' },
+  completed: { bg: '#16A34A', border: '#15803D', text: '#FFFFFF' },
+  available: { bg: '#7C3AED', border: '#6D28D9', text: '#FFFFFF' },
+  unavailable: { bg: '#DC2626', border: '#B91C1C', text: '#FFFFFF' },
+  shiftBreak: { bg: '#64748B', border: '#475569', text: '#FFFFFF' },
+} as const;
+
 function getStatusEventPalette(
   eventType: CalendarEventDto['eventType'],
   status: string,
-  tokens: ThemePaletteTokens
+  tokens: ThemePaletteTokens,
+  isEvaluatorView = false
 ): { bg: string; border: string; text: string } {
+  if (isEvaluatorView) {
+    if (eventType === 'break') {
+      return EVALUATOR_STATUS_COLORS.shiftBreak;
+    }
+    if (eventType === 'available' || status === 'Available') {
+      return EVALUATOR_STATUS_COLORS.available;
+    }
+    if (eventType === 'unavailable' || eventType === 'leave' || eventType === 'holiday' || status === 'Unavailable' || status === 'Cancelled') {
+      return EVALUATOR_STATUS_COLORS.unavailable;
+    }
+    if (status === 'Completed') {
+      return EVALUATOR_STATUS_COLORS.completed;
+    }
+    if (status === 'In Progress') {
+      return EVALUATOR_STATUS_COLORS.inProgress;
+    }
+    return EVALUATOR_STATUS_COLORS.scheduled;
+  }
+
+  if (eventType === 'break') {
+    return { bg: '#64748B', border: '#475569', text: '#FFFFFF' };
+  }
   if (eventType === 'buffer') {
     return { bg: tokens.pendingSoft, border: tokens.pendingBorder, text: tokens.textPrimary };
   }
@@ -94,8 +113,6 @@ function getRecruiterEventPalette(status: string, tokens: ThemePaletteTokens): {
   return getStatusEventPalette('interview', status, tokens);
 }
 
-const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-
 interface RecruiterEvaluationScheduleProps {
   events: CalendarEventDto[];
   clients: ClientDto[];
@@ -116,6 +133,47 @@ const getLocalDateKey = (date: Date): string => {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+};
+
+const formatTime12h = (hhmm: string): string => {
+  const [hStr, mStr] = (hhmm || '09:30').split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+};
+
+const zonedDateTimeToIso = (dateStr: string, timeStr: string, timeZone: string): string => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = timeStr.split(':').map(Number);
+  if (timeZone === 'UTC') {
+    return new Date(Date.UTC(y, m - 1, d, hh, mm, 0, 0)).toISOString();
+  }
+  const utcGuess = Date.UTC(y, m - 1, d, hh, mm, 0, 0);
+  try {
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    const parts = dtf.formatToParts(new Date(utcGuess));
+    const map: Record<string, number> = {};
+    for (const p of parts) {
+      if (p.type !== 'literal') map[p.type] = Number(p.value);
+    }
+    const tzAsUtc = Date.UTC(map.year, map.month - 1, map.day, map.hour === 24 ? 0 : map.hour, map.minute, map.second, 0);
+    const offsetMs = tzAsUtc - utcGuess;
+    return new Date(utcGuess - offsetMs).toISOString();
+  } catch {
+    return new Date(`${dateStr}T${timeStr}:00.000Z`).toISOString();
+  }
 };
 
 const formatScheduleTime = (value: string): string =>
@@ -487,22 +545,34 @@ export const SchedulingCalendarPage: React.FC = () => {
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
 
   const [events, setEvents] = useState<CalendarEventDto[]>([]);
-  const [evaluators, setEvaluators] = useState<Array<{ id: string; name: string; availabilityStatus: string; timezone: string }>>([]);
+  const [evaluators, setEvaluators] = useState<
+    Array<{
+      id: string;
+      name: string;
+      availabilityStatus: string;
+      workingDays?: string[];
+      workingHoursStart?: string;
+      workingHoursEnd?: string;
+      shiftName?: string;
+      breakTimes?: Array<{ id: string; label: string; startTime: string; endTime: string }>;
+      timezone: string;
+    }>
+  >([]);
   const [clients, setClients] = useState<ClientDto[]>([]);
+  const [evaluatorProfile, setEvaluatorProfile] = useState<EvaluatorProfileDto | null>(null);
 
-  // Evaluator availability management inside Calendar
-  const [myProfile, setMyProfile] = useState<EvaluatorProfileDto | null>(null);
-  const [availabilityStatus, setAvailabilityStatus] = useState<EvaluatorAvailabilityStatus>('Available');
-  const [weeklyDays, setWeeklyDays] = useState<WeeklyAvailabilityDto[]>([]);
-  const [weeklyDialogOpen, setWeeklyDialogOpen] = useState(false);
-  const [slotModalOpen, setSlotModalOpen] = useState(false);
-  const [slotType, setSlotType] = useState<'available' | 'unavailable' | 'leave' | 'holiday'>('available');
-  const [slotTitle, setSlotTitle] = useState('Open Evaluation Window');
-  const [slotDate, setSlotDate] = useState('2026-12-12');
-  const [endDate, setEndDate] = useState('2026-12-12');
-  const [startTime, setStartTime] = useState('09:30');
-  const [endTime, setEndTime] = useState('12:30');
-  const [slotReason, setSlotReason] = useState('');
+  const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+  const [blockCategory, setBlockCategory] = useState<'meeting' | 'holiday' | 'leave' | 'available'>('meeting');
+  const [blockAllDay, setBlockAllDay] = useState(false);
+  const [blockTitle, setBlockTitle] = useState('Meeting');
+  const [blockTitleCustom, setBlockTitleCustom] = useState(false);
+  const [blockStartDate, setBlockStartDate] = useState(() => getLocalDateKey(new Date()));
+  const [blockEndDate, setBlockEndDate] = useState(() => getLocalDateKey(new Date()));
+  const [blockStartTime, setBlockStartTime] = useState('10:00');
+  const [blockEndTime, setBlockEndTime] = useState('11:00');
+  const [blockReason, setBlockReason] = useState('');
+  const [blockError, setBlockError] = useState<string | null>(null);
+  const [blockSaving, setBlockSaving] = useState(false);
 
   const [evaluatorFilter, setEvaluatorFilter] = useState('All');
   const [clientFilter, setClientFilter] = useState('All');
@@ -511,9 +581,19 @@ export const SchedulingCalendarPage: React.FC = () => {
   const [availabilityFilter, setAvailabilityFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('');
   const [timezone, setTimezone] = useState(currentUser?.timezone || 'UTC');
+  const [activeCalendarView, setActiveCalendarView] = useState<string>(isEvaluator ? 'timeGridDay' : 'timeGridWeek');
+  const [sidebarScope, setSidebarScope] = useState<'day' | 'week' | 'month'>('day');
+  const [activeViewRange, setActiveViewRange] = useState<{ start: string; end: string; title: string }>({
+    start: '',
+    end: '',
+    title: '',
+  });
+  const [focusedDay, setFocusedDay] = useState(() => getTimezoneDateKey(new Date().toISOString(), currentUser?.timezone || 'Asia/Kolkata') || '2026-12-11');
   const [showBufferAndAvailability, setShowBufferAndAvailability] = useState(true);
 
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventDto | null>(null);
+  const mainCalendarRef = useRef<React.ComponentRef<typeof FullCalendar> | null>(null);
+  const pendingDaySelectRef = useRef(false);
   const [rescheduleMode, setRescheduleMode] = useState(false);
   const [newDate, setNewDate] = useState('2026-12-12');
   const [newStart, setNewStart] = useState('10:00');
@@ -522,84 +602,382 @@ export const SchedulingCalendarPage: React.FC = () => {
 
   const loadCalendar = useCallback(async () => {
     try {
-      const [calRes, clRes] = await Promise.all([
+      const [calRes, clRes, evRes] = await Promise.all([
         calendarApi.getCalendar({
           evaluatorId: (isAdmin || isRecruiter) && evaluatorFilter !== 'All' ? evaluatorFilter : undefined,
           clientId: clientFilter !== 'All' ? clientFilter : undefined,
           status: statusFilter !== 'All' ? statusFilter : undefined,
           skill: skillFilter.trim() || undefined,
           availabilityStatus: isAdmin && availabilityFilter !== 'All' ? availabilityFilter : undefined,
-          date: isRecruiter ? undefined : dateFilter || undefined,
+          date: isRecruiter || isEvaluator ? undefined : dateFilter || undefined,
         }),
         clientsApi.list(),
+        isEvaluator && evaluatorId ? evaluatorsApi.get(evaluatorId) : Promise.resolve(null),
       ]);
       setEvents(calRes.events);
       setEvaluators(calRes.evaluators);
       setClients(clRes.clients);
-
-      if (isEvaluator) {
-        const targetId = evaluatorId || calRes.evaluatorId;
-        if (targetId) {
-          const evRes = await evaluatorsApi.get(targetId);
-          setMyProfile(evRes.evaluator);
-          setAvailabilityStatus(evRes.evaluator.availabilityStatus);
-          setWeeklyDays(
-            ALL_DAYS.map((day) => {
-              const found = evRes.evaluator.weeklyAvailability.find((w) => w.dayOfWeek === day);
-              return (
-                found || {
-                  id: day,
-                  dayOfWeek: day,
-                  startTime: evRes.evaluator.workingHoursStart || '09:30',
-                  endTime: evRes.evaluator.workingHoursEnd || '18:30',
-                  isAvailable: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].includes(day),
-                  timezone: evRes.evaluator.timezone,
-                }
-              );
-            })
-          );
-        }
+      if (evRes?.evaluator) {
+        setEvaluatorProfile(evRes.evaluator);
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load calendar', 'error');
     }
-  }, [isAdmin, isEvaluator, isRecruiter, evaluatorId, evaluatorFilter, clientFilter, statusFilter, skillFilter, availabilityFilter, dateFilter, showToast]);
+  }, [isAdmin, isRecruiter, isEvaluator, evaluatorId, evaluatorFilter, clientFilter, statusFilter, skillFilter, availabilityFilter, dateFilter, showToast]);
 
   useEffect(() => {
     void loadCalendar();
   }, [loadCalendar]);
 
   const calendarEvents = useMemo(() => {
-    return events
-      .filter((ev) => showBufferAndAvailability || ev.eventType === 'interview')
-      .map((ev) => {
-        const pal = getStatusEventPalette(ev.eventType, ev.status, tokens);
-        // Always include Client Name as text (never client-based colors)
-        const label =
-          ev.eventType === 'interview'
-            ? isAdmin
-              ? `${ev.candidateName || ev.title} · Client: ${ev.clientName} · ${ev.evaluatorName} [${ev.status}]`
-              : `${ev.candidateName || ev.title} · Client: ${ev.clientName} [${ev.status}]`
-            : ev.eventType === 'buffer'
-            ? `${ev.title}${isAdmin ? ` (${ev.evaluatorName})` : ''}`
-            : `${ev.title}${isAdmin ? ` (${ev.evaluatorName})` : ''}`;
+    const interviewDayKeys = new Set(
+      events
+        .filter((ev) => ev.eventType === 'interview')
+        .map((ev) => getTimezoneDateKey(ev.start, timezone))
+    );
 
-        return {
-          id: ev.id,
-          title: label,
-          start: ev.start,
-          end: ev.end,
-          backgroundColor: pal.bg,
-          borderColor: pal.border,
-          textColor: pal.text,
-          extendedProps: { record: ev },
-        };
+    const visibleBase = events.filter((ev) => {
+      if (isEvaluator) {
+        if (ev.eventType === 'buffer' || ev.eventType === 'available') return false;
+        if (
+          activeCalendarView === 'dayGridMonth' &&
+          ev.eventType !== 'interview' &&
+          ev.eventType !== 'unavailable' &&
+          ev.eventType !== 'leave' &&
+          ev.eventType !== 'holiday' &&
+          !interviewDayKeys.has(getTimezoneDateKey(ev.start, timezone))
+        ) {
+          return false;
+        }
+        return true;
+      }
+      return showBufferAndAvailability || ev.eventType === 'interview';
+    });
+
+    // Reflect assigned shift break windows on Day/Week views (never clutter Month view)
+    const breakEvents: CalendarEventDto[] = [];
+    const showBreaksInView = activeCalendarView === 'timeGridDay' || activeCalendarView === 'timeGridWeek';
+    const breakSource = isEvaluator
+      ? evaluatorProfile
+        ? {
+            id: evaluatorProfile.id,
+            name: evaluatorProfile.name,
+            availabilityStatus: evaluatorProfile.availabilityStatus,
+            timezone: evaluatorProfile.timezone,
+            workingDays: evaluatorProfile.workingDays || [],
+            breakTimes: evaluatorProfile.breakTimes || [],
+          }
+        : null
+      : isAdmin && evaluatorFilter !== 'All' && showBufferAndAvailability
+      ? (() => {
+          const found = evaluators.find((e) => e.id === evaluatorFilter);
+          return found
+            ? {
+                id: found.id,
+                name: found.name,
+                availabilityStatus: found.availabilityStatus,
+                timezone: found.timezone,
+                workingDays: found.workingDays || [],
+                breakTimes: found.breakTimes || [],
+              }
+            : null;
+        })()
+      : null;
+
+    if (showBreaksInView && breakSource && breakSource.breakTimes.length > 0) {
+      const startDay = activeViewRange.start || dateFilter || focusedDay;
+      const endDay = activeViewRange.end;
+      const daysList: string[] = [];
+      if (startDay && endDay && endDay > startDay) {
+        const cur = new Date(`${startDay}T12:00:00.000Z`);
+        const stop = new Date(`${endDay}T12:00:00.000Z`);
+        let guard = 0;
+        while (cur < stop && guard < 14) {
+          daysList.push(cur.toISOString().slice(0, 10));
+          cur.setUTCDate(cur.getUTCDate() + 1);
+          guard++;
+        }
+      } else if (startDay) {
+        daysList.push(startDay);
+      }
+
+      for (const dayKey of daysList) {
+        const weekdayName = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long' }).format(
+          new Date(`${dayKey}T12:00:00.000Z`)
+        );
+        if (!breakSource.workingDays.includes(weekdayName)) continue;
+        for (const brk of breakSource.breakTimes) {
+          const bStartIso = zonedDateTimeToIso(dayKey, brk.startTime, breakSource.timezone);
+          const bEndIso = zonedDateTimeToIso(dayKey, brk.endTime, breakSource.timezone);
+          breakEvents.push({
+            id: `BRK-${breakSource.id}-${dayKey}-${brk.id}`,
+            interviewId: null,
+            evaluatorId: breakSource.id,
+            evaluatorName: breakSource.name,
+            evaluatorAvailabilityStatus: breakSource.availabilityStatus,
+            evaluatorTimezone: breakSource.timezone,
+            clientId: null,
+            clientName: '',
+            candidateId: null,
+            candidateName: null,
+            appliedPosition: null,
+            durationMins: null,
+            requiredSkills: [],
+            title: brk.label,
+            eventType: 'break',
+            start: bStartIso,
+            end: bEndIso,
+            status: 'Shift Break',
+            meetingPlatform: null,
+            meetingLink: null,
+          });
+        }
+      }
+    }
+
+    return [...visibleBase, ...breakEvents].map((ev) => {
+      const pal = getStatusEventPalette(ev.eventType, ev.status, tokens, isEvaluator);
+      // Always include Client Name as text (never client-based colors)
+      const label =
+        ev.eventType === 'interview'
+          ? isAdmin
+            ? `${ev.candidateName || ev.title} · Client: ${ev.clientName} · ${ev.evaluatorName} [${ev.status}]`
+            : `${ev.candidateName || ev.title} · Client: ${ev.clientName} [${ev.status}]`
+          : ev.eventType === 'break'
+          ? `${ev.title} [Shift Break]`
+          : ev.eventType === 'buffer'
+          ? `${ev.title}${isAdmin ? ` (${ev.evaluatorName})` : ''}`
+          : `${ev.title}${isEvaluator ? ` [${ev.status}]` : isAdmin ? ` (${ev.evaluatorName})` : ''}`;
+
+      return {
+        id: ev.id,
+        title: label,
+        start: ev.start,
+        end: ev.end,
+        ...(isEvaluator ? { color: pal.bg, contrastColor: pal.text } : {}),
+        backgroundColor: pal.bg,
+        borderColor: pal.border,
+        textColor: pal.text,
+        extendedProps: { record: ev },
+      };
+    });
+  }, [
+    events,
+    showBufferAndAvailability,
+    isEvaluator,
+    isAdmin,
+    tokens,
+    activeCalendarView,
+    timezone,
+    evaluatorProfile,
+    evaluatorFilter,
+    evaluators,
+    activeViewRange,
+    dateFilter,
+    focusedDay,
+  ]);
+
+  const getFcMarkerDateKey = useCallback(
+    (d: Date) => (timezone === 'UTC' ? d.toISOString().slice(0, 10) : getLocalDateKey(d)),
+    [timezone]
+  );
+
+  const allottedWorkTitle = useMemo(() => {
+    if (sidebarScope === 'week') {
+      return `Weekly Allotted Work${activeViewRange.title ? ` (${activeViewRange.title})` : ''}`;
+    }
+    if (sidebarScope === 'month') {
+      return `Monthly Allotted Work${activeViewRange.title ? ` (${activeViewRange.title})` : ''}`;
+    }
+    return `Daily Allotted Work (${dateFilter || focusedDay})`;
+  }, [sidebarScope, activeViewRange.title, dateFilter, focusedDay]);
+
+  const dailyAllottedInterviews = useMemo(() => {
+    if (!isEvaluator) return [];
+    const interviews = events.filter((ev) => ev.eventType === 'interview');
+
+    if (sidebarScope === 'week' || sidebarScope === 'month') {
+      if (!activeViewRange.start || !activeViewRange.end) return interviews;
+      return interviews.filter((ev) => {
+        const dayKey = getTimezoneDateKey(ev.start, timezone);
+        return dayKey >= activeViewRange.start && dayKey < activeViewRange.end;
       });
-  }, [events, showBufferAndAvailability, isAdmin, tokens]);
+    }
+
+    const targetDay = dateFilter || focusedDay;
+    return interviews.filter((ev) => getTimezoneDateKey(ev.start, timezone) === targetDay);
+  }, [isEvaluator, events, sidebarScope, activeViewRange, dateFilter, focusedDay, timezone]);
+
+  const evaluatorShiftBounds = useMemo(() => {
+    const parseHm = (hm: string, fallback: number): number => {
+      const [hStr, mStr] = (hm || '').split(':');
+      const h = Number(hStr);
+      const m = Number(mStr);
+      return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : fallback;
+    };
+    const toHms = (totalMins: number): string => {
+      const clamped = Math.max(0, Math.min(24 * 60, totalMins));
+      const hh = Math.floor(clamped / 60);
+      const mm = clamped % 60;
+      return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`;
+    };
+    const getZonedMinutes = (iso: string): number | null => {
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: timezone === 'UTC' ? 'UTC' : timezone,
+          hour12: false,
+          hour: '2-digit',
+          minute: '2-digit',
+        }).formatToParts(new Date(iso));
+        const h = Number(parts.find((p) => p.type === 'hour')?.value);
+        const m = Number(parts.find((p) => p.type === 'minute')?.value);
+        if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+        return (h === 24 ? 0 : h) * 60 + m;
+      } catch {
+        return null;
+      }
+    };
+
+    const activeDays = (evaluatorProfile?.weeklyAvailability || []).filter((d) => d.isAvailable);
+    let minMins =
+      activeDays.length > 0
+        ? Math.min(...activeDays.map((d) => parseHm(d.startTime, 9 * 60 + 30)))
+        : parseHm(evaluatorProfile?.workingHoursStart || '09:30', 9 * 60 + 30);
+    let maxMins =
+      activeDays.length > 0
+        ? Math.max(...activeDays.map((d) => parseHm(d.endTime, 18 * 60 + 30)))
+        : parseHm(evaluatorProfile?.workingHoursEnd || '18:30', 18 * 60 + 30);
+
+    // Ensure timed interviews/meetings outside nominal shift remain visible
+    if (isEvaluator) {
+      for (const ev of calendarEvents) {
+        const sMins = getZonedMinutes(ev.start);
+        const eMins = getZonedMinutes(ev.end);
+        if (sMins !== null && eMins !== null && !(sMins === 0 && eMins >= 23 * 60 + 55)) {
+          if (sMins < minMins) minMins = sMins;
+          if (eMins > maxMins && eMins > sMins) maxMins = eMins;
+        }
+      }
+    }
+
+    if (maxMins <= minMins) maxMins = Math.min(24 * 60, minMins + 60);
+    return { slotMinTime: toHms(minMins), slotMaxTime: toHms(maxMins) };
+  }, [evaluatorProfile, isEvaluator, calendarEvents, timezone]);
+
+  const handleQuickStatusChange = async (nextStatus: EvaluatorAvailabilityStatus) => {
+    if (!evaluatorId) return;
+    try {
+      const res = await evaluatorsApi.updateWeeklyAvailability(evaluatorId, { availabilityStatus: nextStatus });
+      setEvaluatorProfile(res.evaluator);
+      showToast(`Status updated to ${nextStatus} — reflected in Admin & Recruiter calendars`, 'success');
+      await loadCalendar();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update availability status', 'error');
+    }
+  };
+
+  const openBlockTimeDialog = (preset: 'meeting' | 'holiday' | 'leave' | 'available' = 'meeting') => {
+    const defaultDay = dateFilter || focusedDay || getLocalDateKey(new Date());
+    const defaults: Record<typeof preset, { title: string; allDay: boolean }> = {
+      meeting: { title: 'Meeting', allDay: false },
+      holiday: { title: 'Holiday', allDay: true },
+      leave: { title: 'Vacation / Leave', allDay: true },
+      available: { title: 'Extra Available Slot', allDay: false },
+    };
+    setBlockCategory(preset);
+    setBlockAllDay(defaults[preset].allDay);
+    setBlockTitle(defaults[preset].title);
+    setBlockTitleCustom(false);
+    setBlockStartDate(defaultDay);
+    setBlockEndDate(defaultDay);
+    setBlockStartTime('10:00');
+    setBlockEndTime('11:00');
+    setBlockReason('');
+    setBlockError(null);
+    setBlockDialogOpen(true);
+  };
+
+  const handleSaveBlockTime = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!evaluatorId) return;
+    setBlockError(null);
+    const activeTz = evaluatorProfile?.timezone || timezone;
+    const startIso = zonedDateTimeToIso(blockStartDate, blockAllDay ? '00:00' : blockStartTime, activeTz);
+    const endIso = zonedDateTimeToIso(
+      blockAllDay ? (blockEndDate >= blockStartDate ? blockEndDate : blockStartDate) : blockStartDate,
+      blockAllDay ? '23:59' : blockEndTime,
+      activeTz
+    );
+
+    if (new Date(endIso) <= new Date(startIso)) {
+      setBlockError('End date/time must be after start date/time.');
+      return;
+    }
+
+    const slotType = blockCategory === 'meeting' ? 'unavailable' : blockCategory;
+    setBlockSaving(true);
+    try {
+      const res = await evaluatorsApi.addSlot(evaluatorId, {
+        title: blockTitle.trim() || blockCategory,
+        slotType,
+        start: startIso,
+        end: endIso,
+        timezone: activeTz,
+        reason: blockReason.trim(),
+      });
+      setEvaluatorProfile(res.evaluator);
+      showToast('Calendar updated — Admin & Recruiter see this change immediately', 'success');
+      setBlockDialogOpen(false);
+      await loadCalendar();
+    } catch (err) {
+      setBlockError(err instanceof Error ? err.message : 'Unable to save schedule block');
+    } finally {
+      setBlockSaving(false);
+    }
+  };
+
+  const handleRemoveAvailabilitySlot = async (slotId: string) => {
+    if (!evaluatorId) return;
+    try {
+      const res = await evaluatorsApi.deleteSlot(evaluatorId, slotId);
+      setEvaluatorProfile(res.evaluator);
+      if (selectedEvent && selectedEvent.id.replace(/^CAL-/, '') === slotId) {
+        setSelectedEvent(null);
+      }
+      showToast('Removed from calendar — Admin & Recruiter availability updated', 'info');
+      await loadCalendar();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to remove slot', 'error');
+    }
+  };
+
+  const handleEvaluatorRequestSwap = async (interviewId: string, reason: string) => {
+    try {
+      const res = await interviewsApi.requestSwap(interviewId, reason);
+      showToast('Swap request sent to Tech Evaluator Admin', 'success');
+      if (selectedEvent && selectedEvent.interviewId === interviewId) {
+        setSelectedEvent({
+          ...selectedEvent,
+          swapRequest: res.swapRequest,
+        });
+      }
+      await loadCalendar();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to submit swap request', 'error');
+      throw err;
+    }
+  };
 
   const handleEventClick: NonNullable<React.ComponentProps<typeof FullCalendar>['eventClick']> = (arg) => {
     const rec = arg.event.extendedProps?.record as CalendarEventDto | undefined;
     if (!rec) return;
+    if (isEvaluator) {
+      const eventDay = getTimezoneDateKey(rec.start, timezone);
+      if (eventDay) {
+        setFocusedDay(eventDay);
+        setDateFilter(eventDay);
+      }
+    }
     setSelectedEvent(rec);
     setRescheduleMode(false);
     setNewDate(rec.start.slice(0, 10));
@@ -623,64 +1001,6 @@ export const SchedulingCalendarPage: React.FC = () => {
       await loadCalendar();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Reschedule conflict detected', 'error');
-    }
-  };
-
-  const handleSaveWeeklyAvailability = async () => {
-    if (!myProfile) return;
-    try {
-      await evaluatorsApi.updateWeeklyAvailability(myProfile.id, {
-        availabilityStatus,
-        timezone,
-        days: weeklyDays.map((d) => ({
-          dayOfWeek: d.dayOfWeek,
-          startTime: d.startTime,
-          endTime: d.endTime,
-          isAvailable: d.isAvailable,
-        })),
-      });
-      showToast('Availability & working schedule updated', 'success');
-      setWeeklyDialogOpen(false);
-      await loadCalendar();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to update availability', 'error');
-    }
-  };
-
-  const handleAddSlot = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!myProfile) return;
-    const startIso = `${slotDate}T${startTime}:00.000Z`;
-    const endIso = `${endDate || slotDate}T${endTime}:00.000Z`;
-    if (new Date(endIso) <= new Date(startIso)) {
-      showToast('End time must be after start time.', 'error');
-      return;
-    }
-    try {
-      await evaluatorsApi.addSlot(myProfile.id, {
-        title: slotTitle.trim() || slotType,
-        slotType,
-        start: startIso,
-        end: endIso,
-        timezone,
-        reason: slotReason.trim(),
-      });
-      showToast(`Added ${slotType} window to calendar`, 'success');
-      setSlotModalOpen(false);
-      await loadCalendar();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Conflict adding availability slot', 'error');
-    }
-  };
-
-  const handleDeleteSlot = async (slotId: string) => {
-    if (!myProfile) return;
-    try {
-      await evaluatorsApi.deleteSlot(myProfile.id, slotId);
-      showToast('Availability slot removed', 'info');
-      await loadCalendar();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to delete slot', 'error');
     }
   };
 
@@ -719,25 +1039,45 @@ export const SchedulingCalendarPage: React.FC = () => {
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             {isEvaluator
-              ? 'View scheduled interviews, buffer periods, and manage your availability windows, working hours, leave, and blocked slots'
+              ? evaluatorProfile
+                ? `Shift: ${evaluatorProfile.shiftName} · ${formatTime12h(evaluatorProfile.workingHoursStart)} – ${formatTime12h(evaluatorProfile.workingHoursEnd)}${
+                    evaluatorProfile.breakTimes?.length
+                      ? ` · Breaks: ${evaluatorProfile.breakTimes
+                          .map((b) => `${b.label} (${formatTime12h(b.startTime)}–${formatTime12h(b.endTime)})`)
+                          .join(', ')}`
+                      : ''
+                  }`
+                : 'View your assigned shift schedule and allotted interviews'
               : 'Consolidated and individual evaluator schedules with client names, buffer periods, and conflict visibility'}
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
-          {isEvaluator && myProfile && (
-            <>
-              <Button variant="outlined" startIcon={<EventAvailableOutlinedIcon />} onClick={() => setWeeklyDialogOpen(true)}>
-                Working Hours ({availabilityStatus})
-              </Button>
-              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setSlotModalOpen(true)}>
-                Add Availability / Leave / Block
-              </Button>
-            </>
-          )}
-          <Button variant="outlined" onClick={() => setShowBufferAndAvailability((v) => !v)}>
-            {showBufferAndAvailability ? 'Hide Buffers & Availability' : 'Show Buffers & Availability'}
-          </Button>
-        </Box>
+        {isEvaluator ? (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, alignItems: 'center' }}>
+            {evaluatorProfile && (
+              <TextField
+                select
+                size="small"
+                label="My Status"
+                value={evaluatorProfile.availabilityStatus}
+                onChange={(e) => void handleQuickStatusChange(e.target.value as EvaluatorAvailabilityStatus)}
+                sx={{ minWidth: 145 }}
+              >
+                <MenuItem value="Available">Available</MenuItem>
+                <MenuItem value="Busy">Busy</MenuItem>
+                <MenuItem value="Unavailable">Unavailable</MenuItem>
+              </TextField>
+            )}
+            <Button variant="contained" size="small" onClick={() => openBlockTimeDialog('meeting')}>
+              Holiday / Meeting / Vacation
+            </Button>
+          </Box>
+        ) : (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
+            <Button variant="outlined" onClick={() => setShowBufferAndAvailability((v) => !v)}>
+              {showBufferAndAvailability ? 'Hide Buffers & Availability' : 'Show Buffers & Availability'}
+            </Button>
+          </Box>
+        )}
       </Box>
 
       {/* Filters & Status Legend */}
@@ -767,19 +1107,24 @@ export const SchedulingCalendarPage: React.FC = () => {
           </TextField>
 
           <TextField select size="small" label="Interview Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 165 }}>
-            {['All', 'Scheduled', 'In Progress', 'Completed', 'Rescheduled', 'Cancelled', 'Buffer', 'Available', 'Unavailable'].map((st) => (
+            {(isEvaluator
+              ? ['All', 'Scheduled', 'In Progress', 'Completed', 'Rescheduled', 'Cancelled', 'Unavailable']
+              : ['All', 'Scheduled', 'In Progress', 'Completed', 'Rescheduled', 'Cancelled', 'Buffer', 'Available', 'Unavailable']
+            ).map((st) => (
               <MenuItem key={st} value={st}>{st}</MenuItem>
             ))}
           </TextField>
 
-          <TextField
-            size="small"
-            label="Skillset Filter"
-            placeholder="e.g. Python, React..."
-            value={skillFilter}
-            onChange={(e) => setSkillFilter(e.target.value)}
-            sx={{ minWidth: 160 }}
-          />
+          {!isEvaluator && (
+            <TextField
+              size="small"
+              label="Skillset Filter"
+              placeholder="e.g. Python, React..."
+              value={skillFilter}
+              onChange={(e) => setSkillFilter(e.target.value)}
+              sx={{ minWidth: 160 }}
+            />
+          )}
 
           {isAdmin && (
             <TextField select size="small" label="Availability" value={availabilityFilter} onChange={(e) => setAvailabilityFilter(e.target.value)} sx={{ minWidth: 155 }}>
@@ -796,7 +1141,16 @@ export const SchedulingCalendarPage: React.FC = () => {
             label="Jump / Filter Date"
             slotProps={{ inputLabel: { shrink: true } }}
             value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setDateFilter(val);
+              if (isEvaluator && val) {
+                pendingDaySelectRef.current = true;
+                setFocusedDay(val);
+                setSidebarScope('day');
+                mainCalendarRef.current?.getApi().gotoDate(val);
+              }
+            }}
           />
 
           <TextField select size="small" label="Timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} sx={{ minWidth: 195 }}>
@@ -808,317 +1162,556 @@ export const SchedulingCalendarPage: React.FC = () => {
 
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
           <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
-            Status Indicators (Consistent styling — no client color coding):
+            {isEvaluator ? 'Status Color Guide (No client color coding):' : 'Status Indicators (Consistent styling — no client color coding):'}
           </Typography>
-          {[
-            { label: 'Scheduled', color: tokens.primarySolid },
-            { label: 'In Progress', color: tokens.pending },
-            { label: 'Completed', color: tokens.success },
-            { label: 'Buffer Period', color: tokens.pendingBorder },
-            { label: 'Available Window', color: tokens.secondary },
-            { label: 'Unavailable / Cancelled', color: tokens.error },
-          ].map((item) => (
-            <Box key={item.label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6 }}>
-              <Box sx={{ width: 10, height: 10, borderRadius: '3px', backgroundColor: item.color }} />
-              <Typography variant="caption" color="text.secondary">{item.label}</Typography>
+          {(isEvaluator
+            ? [
+                { label: 'Scheduled (Blue)', color: EVALUATOR_STATUS_COLORS.scheduled.bg },
+                { label: 'In Progress (Amber)', color: EVALUATOR_STATUS_COLORS.inProgress.bg },
+                { label: 'Completed (Green)', color: EVALUATOR_STATUS_COLORS.completed.bg },
+                { label: 'Shift Break (Slate)', color: EVALUATOR_STATUS_COLORS.shiftBreak.bg },
+                { label: 'Unavailable / Cancelled (Red)', color: EVALUATOR_STATUS_COLORS.unavailable.bg },
+              ]
+            : [
+                { label: 'Scheduled', color: tokens.primarySolid },
+                { label: 'In Progress', color: tokens.pending },
+                { label: 'Completed', color: tokens.success },
+                { label: 'Buffer Period', color: tokens.pendingBorder },
+                { label: 'Available Window', color: tokens.secondary },
+                { label: 'Unavailable / Cancelled', color: tokens.error },
+              ]
+          ).map((item) => (
+            <Box key={item.label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7 }}>
+              <Box sx={{ width: 12, height: 12, borderRadius: '3px', backgroundColor: item.color, flexShrink: 0 }} />
+              <Typography variant="caption" sx={{ fontWeight: isEvaluator ? 600 : 400 }} color="text.secondary">
+                {item.label}
+              </Typography>
             </Box>
           ))}
         </Box>
       </Paper>
 
-      <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <FullCalendar
-          plugins={[classicThemePlugin, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
-          initialView={isEvaluator ? 'timeGridDay' : 'timeGridWeek'}
-          initialDate={dateFilter || '2026-12-11'}
-          headerToolbar={{
-            left: 'prev,next today',
-            center: 'title',
-            right: 'timeGridDay,timeGridWeek,dayGridMonth,listWeek',
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: isEvaluator ? { xs: '1fr', lg: '1fr 350px' } : '1fr',
+          gap: 2.5,
+          alignItems: 'start',
+        }}
+      >
+        <Paper
+          sx={{
+            p: 2,
+            minWidth: 0,
+            border: '1px solid var(--color-border)',
+            borderRadius: '10px',
+            '& .selected-eval-day': {
+              backgroundColor: 'var(--color-primary-soft-bg) !important',
+            },
+            '& .fc .fc-event-main, & .fc .fc-daygrid-block-event .fc-event-time, & .fc .fc-daygrid-block-event .fc-event-title': {
+              color: 'inherit',
+            },
+            ...(isEvaluator
+              ? {
+                  '& .fc .fc-daygrid-day-frame': {
+                    minHeight: '96px',
+                  },
+                  '& .fc .fc-daygrid-day-events': {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '3px',
+                    paddingInline: '2px',
+                  },
+                  '& .fc .fc-daygrid-event': {
+                    whiteSpace: 'normal',
+                    lineHeight: 1.25,
+                    fontSize: '0.72rem',
+                    padding: '2px 5px',
+                  },
+                  '& .fc .fc-daygrid-block-event .fc-event-title': {
+                    whiteSpace: 'normal',
+                    overflowWrap: 'anywhere',
+                  },
+                }
+              : {}),
           }}
-          height={640}
-          timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
-          events={calendarEvents}
-          eventClick={handleEventClick}
-        />
-      </Paper>
+        >
+          <FullCalendar
+            ref={mainCalendarRef}
+            plugins={[classicThemePlugin, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
+            initialView={isEvaluator ? 'timeGridDay' : 'timeGridWeek'}
+            initialDate={dateFilter || focusedDay || '2026-12-11'}
+            allDaySlot={isEvaluator ? false : undefined}
+            eventDisplay={isEvaluator ? 'block' : undefined}
+            eventTimeFormat={
+              isEvaluator
+                ? { hour: 'numeric', minute: '2-digit', meridiem: true, hour12: true }
+                : undefined
+            }
+            slotHeaderFormat={
+              isEvaluator
+                ? { hour: 'numeric', minute: '2-digit', meridiem: true, hour12: true }
+                : undefined
+            }
+            dayHeaderContent={
+              isEvaluator
+                ? (arg) => {
+                    if (arg.view.type === 'timeGridWeek' || arg.view.type === 'timeGridDay') {
+                      const headerKey = getFcMarkerDateKey(arg.date);
+                      const isSelectedDay = sidebarScope === 'day' && headerKey === (dateFilter || focusedDay);
+                      return (
+                        <Box
+                          component="button"
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setFocusedDay(headerKey);
+                            setDateFilter(headerKey);
+                            setSidebarScope('day');
+                          }}
+                          sx={{
+                            border: 'none',
+                            background: isSelectedDay ? 'var(--color-primary-soft-bg)' : 'transparent',
+                            color: isSelectedDay ? 'var(--color-primary)' : 'inherit',
+                            fontWeight: 700,
+                            fontSize: 'inherit',
+                            fontFamily: 'inherit',
+                            px: 1,
+                            py: 0.35,
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            width: '100%',
+                            '&:hover': {
+                              backgroundColor: 'var(--color-bg-hover)',
+                              color: 'var(--color-primary)',
+                            },
+                          }}
+                          title={`Show interviews on ${headerKey}`}
+                        >
+                          {arg.text}
+                        </Box>
+                      );
+                    }
+                    return arg.text;
+                  }
+                : undefined
+            }
+            headerToolbar={{
+              left: isEvaluator ? 'prev,next' : 'prev,next today',
+              center: 'title',
+              right: 'timeGridDay,timeGridWeek,dayGridMonth,listWeek',
+            }}
+            slotMinTime={isEvaluator ? evaluatorShiftBounds.slotMinTime : undefined}
+            slotMaxTime={isEvaluator ? evaluatorShiftBounds.slotMaxTime : undefined}
+            slotEventOverlap={isEvaluator ? false : undefined}
+            dayMaxEvents={isEvaluator ? false : undefined}
+            expandRows={isEvaluator ? true : undefined}
+            height={isEvaluator ? 'auto' : 640}
+            timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
+            events={calendarEvents}
+            dateClick={(arg) => {
+              if (!isEvaluator) return;
+              if (arg.allDay && arg.view.type !== 'dayGridMonth') return;
+              const clickedDate = arg.dateStr.slice(0, 10);
+              setFocusedDay(clickedDate);
+              setDateFilter(clickedDate);
+              setSidebarScope('day');
+            }}
+            dayCellClass={(arg) => {
+              if (!isEvaluator) return '';
+              if (sidebarScope !== 'day') return '';
+              const cellKey = getFcMarkerDateKey(arg.date);
+              return cellKey === (dateFilter || focusedDay) ? 'selected-eval-day' : '';
+            }}
+            eventClick={handleEventClick}
+            datesSet={(arg) => {
+              setActiveCalendarView(arg.view.type);
+              const rangeStart = getFcMarkerDateKey(arg.view.currentStart);
+              const rangeEnd = getFcMarkerDateKey(arg.view.currentEnd);
+              setActiveViewRange({ start: rangeStart, end: rangeEnd, title: arg.view.title });
 
-      <Dialog open={Boolean(selectedEvent)} onClose={() => setSelectedEvent(null)} maxWidth="sm" fullWidth>
-        {selectedEvent && (
-          <>
-            <DialogTitle sx={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>{selectedEvent.candidateName || selectedEvent.title}</span>
-              <StatusBadge status={selectedEvent.status} />
-            </DialogTitle>
-            <DialogContent>
-              {selectedEvent.clientName && (
-                <Chip label={`Client: ${selectedEvent.clientName}`} sx={{ mb: 1.5, fontWeight: 700 }} />
-              )}
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-                Evaluator: <strong>{selectedEvent.evaluatorName}</strong>
-                {selectedEvent.appliedPosition ? ` · Position: ${selectedEvent.appliedPosition}` : ''}
-              </Typography>
-              <Typography variant="body2" className="font-mono-tabular" sx={{ mb: 1.5 }}>
-                {formatDateTime(selectedEvent.start, timezone)} – {formatDateTime(selectedEvent.end, timezone)}
-              </Typography>
-              {selectedEvent.meetingPlatform && (
-                <Alert severity="info" sx={{ mb: 1.5 }}>
-                  Platform: <strong>{selectedEvent.meetingPlatform}</strong>
-                  <br />
-                  Link: {selectedEvent.meetingLink || 'Not configured — enter manual link in Interview Management'}
-                </Alert>
-              )}
+              if (isEvaluator) {
+                if (arg.view.type === 'timeGridDay') {
+                  setFocusedDay(rangeStart);
+                  setDateFilter('');
+                  setSidebarScope('day');
+                } else if (pendingDaySelectRef.current) {
+                  pendingDaySelectRef.current = false;
+                  setSidebarScope('day');
+                } else if (arg.view.type === 'dayGridMonth') {
+                  setDateFilter('');
+                  setSidebarScope('month');
+                } else {
+                  setDateFilter('');
+                  setSidebarScope('week');
+                }
+              }
+            }}
+          />
+        </Paper>
 
-              {isAdmin && selectedEvent.interviewId && rescheduleMode && (
-                <>
-                  <Divider sx={{ my: 2 }} />
-                  <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25 }}>
-                    Reschedule Interview (with automatic buffer re-check)
-                  </Typography>
-                  <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-                    <TextField label="Date" type="date" size="small" slotProps={{ inputLabel: { shrink: true } }} value={newDate} onChange={(e) => setNewDate(e.target.value)} />
-                    <TextField select label="Platform" size="small" value={newPlatform} onChange={(e) => setNewPlatform(e.target.value as MeetingPlatformType)}>
-                      <MenuItem value="Zoom">Zoom</MenuItem>
-                      <MenuItem value="Microsoft Teams">Microsoft Teams</MenuItem>
-                      <MenuItem value="Google Meet">Google Meet</MenuItem>
-                    </TextField>
-                    <TextField label="Start (UTC)" type="time" size="small" value={newStart} onChange={(e) => setNewStart(e.target.value)} />
-                    <TextField label="End (UTC)" type="time" size="small" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} />
+        {isEvaluator && (
+          <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+            <Box>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                  {allottedWorkTitle}
+                </Typography>
+                {sidebarScope === 'day' && activeCalendarView !== 'timeGridDay' && (
+                  <Button
+                    size="small"
+                    variant="text"
+                    sx={{ minWidth: 'auto', px: 0.75, fontSize: '0.75rem' }}
+                    onClick={() => {
+                      setDateFilter('');
+                      setSidebarScope(activeCalendarView === 'dayGridMonth' ? 'month' : 'week');
+                    }}
+                  >
+                    {activeCalendarView === 'dayGridMonth' ? 'Full Month' : 'Full Week'}
+                  </Button>
+                )}
+              </Box>
+              <Typography variant="caption" color="text.secondary">
+                Click any candidate link below or in the calendar to view job description, resume, join invite link, or request a swap
+              </Typography>
+            </Box>
+            <Divider />
+            {dailyAllottedInterviews.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+                {sidebarScope === 'week'
+                  ? 'No interviews allotted this week.'
+                  : sidebarScope === 'month'
+                  ? 'No interviews allotted this month.'
+                  : `No interviews allotted on ${dateFilter || focusedDay}.`}
+              </Typography>
+            ) : (
+              dailyAllottedInterviews.map((ev) => (
+                <Box
+                  key={ev.id}
+                  onClick={() => {
+                    setSelectedEvent(ev);
+                    setRescheduleMode(false);
+                  }}
+                  sx={{
+                    p: 1.5,
+                    borderRadius: '8px',
+                    border: '1px solid var(--color-border-subtle)',
+                    backgroundColor: 'var(--color-bg-subtle)',
+                    cursor: 'pointer',
+                    '&:hover': {
+                      borderColor: 'var(--color-primary)',
+                      backgroundColor: 'var(--color-bg-hover)',
+                    },
+                  }}
+                >
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 0.4 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700, color: 'var(--color-primary)', textDecoration: 'underline' }}>
+                      {ev.candidateName || ev.title}
+                    </Typography>
+                    <StatusBadge status={ev.status} />
                   </Box>
-                </>
-              )}
-            </DialogContent>
-            <DialogActions sx={{ px: 3, pb: 2.5 }}>
-              <Button onClick={() => setSelectedEvent(null)}>Close</Button>
-              {selectedEvent.interviewId && (
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    {ev.appliedPosition} · Client: <strong>{ev.clientName}</strong>
+                  </Typography>
+                  <Typography variant="caption" className="font-mono-tabular" sx={{ display: 'block', fontWeight: 600, mt: 0.4 }}>
+                    {formatDateTime(ev.start, timezone)} ({ev.durationMins || 60}m)
+                    {ev.meetingPlatform ? ` · ${ev.meetingPlatform}` : ''}
+                  </Typography>
+                  {ev.swapRequest && (
+                    <Chip size="small" color="warning" variant="outlined" label={`Swap: ${ev.swapRequest.status}`} sx={{ mt: 0.75 }} />
+                  )}
+                </Box>
+              ))
+            )}
+          </Paper>
+        )}
+      </Box>
+
+      <Dialog
+        open={Boolean(selectedEvent)}
+        onClose={() => setSelectedEvent(null)}
+        maxWidth={isEvaluator && selectedEvent?.eventType === 'interview' ? 'md' : 'sm'}
+        fullWidth
+      >
+        {selectedEvent && (
+          isEvaluator && selectedEvent.eventType === 'interview' && selectedEvent.interviewId ? (
+            <>
+              <DialogTitle sx={{ fontWeight: 700 }}>
+                Allotted Candidate & Interview Details
+              </DialogTitle>
+              <DialogContent dividers>
+                <CandidateInterviewDetails
+                  compact
+                  data={{
+                    interviewId: selectedEvent.interviewId,
+                    candidateName: selectedEvent.candidateName || selectedEvent.title,
+                    candidateEmail: selectedEvent.candidateEmail,
+                    candidatePhone: selectedEvent.candidatePhone,
+                    appliedPosition: selectedEvent.appliedPosition || 'Technical Interview',
+                    clientName: selectedEvent.clientName,
+                    status: selectedEvent.status,
+                    scheduledStart: selectedEvent.start,
+                    scheduledEnd: selectedEvent.end,
+                    durationMins: selectedEvent.durationMins,
+                    timezone,
+                    requiredSkills: selectedEvent.requiredSkills,
+                    jobDescription: selectedEvent.jobDescription,
+                    instructions: selectedEvent.instructions,
+                    resumeName: selectedEvent.resumeName,
+                    resumeText: selectedEvent.resumeText,
+                    meetingPlatform: selectedEvent.meetingPlatform,
+                    meetingLink: selectedEvent.meetingLink,
+                    recruiterInviteLink: selectedEvent.recruiterInviteLink,
+                    inviteSentBy: selectedEvent.inviteSentBy,
+                    inviteForwardedBy: selectedEvent.inviteForwardedBy,
+                    completionOutcome: selectedEvent.completionOutcome,
+                    candidateDecision: selectedEvent.candidateDecision,
+                    incompleteReason: selectedEvent.incompleteReason,
+                    swapRequest: selectedEvent.swapRequest,
+                  }}
+                  displayTimezone={timezone}
+                  onRequestSwap={handleEvaluatorRequestSwap}
+                  onRequestReschedule={async (interviewId, reason) => {
+                    await interviewsApi.requestReschedule(interviewId, reason);
+                    showToast('Reschedule request sent to Tech Evaluator Admin', 'success');
+                  }}
+                />
+              </DialogContent>
+              <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                <Button onClick={() => setSelectedEvent(null)}>Close</Button>
                 <Button
                   variant="outlined"
                   onClick={() => {
-                    const targetPath = isEvaluator ? `/my-evaluations?id=${selectedEvent.interviewId}` : `/interviews?id=${selectedEvent.interviewId}`;
-                    navigate(targetPath);
+                    navigate(`/my-evaluations?id=${selectedEvent.interviewId}`);
                   }}
                 >
-                  Open Interview Workspace
+                  Open in Interviews
                 </Button>
-              )}
-              {isAdmin && selectedEvent.interviewId && !rescheduleMode && (
-                <Button variant="contained" onClick={() => setRescheduleMode(true)}>
-                  Reschedule
-                </Button>
-              )}
-              {isAdmin && selectedEvent.interviewId && rescheduleMode && (
-                <Button variant="contained" onClick={handleSaveReschedule}>
-                  Save Reschedule
-                </Button>
-              )}
-            </DialogActions>
-          </>
+              </DialogActions>
+            </>
+          ) : (
+            <>
+              <DialogTitle sx={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>{selectedEvent.candidateName || selectedEvent.title}</span>
+                <StatusBadge status={selectedEvent.status} />
+              </DialogTitle>
+              <DialogContent>
+                {selectedEvent.clientName && (
+                  <Chip label={`Client: ${selectedEvent.clientName}`} sx={{ mb: 1.5, fontWeight: 700 }} />
+                )}
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+                  Evaluator: <strong>{selectedEvent.evaluatorName}</strong>
+                  {selectedEvent.appliedPosition ? ` · Position: ${selectedEvent.appliedPosition}` : ''}
+                </Typography>
+                <Typography variant="body2" className="font-mono-tabular" sx={{ mb: 1.5 }}>
+                  {formatDateTime(selectedEvent.start, timezone)} – {formatDateTime(selectedEvent.end, timezone)}
+                </Typography>
+                {selectedEvent.meetingPlatform && (
+                  <Alert severity="info" sx={{ mb: 1.5 }}>
+                    Platform: <strong>{selectedEvent.meetingPlatform}</strong>
+                    <br />
+                    Link: {selectedEvent.meetingLink || 'Not configured — enter manual link in Interview Management'}
+                  </Alert>
+                )}
+
+                {isAdmin && selectedEvent.interviewId && rescheduleMode && (
+                  <>
+                    <Divider sx={{ my: 2 }} />
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25 }}>
+                      Reschedule Interview (with automatic buffer re-check)
+                    </Typography>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                      <TextField label="Date" type="date" size="small" slotProps={{ inputLabel: { shrink: true } }} value={newDate} onChange={(e) => setNewDate(e.target.value)} />
+                      <TextField select label="Platform" size="small" value={newPlatform} onChange={(e) => setNewPlatform(e.target.value as MeetingPlatformType)}>
+                        <MenuItem value="Zoom">Zoom</MenuItem>
+                        <MenuItem value="Microsoft Teams">Microsoft Teams</MenuItem>
+                        <MenuItem value="Google Meet">Google Meet</MenuItem>
+                      </TextField>
+                      <TextField label="Start (UTC)" type="time" size="small" value={newStart} onChange={(e) => setNewStart(e.target.value)} />
+                      <TextField label="End (UTC)" type="time" size="small" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} />
+                    </Box>
+                  </>
+                )}
+              </DialogContent>
+              <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                <Button onClick={() => setSelectedEvent(null)}>Close</Button>
+                {isEvaluator &&
+                  !selectedEvent.interviewId &&
+                  evaluatorProfile?.slots.some(
+                    (s) => s.id === selectedEvent.id.replace(/^CAL-/, '') && s.slotType !== 'booked'
+                  ) && (
+                    <Button
+                      color="error"
+                      variant="outlined"
+                      onClick={() => void handleRemoveAvailabilitySlot(selectedEvent.id.replace(/^CAL-/, ''))}
+                    >
+                      Remove from Calendar
+                    </Button>
+                  )}
+                {selectedEvent.interviewId && (
+                  <Button
+                    variant="outlined"
+                    onClick={() => {
+                      const targetPath = isEvaluator ? `/my-evaluations?id=${selectedEvent.interviewId}` : `/interviews?id=${selectedEvent.interviewId}`;
+                      navigate(targetPath);
+                    }}
+                  >
+                    Open Interview Workspace
+                  </Button>
+                )}
+                {isAdmin && selectedEvent.interviewId && !rescheduleMode && (
+                  <Button variant="contained" onClick={() => setRescheduleMode(true)}>
+                    Reschedule
+                  </Button>
+                )}
+                {isAdmin && selectedEvent.interviewId && rescheduleMode && (
+                  <Button variant="contained" onClick={handleSaveReschedule}>
+                    Save Reschedule
+                  </Button>
+                )}
+              </DialogActions>
+            </>
+          )
         )}
       </Dialog>
 
-      {isEvaluator && myProfile && (
-        <Paper sx={{ p: 2, mt: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-              Availability Windows, Blocked Times & Leave
-            </Typography>
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <Button size="small" variant="outlined" onClick={() => setWeeklyDialogOpen(true)}>
-                Edit Working Hours
-              </Button>
-              <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setSlotModalOpen(true)}>
-                Add Slot / Leave
-              </Button>
-            </Box>
-          </Box>
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={{ fontWeight: 700 }}>Type</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>Title / Details</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>Start</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>End</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }} align="right">Action</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {myProfile.slots.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} align="center" sx={{ py: 2.5, color: 'var(--color-text-secondary)' }}>
-                      No custom availability slots, leave blocks, or bookings recorded yet.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  myProfile.slots.map((s) => (
-                    <TableRow key={s.id} hover>
-                      <TableCell>
-                        <StatusBadge
-                          status={
-                            s.slotType === 'available'
-                              ? 'Available'
-                              : s.slotType === 'booked'
-                              ? 'Scheduled'
-                              : 'Cancelled'
-                          }
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 600 }}>{s.title}</Typography>
-                        {s.reason && (
-                          <Typography variant="caption" color="text.secondary">{s.reason}</Typography>
-                        )}
-                      </TableCell>
-                      <TableCell className="font-mono-tabular">{formatDateTime(s.start, timezone)}</TableCell>
-                      <TableCell className="font-mono-tabular">{formatDateTime(s.end, timezone)}</TableCell>
-                      <TableCell align="right">
-                        {s.slotType === 'booked' ? (
-                          <Chip size="small" label="Reserved by Interview" variant="outlined" />
-                        ) : (
-                          <Tooltip title="Delete slot">
-                            <IconButton size="small" color="error" onClick={() => handleDeleteSlot(s.id)}>
-                              <DeleteOutlineOutlinedIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </Paper>
-      )}
-
       {isEvaluator && (
         <>
-          <Dialog open={weeklyDialogOpen} onClose={() => setWeeklyDialogOpen(false)} maxWidth="sm" fullWidth>
-            <DialogTitle sx={{ fontWeight: 700 }}>Working Hours & Availability Status</DialogTitle>
-            <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
-              <TextField
-                select
-                size="small"
-                label="Availability Status"
-                value={availabilityStatus}
-                onChange={(e) => setAvailabilityStatus(e.target.value as EvaluatorAvailabilityStatus)}
-              >
-                <MenuItem value="Available">Available</MenuItem>
-                <MenuItem value="Unavailable">Unavailable</MenuItem>
-                <MenuItem value="Busy">Busy</MenuItem>
-              </TextField>
+          <Dialog open={blockDialogOpen} onClose={() => setBlockDialogOpen(false)} maxWidth="sm" fullWidth>
+            <form onSubmit={handleSaveBlockTime}>
+              <DialogTitle sx={{ fontWeight: 700 }}>Mark Holiday / Meeting / Vacation</DialogTitle>
+              <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.75 }}>
+                <Alert severity="info">
+                  Marked time off or meetings immediately block interview assignment in Tech Evaluator Admin & Recruiter calendars.
+                </Alert>
+                {blockError && <Alert severity="error">{blockError}</Alert>}
 
-              <TableContainer>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 700 }}>Day</TableCell>
-                      <TableCell sx={{ fontWeight: 700 }}>From</TableCell>
-                      <TableCell sx={{ fontWeight: 700 }}>Until</TableCell>
-                      <TableCell sx={{ fontWeight: 700 }} align="center">Working</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {weeklyDays.map((row, idx) => (
-                      <TableRow key={row.dayOfWeek}>
-                        <TableCell sx={{ fontWeight: 600 }}>{row.dayOfWeek}</TableCell>
-                        <TableCell>
-                          <TextField
-                            type="time"
-                            size="small"
-                            value={row.startTime}
-                            disabled={!row.isAvailable}
-                            onChange={(e) =>
-                              setWeeklyDays((prev) =>
-                                prev.map((d, i) => (i === idx ? { ...d, startTime: e.target.value } : d))
-                              )
-                            }
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <TextField
-                            type="time"
-                            size="small"
-                            value={row.endTime}
-                            disabled={!row.isAvailable}
-                            onChange={(e) =>
-                              setWeeklyDays((prev) =>
-                                prev.map((d, i) => (i === idx ? { ...d, endTime: e.target.value } : d))
-                              )
-                            }
-                          />
-                        </TableCell>
-                        <TableCell align="center">
-                          <Switch
-                            size="small"
-                            checked={row.isAvailable}
-                            onChange={(e) =>
-                              setWeeklyDays((prev) =>
-                                prev.map((d, i) => (i === idx ? { ...d, isAvailable: e.target.checked } : d))
-                              )
-                            }
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            </DialogContent>
-            <DialogActions sx={{ px: 3, pb: 2.5 }}>
-              <Button onClick={() => setWeeklyDialogOpen(false)}>Cancel</Button>
-              <Button variant="contained" startIcon={<SaveOutlinedIcon />} onClick={handleSaveWeeklyAvailability}>
-                Save Working Schedule
-              </Button>
-            </DialogActions>
-          </Dialog>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                  {(
+                    [
+                      { id: 'meeting', label: 'Meeting', defaultTitle: 'Meeting', allDay: false },
+                      { id: 'holiday', label: 'Holiday', defaultTitle: 'Holiday', allDay: true },
+                      { id: 'leave', label: 'Vacation / Leave', defaultTitle: 'Vacation / Leave', allDay: true },
+                      { id: 'available', label: 'Extra Available Slot', defaultTitle: 'Extra Available Slot', allDay: false },
+                    ] as const
+                  ).map((opt) => (
+                    <Chip
+                      key={opt.id}
+                      clickable
+                      label={opt.label}
+                      color={blockCategory === opt.id ? 'primary' : 'default'}
+                      variant={blockCategory === opt.id ? 'filled' : 'outlined'}
+                      onClick={() => {
+                        setBlockCategory(opt.id);
+                        setBlockAllDay(opt.allDay);
+                        if (!blockTitleCustom) setBlockTitle(opt.defaultTitle);
+                      }}
+                    />
+                  ))}
+                </Box>
 
-          <Dialog open={slotModalOpen} onClose={() => setSlotModalOpen(false)} maxWidth="xs" fullWidth>
-            <form onSubmit={handleAddSlot}>
-              <DialogTitle sx={{ fontWeight: 700 }}>Add Availability / Block / Leave</DialogTitle>
-              <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
                 <TextField
-                  select
-                  label="Slot Type"
-                  value={slotType}
-                  onChange={(e) => setSlotType(e.target.value as typeof slotType)}
-                >
-                  <MenuItem value="available">Available Interview Window</MenuItem>
-                  <MenuItem value="unavailable">Blocked Time Slot</MenuItem>
-                  <MenuItem value="leave">Leave Period</MenuItem>
-                  <MenuItem value="holiday">Holiday</MenuItem>
-                </TextField>
-                <TextField label="Title" value={slotTitle} onChange={(e) => setSlotTitle(e.target.value)} required />
-                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-                  <TextField
-                    label="Start Date"
-                    type="date"
-                    slotProps={{ inputLabel: { shrink: true } }}
-                    value={slotDate}
-                    onChange={(e) => {
-                      setSlotDate(e.target.value);
-                      if (endDate < e.target.value) setEndDate(e.target.value);
-                    }}
-                    required
+                  size="small"
+                  required
+                  label="Title"
+                  value={blockTitle}
+                  onChange={(e) => {
+                    setBlockTitle(e.target.value);
+                    setBlockTitleCustom(true);
+                  }}
+                />
+
+                <Box sx={{ display: 'flex', gap: 1 }}>
+                  <Chip
+                    size="small"
+                    clickable
+                    label="Specific Hours"
+                    variant={!blockAllDay ? 'filled' : 'outlined'}
+                    color={!blockAllDay ? 'primary' : 'default'}
+                    onClick={() => setBlockAllDay(false)}
                   />
-                  <TextField
-                    label="End Date"
-                    type="date"
-                    slotProps={{ inputLabel: { shrink: true } }}
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    required
+                  <Chip
+                    size="small"
+                    clickable
+                    label="Full Day / Multi-Day"
+                    variant={blockAllDay ? 'filled' : 'outlined'}
+                    color={blockAllDay ? 'primary' : 'default'}
+                    onClick={() => setBlockAllDay(true)}
                   />
                 </Box>
-                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-                  <TextField label="Start Time (UTC)" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
-                  <TextField label="End Time (UTC)" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
-                </Box>
-                <TextField label="Notes / Reason (Optional)" value={slotReason} onChange={(e) => setSlotReason(e.target.value)} />
+
+                {blockAllDay ? (
+                  <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                    <TextField
+                      type="date"
+                      size="small"
+                      required
+                      label="Start Date"
+                      slotProps={{ inputLabel: { shrink: true } }}
+                      value={blockStartDate}
+                      onChange={(e) => {
+                        setBlockStartDate(e.target.value);
+                        if (blockEndDate < e.target.value) setBlockEndDate(e.target.value);
+                      }}
+                    />
+                    <TextField
+                      type="date"
+                      size="small"
+                      required
+                      label="End Date"
+                      slotProps={{ inputLabel: { shrink: true } }}
+                      value={blockEndDate}
+                      onChange={(e) => setBlockEndDate(e.target.value)}
+                    />
+                  </Box>
+                ) : (
+                  <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 1.25 }}>
+                    <TextField
+                      type="date"
+                      size="small"
+                      required
+                      label="Date"
+                      slotProps={{ inputLabel: { shrink: true } }}
+                      value={blockStartDate}
+                      onChange={(e) => {
+                        setBlockStartDate(e.target.value);
+                        setBlockEndDate(e.target.value);
+                      }}
+                    />
+                    <TextField
+                      type="time"
+                      size="small"
+                      required
+                      label="Start Time"
+                      slotProps={{ inputLabel: { shrink: true } }}
+                      value={blockStartTime}
+                      onChange={(e) => setBlockStartTime(e.target.value)}
+                    />
+                    <TextField
+                      type="time"
+                      size="small"
+                      required
+                      label="End Time"
+                      slotProps={{ inputLabel: { shrink: true } }}
+                      value={blockEndTime}
+                      onChange={(e) => setBlockEndTime(e.target.value)}
+                    />
+                  </Box>
+                )}
+
+                <TextField
+                  size="small"
+                  label="Notes / Reason (Optional)"
+                  placeholder="Visible to Tech Evaluator Admin & Recruiter"
+                  value={blockReason}
+                  onChange={(e) => setBlockReason(e.target.value)}
+                />
               </DialogContent>
-              <DialogActions sx={{ px: 3, pb: 2.5 }}>
-                <Button onClick={() => setSlotModalOpen(false)}>Cancel</Button>
-                <Button type="submit" variant="contained">Save Slot</Button>
+              <DialogActions sx={{ px: 3, pb: 2 }}>
+                <Button onClick={() => setBlockDialogOpen(false)}>Cancel</Button>
+                <Button type="submit" variant="contained" disabled={blockSaving}>
+                  {blockSaving ? 'Saving...' : 'Update Calendar'}
+                </Button>
               </DialogActions>
             </form>
           </Dialog>

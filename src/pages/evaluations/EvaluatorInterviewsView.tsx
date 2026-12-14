@@ -1,0 +1,548 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  MenuItem,
+  Paper,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Typography,
+} from '@mui/material';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { CandidateInterviewDetails } from '../../components/CandidateInterviewDetails';
+import { PageTransition } from '../../components/PageTransition';
+import { useAuth } from '../../context/AuthContext';
+import { useAppState } from '../../context/AppStateContext';
+import { useToast } from '../../context/ToastContext';
+import { interviewsApi } from '../../services/apiClient';
+import { InterviewDto } from '../../types';
+import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
+import { TranscriptsPage } from './TranscriptsPage';
+
+type CandidateBucketTab = 'today' | 'pending' | 'completed' | 'incomplete';
+
+const INCOMPLETE_REASONS = [
+  'Candidate No Show',
+  'Candidate Technical / Network Issue',
+  'Evaluator Technical / Network Issue',
+  'Candidate Reschedule Requested',
+  'Time Constraint / Session Cut Short',
+  'Audio / Video Connection Failure',
+  'Other',
+];
+
+export const EvaluatorInterviewsView: React.FC = () => {
+  const { currentUser } = useAuth();
+  const { syncBackendInterviews } = useAppState();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  const [interviews, setInterviews] = useState<InterviewDto[]>([]);
+  const [activeTab, setActiveTab] = useState<CandidateBucketTab>('today');
+  const [detailInterviewId, setDetailInterviewId] = useState<string | null>(null);
+  const [notesDraft, setNotesDraft] = useState('');
+
+  // Completion Outcome Modal State
+  const [completeOpen, setCompleteOpen] = useState(false);
+  const [completionOutcome, setCompletionOutcome] = useState<'Completed Successfully' | 'Incomplete'>('Completed Successfully');
+  const [candidateDecision, setCandidateDecision] = useState<'Selected' | 'Rejected'>('Selected');
+  const [incompleteReason, setIncompleteReason] = useState(INCOMPLETE_REASONS[0]);
+  const [customIncompleteReason, setCustomIncompleteReason] = useState('');
+  const [submittingComplete, setSubmittingComplete] = useState(false);
+
+  const evaluatorTz = currentUser?.timezone || 'Asia/Kolkata';
+
+  const loadInterviews = useCallback(async () => {
+    try {
+      const res = await interviewsApi.list();
+      setInterviews(res.interviews);
+      syncBackendInterviews(res.interviews);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to load interviews', 'error');
+    }
+  }, [showToast, syncBackendInterviews]);
+
+  useEffect(() => {
+    void loadInterviews();
+  }, [loadInterviews]);
+
+  const buckets = useMemo(() => {
+    const todayKey = getLocalDateKey(new Date().toISOString(), evaluatorTz);
+    const today: InterviewDto[] = [];
+    const pending: InterviewDto[] = [];
+    const completed: InterviewDto[] = [];
+    const incomplete: InterviewDto[] = [];
+
+    for (const iv of interviews) {
+      if (iv.status === 'Cancelled') continue;
+      if (iv.status === 'Completed') {
+        if (iv.completionOutcome === 'Incomplete') {
+          incomplete.push(iv);
+        } else {
+          completed.push(iv);
+        }
+        continue;
+      }
+      const startKey = getLocalDateKey(iv.scheduledStart, iv.timezone || evaluatorTz);
+      if (startKey && startKey === todayKey) {
+        today.push(iv);
+      } else {
+        pending.push(iv);
+      }
+    }
+
+    return { today, pending, completed, incomplete };
+  }, [interviews, evaluatorTz]);
+
+  // Honor ?id= query param by switching to its tab and opening View Details
+  useEffect(() => {
+    const paramId = searchParams.get('id');
+    if (!paramId || interviews.length === 0) return;
+    if (buckets.today.some((i) => i.id === paramId)) {
+      setActiveTab('today');
+      setDetailInterviewId(paramId);
+    } else if (buckets.pending.some((i) => i.id === paramId)) {
+      setActiveTab('pending');
+      setDetailInterviewId(paramId);
+    } else if (buckets.completed.some((i) => i.id === paramId)) {
+      setActiveTab('completed');
+      setDetailInterviewId(paramId);
+    } else if (buckets.incomplete.some((i) => i.id === paramId)) {
+      setActiveTab('incomplete');
+      setDetailInterviewId(paramId);
+    }
+  }, [searchParams, interviews.length, buckets]);
+
+  const tabList = useMemo(() => {
+    if (activeTab === 'today') return buckets.today;
+    if (activeTab === 'pending') return buckets.pending;
+    if (activeTab === 'incomplete') return buckets.incomplete;
+    return buckets.completed;
+  }, [activeTab, buckets]);
+
+  const activeInterview = useMemo(
+    () => interviews.find((i) => i.id === detailInterviewId) || null,
+    [interviews, detailInterviewId]
+  );
+
+  useEffect(() => {
+    if (activeInterview) {
+      setNotesDraft(activeInterview.notes || '');
+    }
+  }, [activeInterview?.id]);
+
+  const replaceInterview = (updated: InterviewDto) => {
+    setInterviews((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+  };
+
+  const handleRequestReschedule = async (interviewId: string, reason?: string) => {
+    try {
+      const res = await interviewsApi.requestReschedule(interviewId, reason);
+      replaceInterview(res.interview);
+      showToast('Reschedule request sent to Tech Evaluator Admin', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to request reschedule', 'error');
+    }
+  };
+
+  const handleRequestSwap = async (interviewId: string, reason: string) => {
+    try {
+      const res = await interviewsApi.requestSwap(interviewId, reason);
+      replaceInterview(res.interview);
+      showToast('Swap request sent to Tech Evaluator Admin', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to submit swap request', 'error');
+      throw err;
+    }
+  };
+
+  const handleStartInterview = async () => {
+    if (!activeInterview) return;
+    try {
+      const res = await interviewsApi.start(activeInterview.id);
+      replaceInterview(res.interview);
+      showToast('Interview started', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to start interview', 'error');
+    }
+  };
+
+  const openCompleteDialog = () => {
+    setCompletionOutcome('Completed Successfully');
+    setCandidateDecision('Selected');
+    setIncompleteReason(INCOMPLETE_REASONS[0]);
+    setCustomIncompleteReason('');
+    setCompleteOpen(true);
+  };
+
+  const handleConfirmCompleteInterview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeInterview) return;
+    const finalReason =
+      completionOutcome === 'Incomplete'
+        ? incompleteReason === 'Other'
+          ? customIncompleteReason.trim()
+          : incompleteReason
+        : undefined;
+    if (completionOutcome === 'Incomplete' && !finalReason) {
+      showToast('Please specify the reason why the interview was incomplete.', 'error');
+      return;
+    }
+    setSubmittingComplete(true);
+    try {
+      const res = await interviewsApi.complete(activeInterview.id, {
+        notes: notesDraft,
+        finalizeTranscript: true,
+        completionOutcome,
+        candidateDecision: completionOutcome === 'Completed Successfully' ? candidateDecision : undefined,
+        incompleteReason: finalReason,
+      });
+      replaceInterview(res.interview);
+      syncBackendInterviews([res.interview]);
+      setCompleteOpen(false);
+      setActiveTab(completionOutcome === 'Incomplete' ? 'incomplete' : 'completed');
+
+      if (completionOutcome === 'Completed Successfully' && candidateDecision === 'Selected') {
+        showToast('Candidate marked Selected — opening Technical Evaluation Sheet', 'success');
+        navigate(`/tech-evaluation-sheet?evalId=${encodeURIComponent(activeInterview.id)}`);
+      } else {
+        showToast(
+          completionOutcome === 'Incomplete'
+            ? 'Interview marked Incomplete — opening Feedback'
+            : 'Candidate marked Rejected — opening Feedback',
+          'info'
+        );
+        navigate(`/submit-feedback?evalId=${encodeURIComponent(activeInterview.id)}`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to complete interview', 'error');
+    } finally {
+      setSubmittingComplete(false);
+    }
+  };
+
+  const handleSaveNotes = async () => {
+    if (!activeInterview) return;
+    try {
+      const res = await interviewsApi.updateNotes(activeInterview.id, notesDraft);
+      replaceInterview(res.interview);
+      showToast('Interview notes saved', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save notes', 'error');
+    }
+  };
+
+  return (
+    <PageTransition>
+      <Box sx={{ mb: 2.5 }}>
+        <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+          Interviews
+        </Typography>
+        <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+          Candidates grouped by Scheduled for Today, Pending, Completed, and Incomplete Interviews
+        </Typography>
+      </Box>
+
+      {/* 4 Category Tabs */}
+      <Paper sx={{ mb: 2.5, px: 1, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Tabs value={activeTab} onChange={(_, v) => setActiveTab(v)} variant="scrollable" scrollButtons="auto">
+          <Tab value="today" label={`Scheduled for Today (${buckets.today.length})`} />
+          <Tab value="pending" label={`Pending (${buckets.pending.length})`} />
+          <Tab value="completed" label={`Completed (${buckets.completed.length})`} />
+          <Tab value="incomplete" label={`Incomplete Interviews (${buckets.incomplete.length})`} />
+        </Tabs>
+      </Paper>
+
+      {/* Simple Row-by-Row Candidate Table */}
+      <TableContainer component={Paper} sx={{ border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Table>
+          <TableHead>
+            <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
+              <TableCell sx={{ fontWeight: 700, width: 70 }}>Sr. No.</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Candidate Name</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Job Role</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Date and Time</TableCell>
+              <TableCell sx={{ fontWeight: 700 }} align="right">View Details</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {tabList.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} align="center" sx={{ py: 5, color: 'var(--color-text-secondary)' }}>
+                  {activeTab === 'today'
+                    ? 'No candidates are scheduled for today.'
+                    : activeTab === 'pending'
+                    ? 'No pending candidates assigned right now.'
+                    : activeTab === 'incomplete'
+                    ? 'No incomplete interviews recorded.'
+                    : 'No completed interviews yet.'}
+                </TableCell>
+              </TableRow>
+            ) : (
+              tabList.map((iv, idx) => (
+                <TableRow
+                  key={iv.id}
+                  hover
+                  onClick={() => setDetailInterviewId(iv.id)}
+                  sx={{ cursor: 'pointer' }}
+                >
+                  <TableCell>
+                    <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 600 }}>
+                      {idx + 1}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                      {iv.candidateName}
+                    </Typography>
+                    {activeTab === 'incomplete' && iv.incompleteReason && (
+                      <Typography variant="caption" color="warning.main" sx={{ fontWeight: 600 }}>
+                        Reason: {iv.incompleteReason}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2">{iv.appliedPosition}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2">{iv.clientName}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2" className="font-mono-tabular">
+                      {iv.scheduledStart
+                        ? formatDateTime(iv.scheduledStart, iv.timezone || evaluatorTz)
+                        : 'Not Scheduled'}
+                    </Typography>
+                  </TableCell>
+                  <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+                      onClick={() => setDetailInterviewId(iv.id)}
+                    >
+                      View Details
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+
+      {/* View Details Dialog */}
+      <Dialog
+        open={Boolean(activeInterview)}
+        onClose={() => setDetailInterviewId(null)}
+        maxWidth="md"
+        fullWidth
+      >
+        {activeInterview && (
+          <>
+            <DialogTitle sx={{ fontWeight: 700 }}>Candidate Interview Details</DialogTitle>
+            <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <CandidateInterviewDetails
+                data={{
+                  interviewId: activeInterview.id,
+                  candidateName: activeInterview.candidateName,
+                  candidateEmail: activeInterview.candidateEmail,
+                  candidatePhone: activeInterview.candidatePhone,
+                  appliedPosition: activeInterview.appliedPosition,
+                  clientName: activeInterview.clientName,
+                  status: activeInterview.status,
+                  scheduledStart: activeInterview.scheduledStart,
+                  scheduledEnd: activeInterview.scheduledEnd,
+                  durationMins: activeInterview.durationMins,
+                  timezone: activeInterview.timezone,
+                  requiredSkills: activeInterview.requiredSkills,
+                  jobDescription: activeInterview.jobDescription,
+                  instructions: activeInterview.instructions,
+                  resumeName: activeInterview.resumeName,
+                  resumeText: activeInterview.resumeText,
+                  meetingPlatform: activeInterview.meetingPlatform,
+                  meetingLink: activeInterview.meetingLink,
+                  recruiterInviteLink: activeInterview.recruiterInviteLink,
+                  inviteSentBy: activeInterview.inviteSentBy,
+                  inviteForwardedBy: activeInterview.inviteForwardedBy,
+                  completionOutcome: activeInterview.completionOutcome,
+                  candidateDecision: activeInterview.candidateDecision,
+                  incompleteReason: activeInterview.incompleteReason,
+                  swapRequest: activeInterview.swapRequest,
+                }}
+                displayTimezone={evaluatorTz}
+                onRequestSwap={handleRequestSwap}
+                onRequestReschedule={handleRequestReschedule}
+              />
+
+              {['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(activeInterview.status) && (
+                <Box
+                  sx={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    gap: 1,
+                    pt: 1.5,
+                    borderTop: '1px solid var(--color-border-subtle)',
+                  }}
+                >
+                  {['Scheduled', 'Upcoming', 'Rescheduled'].includes(activeInterview.status) && (
+                    <Button variant="outlined" startIcon={<PlayArrowOutlinedIcon />} onClick={handleStartInterview}>
+                      Start Interview
+                    </Button>
+                  )}
+                  <Button variant="contained" color="success" startIcon={<CheckCircleOutlineIcon />} onClick={openCompleteDialog}>
+                    Complete Interview
+                  </Button>
+                </Box>
+              )}
+
+              <Accordion
+                disableGutters
+                elevation={0}
+                sx={{
+                  border: '1px solid var(--color-border-subtle)',
+                  borderRadius: '8px !important',
+                  '&::before': { display: 'none' },
+                }}
+              >
+                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    Interview Notes &amp; Q&amp;A Transcript
+                  </Typography>
+                </AccordionSummary>
+                <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <TextField
+                      label="Evaluator Notes"
+                      multiline
+                      minRows={2}
+                      value={notesDraft}
+                      onChange={(e) => setNotesDraft(e.target.value)}
+                    />
+                    <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <Button size="small" variant="outlined" onClick={handleSaveNotes}>
+                        Save Notes
+                      </Button>
+                    </Box>
+                  </Box>
+                  <TranscriptsPage embeddedInterviewId={activeInterview.id} />
+                </AccordionDetails>
+              </Accordion>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2.5 }}>
+              <Button variant="outlined" onClick={() => setDetailInterviewId(null)}>
+                Close
+              </Button>
+            </DialogActions>
+          </>
+        )}
+      </Dialog>
+
+      {/* Interview Completion Outcome Dialog */}
+      <Dialog open={completeOpen} onClose={() => setCompleteOpen(false)} maxWidth="xs" fullWidth>
+        <form onSubmit={handleConfirmCompleteInterview}>
+          <DialogTitle sx={{ fontWeight: 700 }}>Complete Interview</DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+            <Alert severity="info">
+              Confirm the completion outcome for <strong>{activeInterview?.candidateName}</strong> to proceed to the next step.
+            </Alert>
+            <TextField
+              select
+              label="Interview Outcome"
+              value={completionOutcome}
+              onChange={(e) => setCompletionOutcome(e.target.value as 'Completed Successfully' | 'Incomplete')}
+              required
+            >
+              <MenuItem value="Completed Successfully">Completed</MenuItem>
+              <MenuItem value="Incomplete">Incompleted</MenuItem>
+            </TextField>
+
+            {completionOutcome === 'Completed Successfully' ? (
+              <>
+                <TextField
+                  select
+                  label="Candidate Result"
+                  value={candidateDecision}
+                  onChange={(e) => setCandidateDecision(e.target.value as 'Selected' | 'Rejected')}
+                  required
+                >
+                  <MenuItem value="Selected">Selected</MenuItem>
+                  <MenuItem value="Rejected">Rejected</MenuItem>
+                </TextField>
+                <Typography variant="caption" color="text.secondary">
+                  {candidateDecision === 'Selected'
+                    ? 'Next step: Technical Evaluation Sheet will open for this candidate.'
+                    : 'Next step: Feedback form will open for this candidate.'}
+                </Typography>
+              </>
+            ) : (
+              <>
+                <TextField
+                  select
+                  label="Incomplete Reason"
+                  value={incompleteReason}
+                  onChange={(e) => setIncompleteReason(e.target.value)}
+                  required
+                >
+                  {INCOMPLETE_REASONS.map((reason) => (
+                    <MenuItem key={reason} value={reason}>
+                      {reason}
+                    </MenuItem>
+                  ))}
+                </TextField>
+
+                {incompleteReason === 'Other' && (
+                  <TextField
+                    label="Specify Incomplete Reason"
+                    placeholder="Enter specific reason..."
+                    value={customIncompleteReason}
+                    onChange={(e) => setCustomIncompleteReason(e.target.value)}
+                    required
+                    multiline
+                    minRows={2}
+                  />
+                )}
+                <Typography variant="caption" color="text.secondary">
+                  Next step: Feedback form will open to record the incomplete interview reason.
+                </Typography>
+              </>
+            )}
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+            <Button onClick={() => setCompleteOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="contained" color="success" disabled={submittingComplete}>
+              {submittingComplete
+                ? 'Saving...'
+                : completionOutcome === 'Completed Successfully' && candidateDecision === 'Selected'
+                ? 'Complete & Open Tech Sheet'
+                : 'Complete & Open Feedback'}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+    </PageTransition>
+  );
+};
