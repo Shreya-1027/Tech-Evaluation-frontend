@@ -814,16 +814,24 @@ export const SEED_FEEDBACK: FeedbackRecord[] = SEED_EVALUATIONS.filter((e) =>
       : (ev.status as FeedbackRecord['status']);
   const isLocked = fbStatus === 'Approved';
   const hasCorrection = fbStatus === 'Correction Required';
+  const candidateOverride =
+    ev.candidateName === 'Neha Deshpande'
+      ? { evaluatorId: 'EV-02', evaluatorName: 'Priya Subramanian', clientName: 'Veridian Financial', position: 'Staff Frontend Engineer' }
+      : ev.candidateName === 'Rohan Malhotra'
+        ? { evaluatorId: 'EV-01', evaluatorName: 'Siddharth Verma', clientName: 'Infosys', position: 'Staff Python Backend Engineer' }
+        : ev.candidateName === 'Liam Henderson'
+          ? { evaluatorId: 'EV-03', evaluatorName: 'Marcus Vance', clientName: 'Morgan Stanley', position: 'Principal Cloud & Kubernetes Architect' }
+          : null;
   return {
     id: `FB-2026-${String(idx + 1).padStart(3, '0')}`,
     evaluationId: ev.id,
     candidateId: ev.candidateId,
     candidateName: ev.candidateName,
-    evaluatorId: ev.evaluatorId || 'EV-01',
-    evaluatorName: ev.evaluatorName || 'Siddharth Verma',
+    evaluatorId: candidateOverride?.evaluatorId || ev.evaluatorId || 'EV-01',
+    evaluatorName: candidateOverride?.evaluatorName || ev.evaluatorName || 'Siddharth Verma',
     department: ev.department,
     market: ev.market,
-    clientName: ev.clientName,
+    clientName: candidateOverride?.clientName || ev.clientName,
     status: fbStatus,
     currentVersion: hasCorrection ? 2 : 1,
     isLocked,

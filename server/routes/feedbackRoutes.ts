@@ -322,10 +322,36 @@ feedbackRouter.get('/sheets/list', requireAuth, requireRole('EVALUATOR_ADMIN', '
       images: JSON.parse(String(r.images_json || '[]')),
       overallRating: Number(r.overall_rating),
       status: 'Submitted',
+      finalRecommendation: r.final_recommendation ? String(r.final_recommendation) : '',
+      strengths: r.strengths ? String(r.strengths) : '',
+      areasOfImprovement: r.areas_of_improvement ? String(r.areas_of_improvement) : '',
+      additionalComments: r.additional_comments ? String(r.additional_comments) : '',
+      reportStatus: (() => { const a = db.prepare('SELECT action FROM tech_evaluation_sheet_actions WHERE sheet_id=? ORDER BY created_at DESC LIMIT 1').get(String(r.id)) as {action?: string}|undefined; return a?.action === 'Approved' ? 'Approved' : a?.action === 'Returned for Correction' ? 'Correction Required' : a?.action === 'Additional Information Requested' ? 'Additional Information Requested' : 'Submitted'; })(),
       updatedAt: String(r.updated_at),
       submittedAt: r.submitted_at ? String(r.submitted_at) : undefined,
     })),
   });
+});
+
+feedbackRouter.get('/sheets/:sheetId/history', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'RECRUITER'), (req, res) => {
+  const db=getDb(), id=String(req.params.sheetId);
+  const legacy=db.prepare('SELECT * FROM tech_evaluation_sheets WHERE id=?').get(id) as Record<string,unknown>|undefined;
+  if(legacy && Number((db.prepare('SELECT COUNT(*) as n FROM tech_evaluation_sheet_versions WHERE sheet_id=?').get(id) as {n:number}).n)===0 && legacy.status==='Submitted') {
+    db.prepare('INSERT OR IGNORE INTO tech_evaluation_sheet_versions (id,sheet_id,version,criteria_json,images_json,overall_rating,submitted_by_user_id,submitted_by,submitted_at,status) VALUES (?,?,?,?,?,?,?,?,?,?)').run(generateId('TSV'),id,1,String(legacy.criteria_json||'[]'),String(legacy.images_json||'[]'),Number(legacy.overall_rating),null,String(legacy.submitted_by||'Evaluator'),String(legacy.submitted_at||legacy.updated_at),String(legacy.status));
+  }
+  const versions=db.prepare('SELECT * FROM tech_evaluation_sheet_versions WHERE sheet_id=? ORDER BY version').all(id) as Array<Record<string,unknown>>;
+  const actions=db.prepare('SELECT * FROM tech_evaluation_sheet_actions WHERE sheet_id=? ORDER BY created_at').all(id) as Array<Record<string,unknown>>;
+  res.json({versions:versions.map(v=>({version:Number(v.version),criteria:JSON.parse(String(v.criteria_json)),images:JSON.parse(String(v.images_json)),overallRating:Number(v.overall_rating),submittedBy:String(v.submitted_by),submittedAt:String(v.submitted_at),status:String(v.status)})),actions:actions.map(a=>({action:String(a.action),comments:String(a.comments),userId:String(a.user_id),userName:String(a.user_name),userRole:String(a.user_role),version:Number(a.version),createdAt:String(a.created_at)}))});
+});
+
+feedbackRouter.post('/sheets/:sheetId/review', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (req,res)=>{
+ const db=getDb(),id=String(req.params.sheetId); if(!db.prepare('SELECT id FROM tech_evaluation_sheets WHERE id=?').get(id)){res.status(404).json({error:'Evaluation sheet not found.'});return;}
+ const b=req.body as {action?:string;comments?:string}; if(!['Approved','Returned for Correction','Additional Information Requested'].includes(b.action||'')){res.status(400).json({error:'A valid review action is required.'});return;}
+ if(b.action!=='Approved'&&!b.comments?.trim()){res.status(400).json({error:'Comments are required for correction or information requests.'});return;}
+ const previous=db.prepare('SELECT action FROM tech_evaluation_sheet_actions WHERE sheet_id=? ORDER BY created_at DESC LIMIT 1').get(id) as {action?:string}|undefined; if(previous?.action==='Approved'){res.status(409).json({error:'Approved evaluation is locked.'});return;}
+ const v=db.prepare('SELECT COALESCE(MAX(version),1) as version FROM tech_evaluation_sheet_versions WHERE sheet_id=?').get(id) as {version:number}; const now=new Date().toISOString();
+ db.prepare('INSERT INTO tech_evaluation_sheet_actions (id,sheet_id,version,action,comments,user_id,user_name,user_role,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(generateId('SHA'),id,v.version,b.action,b.comments?.trim()||'',req.authUser!.id,req.authUser!.name,req.authUser!.role,now);
+ recordAudit({userId:req.authUser!.id,userName:req.authUser!.name,userRole:req.authUser!.role,action:'Technical Sheet '+b.action,module:'Feedback',recordReference:id,previousValue:'Submitted',updatedValue:b.action!,details:b.comments||b.action!});res.json({ok:true});
 });
 
 feedbackRouter.post('/sheets/submit/:evaluationId', requireAuth, requireRole('EVALUATOR', 'MAIN_ADMIN'), (req, res) => {
@@ -366,6 +392,9 @@ feedbackRouter.post('/sheets/submit/:evaluationId', requireAuth, requireRole('EV
   const now = new Date().toISOString();
   const existing = db.prepare('SELECT id FROM tech_evaluation_sheets WHERE evaluation_id=?').get(evaluationId) as { id: string } | undefined;
   const sheetId = existing?.id || `TES-${evaluationId}`;
+  const latestAction = existing ? db.prepare('SELECT action FROM tech_evaluation_sheet_actions WHERE sheet_id=? ORDER BY created_at DESC LIMIT 1').get(sheetId) as {action?:string}|undefined : undefined;
+  if(existing && !asDraft && latestAction?.action!=='Returned for Correction'){res.status(409).json({error:'This evaluation has already been submitted. Resubmission requires a correction request.'});return;}
+  if(latestAction?.action==='Approved'){res.status(409).json({error:'Approved evaluation is locked.'});return;}
   const imageMetadata = (body.images || []).map((img) => ({ name: img.name, type: img.type || '' }));
   db.prepare(`
     INSERT INTO tech_evaluation_sheets (
@@ -394,6 +423,7 @@ feedbackRouter.post('/sheets/submit/:evaluationId', requireAuth, requireRole('EV
     now,
     now
   );
+  if(!asDraft){const next=db.prepare('SELECT COALESCE(MAX(version),0)+1 as version FROM tech_evaluation_sheet_versions WHERE sheet_id=?').get(sheetId) as {version:number};db.prepare('INSERT INTO tech_evaluation_sheet_versions (id,sheet_id,version,criteria_json,images_json,overall_rating,submitted_by_user_id,submitted_by,submitted_at,status) VALUES (?,?,?,?,?,?,?,?,?,?)').run(generateId('TSV'),sheetId,next.version,JSON.stringify(criteria),JSON.stringify(imageMetadata),overallRating,req.authUser!.id,req.authUser!.name,now,'Submitted'); if(existing) db.prepare('INSERT INTO tech_evaluation_sheet_actions (id,sheet_id,version,action,comments,user_id,user_name,user_role,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(generateId('SHA'),sheetId,next.version,'Resubmitted','',req.authUser!.id,req.authUser!.name,req.authUser!.role,now);}
   recordAudit({
     userId: req.authUser!.id,
     userName: req.authUser!.name,

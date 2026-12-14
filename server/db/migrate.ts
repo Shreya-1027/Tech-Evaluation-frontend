@@ -800,8 +800,8 @@ export function seedInitialData(): void {
         email: 'neha.deshpande@example-candidate.org',
         phone: '+91 98765 12345',
         position: 'Staff Frontend Engineer',
-        clientId: 'CL-01',
-        clientName: 'Infosys',
+        clientId: 'CL-04',
+        clientName: 'Veridian Financial',
         dept: 'Frontend & Design Systems',
         team: 'Enterprise Web',
         market: 'Domestic',
@@ -1077,7 +1077,7 @@ export function seedInitialData(): void {
       'INT-2026-005',
       'CND-2026-005',
       null,
-      'CL-01',
+      'CL-04',
       'Staff Frontend Engineer',
       JSON.stringify(['React.js', 'TypeScript', 'JavaScript', 'GraphQL']),
       8,
@@ -1579,6 +1579,124 @@ export function seedInitialData(): void {
       now,
       now
     );
+
+    const insertHistoricalSheet = db.prepare(`
+      INSERT OR IGNORE INTO tech_evaluation_sheets (
+        id, evaluation_id, candidate_id, evaluator_id, status, criteria_json, images_json,
+        overall_rating, final_recommendation, strengths, areas_of_improvement, additional_comments,
+        submitted_at, submitted_by, updated_at, created_at
+      ) VALUES (?, ?, ?, ?, 'Submitted', ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertHistoricalSheet.run(
+      'TES-2026-005', 'INT-2026-005', 'CND-2026-005', 'EV-02',
+      JSON.stringify([
+        { id: 'criterion-1', criterion: 'React.js Architecture', rating: 4, remarks: 'Strong component architecture, state boundaries and rendering analysis.' },
+        { id: 'criterion-2', criterion: 'TypeScript', rating: 5, remarks: 'Excellent type modeling and safe generic usage.' },
+        { id: 'criterion-3', criterion: 'GraphQL', rating: 4, remarks: 'Good understanding of query design and cache tradeoffs.' },
+        { id: 'criterion-4', criterion: 'Accessibility', rating: 4, remarks: 'Clear keyboard and screen-reader implementation approach.' },
+      ]),
+      4.3, 'Recommended with Conditions',
+      'Strong React.js, TypeScript and accessibility knowledge.',
+      'Expand multi-region observability and automated visual testing.',
+      'Candidate handled architecture discussion clearly.',
+      '2026-07-15T15:10:00Z', 'Priya Subramanian', now, '2026-07-12T11:20:00Z'
+    );
+    insertHistoricalSheet.run(
+      'TES-2026-003', 'INT-2026-003', 'CND-2026-003', 'EV-03',
+      JSON.stringify([
+        { id: 'criterion-1', criterion: 'Kubernetes', rating: 5, remarks: 'Excellent multi-cluster operations and PodDisruptionBudget reasoning.' },
+        { id: 'criterion-2', criterion: 'AWS', rating: 4, remarks: 'Strong AWS networking and hybrid cloud design.' },
+        { id: 'criterion-3', criterion: 'Docker', rating: 4, remarks: 'Clear container build, security and image lifecycle approach.' },
+        { id: 'criterion-4', criterion: 'Azure', rating: 3, remarks: 'Solid fundamentals but limited hands-on hybrid Azure examples.' },
+      ]),
+      4.0, 'Recommended',
+      'Strong Kubernetes, AWS and container platform experience.',
+      'Add deeper Azure migration implementation experience.',
+      'Approved after a focused Azure follow-up.',
+      '2026-07-21T14:45:00Z', 'Marcus Vance', now, '2026-07-18T09:35:00Z'
+    );
+    insertHistoricalSheet.run(
+      'TES-2026-007', 'INT-2026-007', 'CND-2026-007', 'EV-02',
+      JSON.stringify([
+        { id: 'criterion-1', criterion: 'React.js', rating: 5, remarks: 'Excellent rendering optimization and reconciliation explanation.' },
+        { id: 'criterion-2', criterion: 'Next.js', rating: 4, remarks: 'Good SSR, routing and caching tradeoff knowledge.' },
+        { id: 'criterion-3', criterion: 'Accessibility', rating: 4, remarks: 'Clear accessible component and testing approach.' },
+        { id: 'criterion-4', criterion: 'TypeScript', rating: 5, remarks: 'Strong generic and strict type modeling.' },
+      ]),
+      4.5, 'Recommended',
+      'Excellent React rendering, accessibility and TypeScript skills.',
+      'Expand Next.js edge-cache implementation experience.',
+      'Resubmission addressed all reviewer correction comments.',
+      '2026-07-27T16:20:00Z', 'Priya Subramanian', now, '2026-07-25T10:40:00Z'
+    );
+
+    const insertSheetVersion = db.prepare(`
+      INSERT OR IGNORE INTO tech_evaluation_sheet_versions (
+        id, sheet_id, version, criteria_json, images_json, overall_rating,
+        submitted_by_user_id, submitted_by, submitted_at, status
+      ) VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, 'Submitted')
+    `);
+    const insertSheetAction = db.prepare(`
+      INSERT OR IGNORE INTO tech_evaluation_sheet_actions (
+        id, sheet_id, version, action, comments, user_id, user_name, user_role, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    insertSheetVersion.run(
+      'TSV-004-H1', 'TES-2026-004', 1,
+      JSON.stringify([
+        { id: 'criterion-1', criterion: 'Python & Backend Engineering', rating: 4, remarks: 'Good Python fundamentals; needed stronger concurrency examples.' },
+        { id: 'criterion-2', criterion: 'FastAPI & REST API Design', rating: 4, remarks: 'Dependency-injection rationale was incomplete.' },
+        { id: 'criterion-3', criterion: 'PostgreSQL & Data Modeling', rating: 3, remarks: 'Execution-plan analysis needed depth.' },
+        { id: 'criterion-4', criterion: 'AWS & Cloud Deployment', rating: 3, remarks: 'Limited containerized deployment examples.' },
+      ]),
+      3.5, 'USR-04', 'Siddharth Verma', '2026-12-11T05:20:00Z'
+    );
+    insertSheetVersion.run(
+      'TSV-004-H2', 'TES-2026-004', 2,
+      JSON.stringify([
+        { id: 'criterion-1', criterion: 'Python & Backend Engineering', rating: 5, remarks: 'Updated: excellent concurrency and GIL explanation.' },
+        { id: 'criterion-2', criterion: 'FastAPI & REST API Design', rating: 4, remarks: 'Updated dependency-injection and lifecycle explanation.' },
+        { id: 'criterion-3', criterion: 'PostgreSQL & Data Modeling', rating: 4, remarks: 'Improved execution-plan and indexing analysis.' },
+        { id: 'criterion-4', criterion: 'AWS & Cloud Deployment', rating: 4, remarks: 'Added Docker and AWS deployment detail.' },
+      ]),
+      4.3, 'USR-04', 'Siddharth Verma', '2026-12-11T05:40:00Z'
+    );
+    insertSheetAction.run('SHA-004-H1', 'TES-2026-004', 1, 'Returned for Correction', 'Please provide deeper concurrency, execution-plan and AWS deployment evidence.', 'USR-03', 'Meera Nair', 'EVALUATOR_ADMIN', '2026-12-11T05:25:00Z');
+    insertSheetAction.run('SHA-004-H2', 'TES-2026-004', 2, 'Resubmitted', 'Corrections submitted with expanded technical explanations.', 'USR-04', 'Siddharth Verma', 'EVALUATOR', '2026-12-11T05:40:00Z');
+    insertSheetAction.run('SHA-004-H3', 'TES-2026-004', 2, 'Approved', 'Resubmitted report is complete and consistent.', 'USR-03', 'Meera Nair', 'EVALUATOR_ADMIN', '2026-12-11T05:55:00Z');
+
+    insertSheetVersion.run('TSV-005-H1', 'TES-2026-005', 1, JSON.stringify([
+      { id: 'criterion-1', criterion: 'React.js Architecture', rating: 3, remarks: 'State ownership needed clarification.' },
+      { id: 'criterion-2', criterion: 'TypeScript', rating: 4, remarks: 'Good type safety and generic examples.' },
+      { id: 'criterion-3', criterion: 'GraphQL', rating: 3, remarks: 'Cache behavior explanation needed more detail.' },
+      { id: 'criterion-4', criterion: 'Accessibility', rating: 4, remarks: 'Good keyboard and screen-reader approach.' },
+    ]), 3.5, 'USR-EV02', 'Priya Subramanian', '2026-07-12T11:20:00Z');
+    insertSheetVersion.run('TSV-005-H2', 'TES-2026-005', 2, JSON.stringify([
+      { id: 'criterion-1', criterion: 'React.js Architecture', rating: 4, remarks: 'Clarified state ownership and component boundaries.' },
+      { id: 'criterion-2', criterion: 'TypeScript', rating: 5, remarks: 'Excellent strict typing and generic usage.' },
+      { id: 'criterion-3', criterion: 'GraphQL', rating: 4, remarks: 'Improved cache and normalized-state explanation.' },
+      { id: 'criterion-4', criterion: 'Accessibility', rating: 4, remarks: 'Strong implementation approach.' },
+    ]), 4.3, 'USR-EV02', 'Priya Subramanian', '2026-07-15T15:10:00Z');
+    insertSheetAction.run('SHA-005-H1', 'TES-2026-005', 1, 'Returned for Correction', 'Please clarify React state ownership and GraphQL cache behavior.', 'USR-03', 'Meera Nair', 'EVALUATOR_ADMIN', '2026-07-13T10:00:00Z');
+    insertSheetAction.run('SHA-005-H2', 'TES-2026-005', 2, 'Resubmitted', 'Updated state ownership and GraphQL cache analysis.', 'USR-EV02', 'Priya Subramanian', 'EVALUATOR', '2026-07-15T15:10:00Z');
+    insertSheetAction.run('SHA-005-H3', 'TES-2026-005', 2, 'Approved', 'Correction response is complete.', 'USR-03', 'Meera Nair', 'EVALUATOR_ADMIN', '2026-07-15T16:30:00Z');
+
+    insertSheetVersion.run('TSV-003-H1', 'TES-2026-003', 1, JSON.stringify([
+      { id: 'criterion-1', criterion: 'Kubernetes', rating: 4, remarks: 'Good cluster operations; PDB example needed follow-up.' },
+      { id: 'criterion-2', criterion: 'AWS', rating: 4, remarks: 'Strong AWS networking and IAM discussion.' },
+      { id: 'criterion-3', criterion: 'Docker', rating: 4, remarks: 'Clear container build approach.' },
+      { id: 'criterion-4', criterion: 'Azure', rating: 3, remarks: 'Fundamentals present; migration evidence limited.' },
+    ]), 3.8, 'USR-EV03', 'Marcus Vance', '2026-07-18T09:35:00Z');
+    insertSheetVersion.run('TSV-003-H2', 'TES-2026-003', 2, JSON.stringify([
+      { id: 'criterion-1', criterion: 'Kubernetes', rating: 5, remarks: 'Excellent PDB, HPA and multi-cluster operations.' },
+      { id: 'criterion-2', criterion: 'AWS', rating: 4, remarks: 'Strong AWS networking and hybrid cloud design.' },
+      { id: 'criterion-3', criterion: 'Docker', rating: 4, remarks: 'Clear container security and lifecycle approach.' },
+      { id: 'criterion-4', criterion: 'Azure', rating: 3, remarks: 'Solid fundamentals with limited migration examples.' },
+    ]), 4.0, 'USR-EV03', 'Marcus Vance', '2026-07-21T14:45:00Z');
+    insertSheetAction.run('SHA-003-H1', 'TES-2026-003', 1, 'Additional Information Requested', 'Please provide a practical PDB and HPA example.', 'USR-03', 'Meera Nair', 'EVALUATOR_ADMIN', '2026-07-19T09:15:00Z');
+    insertSheetAction.run('SHA-003-H2', 'TES-2026-003', 2, 'Resubmitted', 'Added PDB/HPA examples and hybrid Kubernetes details.', 'USR-EV03', 'Marcus Vance', 'EVALUATOR', '2026-07-21T14:45:00Z');
+    insertSheetAction.run('SHA-003-H3', 'TES-2026-003', 2, 'Approved', 'Additional information is complete and approved.', 'USR-03', 'Meera Nair', 'EVALUATOR_ADMIN', '2026-07-21T16:00:00Z');
 
     insertQ.run('TQ-001-1', 'TR-2026-001', null, '1', 1, 'How would you design a FastAPI service for high-throughput traffic?', '00:01:30', 'Siddharth Verma', 'Answered', 'How would you design a FastAPI service for high-throughput traffic?', now, now);
     insertA.run('TA-001-1', 'TQ-001-1', 'Use async endpoints, connection pooling, bounded worker pools, caching for hot reads, and structured observability from the start.', '00:01:39', '00:02:30', 51, 'Aarav Kulkarni', 'Use async endpoints, connection pooling, bounded worker pools, caching for hot reads, and structured observability from the start.', now, now);
