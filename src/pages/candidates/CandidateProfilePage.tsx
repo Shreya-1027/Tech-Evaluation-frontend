@@ -24,6 +24,7 @@ import { ReportPreviewModal } from '../../components/ReportPreviewModal';
 import { PageTransition } from '../../components/PageTransition';
 import { ReportRecord, UserRole } from '../../types';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
+import { interviewsApi } from '../../services/apiClient';
 
 export const CandidateProfilePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -38,7 +39,8 @@ export const CandidateProfilePage: React.FC = () => {
     reports,
     auditLogs,
     uploadCandidateDocument,
-    requestEvaluation,
+    updateCandidate,
+    syncBackendInterviews,
   } = useAppState();
 
   const [tab, setTab] = useState(0);
@@ -100,13 +102,19 @@ export const CandidateProfilePage: React.FC = () => {
               <Button
                 variant="contained"
                 startIcon={<PlaylistAddCheckOutlinedIcon />}
-                onClick={() => {
-                  requestEvaluation(
-                    candidate.id,
-                    reqNote || `Assess ${candidate.skills.join(', ')} proficiency.`,
-                    'Standard'
-                  );
-                  showToast(`Evaluation requested for ${candidate.name}`, 'success');
+                onClick={async () => {
+                  try {
+                    const { interview } = await interviewsApi.create({
+                      candidateId: candidate.id,
+                      instructions: reqNote || `Assess ${candidate.skills.join(', ')} proficiency.`,
+                      priority: 'Standard',
+                    });
+                    syncBackendInterviews([interview]);
+                    updateCandidate(candidate.id, { evaluationStatus: 'Evaluation Requested' });
+                    showToast(`Evaluation requested for ${candidate.name}`, 'success');
+                  } catch (error) {
+                    showToast(error instanceof Error ? error.message : 'Could not submit evaluation request.', 'error');
+                  }
                 }}
               >
                 Request Evaluation

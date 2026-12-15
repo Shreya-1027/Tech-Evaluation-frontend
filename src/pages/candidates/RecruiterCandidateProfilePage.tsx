@@ -22,7 +22,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { PageTransition } from '../../components/PageTransition';
 import { candidatesApi } from '../../services/apiClient';
 import { CandidateDto } from '../../types';
-import { formatDateOnly } from '../../utils/formatters';
+import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import {
   getCandidateJobDescription,
   prepareCandidateDocument,
@@ -266,6 +266,9 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
     ['Department', valueOrUnavailable(candidate.department)],
     ['Location', valueOrUnavailable(candidate.location)],
     ['Market', valueOrUnavailable(candidate.market)],
+    ['Evaluation Request ID', candidate.interviewId || 'No evaluation request'],
+    ['Evaluation Request Status', valueOrUnavailable(candidate.evaluationStatus)],
+    ['Requested Date & Time', candidate.scheduledStart ? formatDateTime(candidate.scheduledStart, candidate.market === 'US' ? 'America/New_York' : candidate.market === 'UK' ? 'Europe/London' : 'Asia/Kolkata') : 'Date/Time Not Set'],
     ['Recruiter Name', valueOrUnavailable(candidate.recruiterName)],
     ['Registration Date', candidate.createdDate ? formatDateOnly(candidate.createdDate) : '—'],
   ];

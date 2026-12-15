@@ -635,6 +635,39 @@ it('shows recruiter-submitted candidate details and resume to admins', async () 
   assert.equal(candidate.resumeName, 'candidate.pdf');
   assert.equal(candidate.hasResumeFile, true);
 
+  const submittedRequest = await api<{ interview: { id: string; candidateId: string; status: string; scheduledStart: string | null } }>(
+    '/api/v1/interviews',
+    {
+      method: 'POST',
+      token: recruiterLogin.data.token,
+      body: {
+        candidateId: created.data.candidate.id,
+        instructions: 'Review Python service design.',
+        scheduledStart: '2026-12-18T10:00:00.000Z',
+        timezone: 'Asia/Kolkata',
+      },
+    }
+  );
+  assert.equal(submittedRequest.status, 201);
+  assert.equal(submittedRequest.data.interview.candidateId, created.data.candidate.id);
+  assert.equal(submittedRequest.data.interview.status, 'Evaluation Requested');
+  assert.equal(submittedRequest.data.interview.scheduledStart, '2026-12-18T10:00:00.000Z');
+
+  const duplicateRequest = await api<{ interview: { id: string } }>('/api/v1/interviews', {
+    method: 'POST',
+    token: recruiterLogin.data.token,
+    body: { candidateId: created.data.candidate.id },
+  });
+  assert.equal(duplicateRequest.status, 201);
+  assert.equal(duplicateRequest.data.interview.id, submittedRequest.data.interview.id);
+
+  const refreshedCandidates = await api<{ candidates: Array<Record<string, unknown>> }>('/api/v1/candidates', { token: adminToken });
+  const refreshedCandidate = refreshedCandidates.data.candidates.find(({ id }) => id === created.data.candidate.id);
+  assert.ok(refreshedCandidate);
+  assert.equal(refreshedCandidate.interviewId, submittedRequest.data.interview.id);
+  assert.equal(refreshedCandidate.evaluationStatus, 'Evaluation Requested');
+  assert.equal(refreshedCandidate.scheduledStart, '2026-12-18T10:00:00.000Z');
+
   const resumePath = '/api/v1/candidates/' + created.data.candidate.id + '/resume';
   const download = await api(resumePath, { token: adminToken, raw: true });
   assert.equal(download.status, 200);

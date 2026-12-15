@@ -464,6 +464,24 @@ export const CandidatesPage: React.FC = () => {
     }
   };
 
+  const downloadJobDescription = async (candidate: CandidateDto) => {
+    try {
+      const document = await getCandidateJobDescription(candidate.id);
+      if (!document) {
+        setJdPreview(candidate);
+        return;
+      }
+      const url = URL.createObjectURL(document.blob);
+      const link = window.document.createElement('a');
+      link.href = url;
+      link.download = document.name;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to download the JD document.', 'error');
+    }
+  };
+
   const populateFromResume = async (file: File) => {
     const validationError = validateDocument(file);
     if (validationError) {
@@ -736,6 +754,15 @@ export const CandidatesPage: React.FC = () => {
       ),
     },
     {
+      id: 'candidateExperience',
+      label: 'Candidate Experience',
+      render: (r) => (
+        <Typography variant="body2" className="tabular-nums">
+          {Number.isFinite(r.requiredExperienceYears) ? `${r.requiredExperienceYears} yrs` : 'Not provided'}
+        </Typography>
+      ),
+    },
+    {
       id: 'exp',
       label: 'Req. Exp & Duration',
       render: (r) => (
@@ -781,8 +808,8 @@ export const CandidatesPage: React.FC = () => {
       label: 'Job Description (JD)',
       minWidth: 130,
       render: (r) => (
-        <Button size="small" variant="outlined" onClick={() => setJdPreview(r)}>
-          View JD
+        <Button size="small" variant="outlined" onClick={() => isRecruiter ? void downloadJobDescription(r) : setJdPreview(r)}>
+          {isRecruiter ? 'Download JD' : 'View JD'}
         </Button>
       ),
     },
@@ -836,6 +863,11 @@ export const CandidatesPage: React.FC = () => {
               <EditOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
+          {isAdmin && r.interviewId && ['Evaluation Requested', 'Pending Assignment', 'Assigned', 'Scheduled'].includes(r.evaluationStatus) && (
+            <Button size="small" variant="contained" startIcon={<AutoAwesomeOutlinedIcon fontSize="small" />} onClick={() => navigate(`/matching?candidateId=${encodeURIComponent(r.id)}`)}>
+              Match
+            </Button>
+          )}
 {!isAdmin && !isRecruiter && (
   <>
     {r.submissionHeld ? (
@@ -876,6 +908,14 @@ export const CandidatesPage: React.FC = () => {
     },
   ];
 
+  const visibleColumns = columns
+    .filter(({ id }) => isRecruiter
+      ? ['name', 'client', 'candidateExperience', 'resume', 'jd', 'requestedSchedule', 'evaluator', 'status', 'actions'].includes(id)
+      : isAdmin
+        ? id !== 'evaluator' && id !== 'candidateExperience'
+        : id !== 'location' && id !== 'recruiter' && id !== 'jd' && id !== 'candidateExperience')
+    .map((column) => isRecruiter && column.id === 'jd' ? { ...column, label: 'JD' } : column);
+
   return (
     <PageTransition>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
@@ -897,9 +937,7 @@ export const CandidatesPage: React.FC = () => {
 
 <DataTable
   rows={filteredCandidates}
-  columns={columns.filter(({ id }) => isAdmin
-    ? id !== 'evaluator' && id !== 'status'
-    : id !== 'location' && id !== 'recruiter' && id !== 'jd')}
+  columns={visibleColumns}
   getRowId={(r) => r.id}
   searchPlaceholder="Search candidate, client, position, or skillset..."
   searchFilter={(r, q) =>

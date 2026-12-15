@@ -690,6 +690,16 @@ interviewRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
     res.status(404).json({ error: 'Candidate not found.' });
     return;
   }
+  const activeRequest = db.prepare(`
+    SELECT id FROM interview_schedules
+    WHERE candidate_id = ? AND status NOT IN ('Cancelled', 'Completed', 'Report Generated', 'Approved')
+    ORDER BY requested_at DESC
+    LIMIT 1
+  `).get(candidateId) as { id: string } | undefined;
+  if (activeRequest) {
+    res.status(201).json({ interview: hydrateInterview(activeRequest.id) });
+    return;
+  }
   const skills = db
     .prepare('SELECT skill_name FROM candidate_required_skillsets WHERE candidate_id = ?')
     .all(candidateId) as Array<{ skill_name: string }>;

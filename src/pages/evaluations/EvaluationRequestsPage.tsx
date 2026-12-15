@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -18,9 +18,9 @@ import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
-import { EvaluationRecord, UserRole } from '../../types';
+import { CandidateDto, EvaluationRecord, InterviewDto, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
-import { interviewsApi } from '../../services/apiClient';
+import { candidatesApi, interviewsApi } from '../../services/apiClient';
 
 function dateAndTimeInZone(date: string, time: string, market: string): string {
   const zone = market === 'US' ? 'America/New_York' : market === 'UK' ? 'Europe/London' : 'Asia/Kolkata';
@@ -41,7 +41,7 @@ function dateTimeFieldsInMarket(iso: string, market: string) {
 }
 
 export const EvaluationRequestsPage: React.FC = () => {
-  const { evaluations, candidates, evaluators, availabilitySlots, syncBackendInterviews, rescheduleEvaluation } = useAppState();
+  const { evaluations, evaluators, availabilitySlots, syncBackendInterviews, rescheduleEvaluation } = useAppState();
   const { currentUser } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -57,8 +57,23 @@ export const EvaluationRequestsPage: React.FC = () => {
   const [rescheduleRecord, setRescheduleRecord] = useState<EvaluationRecord | null>(null);
   const [rescheduleReason, setRescheduleReason] = useState('');
   const [interviewLink, setInterviewLink] = useState('');
+  const [requestCandidates, setRequestCandidates] = useState<CandidateDto[]>([]);
+  const [backendRequests, setBackendRequests] = useState<InterviewDto[]>([]);
 
-  const selectedCandidate = candidates.find((candidate) => candidate.id === selectedCandidateId);
+  useEffect(() => {
+    let active = true;
+    Promise.all([candidatesApi.list(), interviewsApi.list()])
+      .then(([candidateResponse, interviewResponse]) => {
+        if (!active) return;
+        setRequestCandidates(candidateResponse.candidates);
+        setBackendRequests(interviewResponse.interviews);
+        syncBackendInterviews(interviewResponse.interviews);
+      })
+      .catch((error) => showToast(error instanceof Error ? error.message : 'Failed to load candidates and requests', 'error'));
+    return () => { active = false; };
+  }, [showToast, syncBackendInterviews]);
+
+  const selectedCandidate = requestCandidates.find((candidate) => candidate.id === selectedCandidateId);
   const timezoneForMarket = (market: string) => market === 'US' ? 'America/New_York' : market === 'UK' ? 'Europe/London' : 'Asia/Kolkata';
   const subjectDateTime = selectedCandidate && evaluationDate && evaluationTime
     ? `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${evaluationDate}T12:00:00Z`))}, ${(() => { const [hour, minute] = evaluationTime.split(':').map(Number); return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`; })()} ${selectedCandidate.market === 'Domestic' ? 'IST' : selectedCandidate.market === 'UK' ? 'UK time' : 'ET'}`
@@ -67,9 +82,9 @@ export const EvaluationRequestsPage: React.FC = () => {
     ? `${selectedCandidate.name} - ${selectedCandidate.appliedPosition} - ${selectedCandidate.clientName} - ${location || selectedCandidate.location} - ${subjectDateTime}`
     : '';
 
-  const eligibleCandidates = candidates.filter((candidate) => !evaluations.some((evaluation) =>
-    evaluation.candidateId === candidate.id && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(evaluation.status)
-  ));
+  const eligibleCandidates = requestCandidates.filter((candidate) =>
+    !backendRequests.some((request) => request.candidateId === candidate.id && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(request.status))
+  );
   const minEvaluationDate = new Date().toISOString().slice(0, 10);
   const timeOptions = useMemo(() => {
     if (!selectedCandidate || !evaluationDate) return [] as Array<{ value: string; label: string }>;
@@ -126,7 +141,7 @@ export const EvaluationRequestsPage: React.FC = () => {
       showToast('Select a candidate first', 'error');
       return;
     }
-    if (evaluations.some((evaluation) => evaluation.candidateId === selectedCandidateId && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(evaluation.status))) {
+    if (backendRequests.some((request) => request.candidateId === selectedCandidateId && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(request.status))) {
       showToast('An evaluation request already exists for this candidate', 'error');
       return;
     }
@@ -148,6 +163,7 @@ export const EvaluationRequestsPage: React.FC = () => {
         timezone: timezoneForMarket(selectedCandidate.market),
         meetingLink: interviewLink || undefined,
       });
+      setBackendRequests((previous) => [response.interview, ...previous.filter((request) => request.id !== response.interview.id)]);
       syncBackendInterviews([response.interview]);
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Could not save the evaluation request.', 'error');
@@ -323,7 +339,7 @@ export const EvaluationRequestsPage: React.FC = () => {
               select
               label="Candidate"
               value={selectedCandidateId}
-              onChange={(e) => { setSelectedCandidateId(e.target.value); setLocation(candidates.find((candidate) => candidate.id === e.target.value)?.location || ''); setEvaluationTime(''); }}
+              onChange={(e) => { setSelectedCandidateId(e.target.value); setLocation(requestCandidates.find((candidate) => candidate.id === e.target.value)?.location || ''); setEvaluationTime(''); }}
               required
             >
               {eligibleCandidates.map((c) => (
