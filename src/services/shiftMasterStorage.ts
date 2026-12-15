@@ -1,8 +1,9 @@
-import { Dispatch, SetStateAction, useCallback, useEffect, useState } from 'react';
+import { Dispatch, SetStateAction, useEffect, useState } from 'react';
 import { MarketType, ShiftDayName, ShiftDayTiming, ShiftMasterRecord, WorkingShiftDto } from '../types';
-import { evaluatorsApi } from './apiClient';
+import { useAuth } from '../context/AuthContext';
 
-const STORAGE_KEY = 'sylvaeval_shift_master_v1';
+const STORAGE_PREFIX = 'sylvaeval_shift_master_v1_';
+const LEGACY_STORAGE_KEY = 'sylvaeval_shift_master_v1';
 const ALL_DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export function workingShiftToMasterRecord(s: WorkingShiftDto): ShiftMasterRecord {
@@ -43,60 +44,64 @@ export function workingShiftToMasterRecord(s: WorkingShiftDto): ShiftMasterRecor
   };
 }
 
-export function readShiftMaster(): ShiftMasterRecord[] {
+function storageKey(userId?: string): string {
+  return `${STORAGE_PREFIX}${encodeURIComponent(userId || 'guest')}`;
+}
+
+export function readShiftMaster(userId?: string): ShiftMasterRecord[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as ShiftMasterRecord[];
+    const saved = localStorage.getItem(storageKey(userId));
+    const parsed = JSON.parse(saved || localStorage.getItem(LEGACY_STORAGE_KEY) || '[]') as ShiftMasterRecord[];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-function writeShiftMaster(shifts: ShiftMasterRecord[]) {
+function writeShiftMaster(userId: string | undefined, shifts: ShiftMasterRecord[]) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(shifts));
+    localStorage.setItem(storageKey(userId), JSON.stringify(shifts));
   } catch {
     // Keep the current UI usable if browser storage is unavailable.
   }
 }
 
-export function useShiftMasterStore(options?: {
-  includeInactive?: boolean;
-}): [ShiftMasterRecord[], Dispatch<SetStateAction<ShiftMasterRecord[]>>, () => Promise<void>] {
-  const includeInactive = options?.includeInactive ?? true;
-  const [shifts, setShiftsState] = useState<ShiftMasterRecord[]>(readShiftMaster);
-
-  const refreshFromBackend = useCallback(async () => {
-    try {
-      const res = await evaluatorsApi.listShifts({ includeInactive });
-      const mapped = res.shifts.map(workingShiftToMasterRecord);
-      setShiftsState(mapped);
-      writeShiftMaster(mapped);
-    } catch {
-      // Fall back to cached store if API is unavailable
-    }
-  }, [includeInactive]);
+export function useShiftMasterStore(): [ShiftMasterRecord[], Dispatch<SetStateAction<ShiftMasterRecord[]>>] {
+  const { currentUser } = useAuth();
+  const accountId = currentUser?.id;
+  const [accountState, setAccountState] = useState(() => ({ accountId, shifts: readShiftMaster(accountId) }));
+  const shifts = accountState.accountId === accountId ? accountState.shifts : readShiftMaster(accountId);
 
   useEffect(() => {
-    void refreshFromBackend();
-    const handleSync = () => {
-      void refreshFromBackend();
+    setAccountState({ accountId, shifts: readShiftMaster(accountId) });
+  }, [accountId]);
+
+  useEffect(() => {
+    const expectedKey = storageKey(accountId);
+    const refresh = (event: Event) => {
+      if (event.type === 'storage' && (event as StorageEvent).key !== expectedKey) return;
+      setAccountState({ accountId, shifts: readShiftMaster(accountId) });
     };
-    window.addEventListener('storage', handleSync);
-    window.addEventListener('sylvaeval-shifts-updated', handleSync);
+
+    window.addEventListener('storage', refresh);
+    window.addEventListener('sylvaeval-shifts-updated', refresh);
     return () => {
-      window.removeEventListener('storage', handleSync);
-      window.removeEventListener('sylvaeval-shifts-updated', handleSync);
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('sylvaeval-shifts-updated', refresh);
     };
-  }, [refreshFromBackend]);
+  }, [accountId]);
 
-  const setShifts: Dispatch<SetStateAction<ShiftMasterRecord[]>> = useCallback((action) => {
-    setShiftsState((prev) => {
-      const next = typeof action === 'function' ? action(prev) : action;
-      writeShiftMaster(next);
-      return next;
+  useEffect(() => {
+    if (accountState.accountId === accountId) writeShiftMaster(accountId, accountState.shifts);
+  }, [accountId, accountState]);
+
+  const setShifts: Dispatch<SetStateAction<ShiftMasterRecord[]>> = (action) => {
+    setAccountState((current) => {
+      const currentShifts = current.accountId === accountId ? current.shifts : readShiftMaster(accountId);
+      const nextShifts = typeof action === 'function' ? action(currentShifts) : action;
+      return { accountId, shifts: nextShifts };
     });
-  }, []);
+  };
 
-  return [shifts, setShifts, refreshFromBackend];
+  return [shifts, setShifts];
 }

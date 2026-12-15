@@ -36,7 +36,6 @@ import SearchIcon from '@mui/icons-material/Search';
 import MenuIcon from '@mui/icons-material/Menu';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlineOutlined';
 import TimerOffOutlinedIcon from '@mui/icons-material/TimerOffOutlined';
@@ -155,7 +154,7 @@ const BREADCRUMB_TITLES: Record<string, string> = {
 };
 
 export const DashboardLayout: React.FC = () => {
-  const { currentUser, switchRoleDemo, logout, triggerSessionExpired } = useAuth();
+  const { currentUser, logout, triggerSessionExpired } = useAuth();
   const { notifications } = useAppState();
   const { showToast } = useToast();
   const { mode, toggleMode, tokens, showNotificationBadge } = useAppTheme();
@@ -169,7 +168,6 @@ export const DashboardLayout: React.FC = () => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [profileAnchor, setProfileAnchor] = useState<null | HTMLElement>(null);
-  const [roleAnchor, setRoleAnchor] = useState<null | HTMLElement>(null);
 
   const sidebarWidth = collapsed && !isMobile ? 72 : 248;
 
@@ -563,60 +561,6 @@ export const DashboardLayout: React.FC = () => {
                 {mode === 'light' ? <DarkModeOutlinedIcon fontSize="small" /> : <LightModeOutlinedIcon fontSize="small" />}
               </IconButton>
             </Tooltip>
-
-            {/* Demo Role Switcher */}
-            <Tooltip title="Switch Portal Role (Demo)">
-              <IconButton
-                onClick={(e) => setRoleAnchor(e.currentTarget)}
-                size="small"
-                aria-label="Switch portal role"
-                sx={{
-                  border: '1px solid var(--color-border)',
-                  borderRadius: '8px',
-                  px: 1.25,
-                  py: 0.7,
-                  gap: 0.75,
-                  color: 'var(--color-primary)',
-                  backgroundColor: 'var(--color-bg-subtle)',
-                  backdropFilter: 'blur(10px)',
-                  '&:hover': { borderColor: 'var(--color-primary)', backgroundColor: 'var(--color-bg-hover)' },
-                }}
-              >
-                <SwapHorizOutlinedIcon fontSize="small" />
-                <Typography variant="caption" sx={{ display: { xs: 'none', sm: 'inline' }, fontWeight: 700 }}>
-                  {currentUser ? ROLE_LABELS[currentUser.role] : 'Switch Role'}
-                </Typography>
-              </IconButton>
-            </Tooltip>
-
-            <Menu
-              anchorEl={roleAnchor}
-              open={Boolean(roleAnchor)}
-              onClose={() => setRoleAnchor(null)}
-            >
-              <Box sx={{ px: 2, py: 1 }}>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700 }}>
-                  Demo Portal Switcher
-                </Typography>
-              </Box>
-              <Divider />
-              {Object.values(UserRole).map((role) => (
-                <MenuItem
-                  key={role}
-                  selected={currentUser?.role === role}
-                  onClick={() => {
-                    switchRoleDemo(role);
-                    setRoleAnchor(null);
-                    showToast(`Switched to ${ROLE_LABELS[role]} portal`, 'info');
-                    navigate('/dashboard');
-                  }}
-                >
-                  <Typography variant="body2" sx={{ fontWeight: currentUser?.role === role ? 700 : 500 }}>
-                    {ROLE_LABELS[role]}
-                  </Typography>
-                </MenuItem>
-              ))}
-            </Menu>
 
             {/* Notification Bell */}
             {currentUser?.role !== UserRole.RECRUITER && (

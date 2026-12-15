@@ -3,6 +3,7 @@ import { User, UserRole } from '../types';
 import { SEED_USERS } from '../mock-data/seedData';
 import { EditableProfile, getUserWithSavedProfile } from '../services/profileStorage';
 import { authApi, getStoredToken, SessionUserDto, setStoredToken } from '../services/apiClient';
+import { getRememberedApiAccountId, setActiveApiAccount } from '../services/accountDataStore';
 
 interface AuthContextValue {
   currentUser: User | null;
@@ -14,7 +15,6 @@ interface AuthContextValue {
   login: (identifier: string, password: string, keepSignedIn?: boolean) => Promise<{ ok: boolean; requiresMfa?: boolean; error?: string }>;
   verifyMfa: (code: string) => Promise<{ ok: boolean; error?: string }>;
   cancelMfa: () => void;
-  switchRoleDemo: (role: UserRole, username?: string) => Promise<void>;
   logout: () => void;
   triggerSessionExpired: () => void;
   clearSessionExpired: () => void;
@@ -23,17 +23,9 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const DEMO_USERS_BY_ROLE: Record<UserRole, User> = {
-  [UserRole.MAIN_ADMIN]: SEED_USERS.find((u) => u.role === UserRole.MAIN_ADMIN)!,
-  [UserRole.RECRUITER]: SEED_USERS.find((u) => u.role === UserRole.RECRUITER)!,
-  [UserRole.EVALUATOR_ADMIN]: SEED_USERS.find((u) => u.role === UserRole.EVALUATOR_ADMIN)!,
-  [UserRole.EVALUATOR]: SEED_USERS.find((u) => u.role === UserRole.EVALUATOR)!,
-  [UserRole.FINANCE_AUDITOR]: SEED_USERS.find((u) => u.role === UserRole.FINANCE_AUDITOR)!,
-};
-
 function mapSessionUser(dto: SessionUserDto): User {
   const role = (dto.role as UserRole) || UserRole.EVALUATOR;
-  const template = SEED_USERS.find((u) => u.id === dto.id || u.role === role) || DEMO_USERS_BY_ROLE[role];
+  const template = SEED_USERS.find((u) => u.id === dto.id || u.role === role) || SEED_USERS[0];
   return {
     ...template,
     id: dto.id,
@@ -50,26 +42,9 @@ function mapSessionUser(dto: SessionUserDto): User {
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    try {
-      const saved = localStorage.getItem('sylvaeval_user_id');
-      if (saved) {
-        const user = SEED_USERS.find((u) => u.id === saved);
-        return user ? getUserWithSavedProfile(user) : null;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return null;
-  });
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
 
-  const [evaluatorId, setEvaluatorId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('sylvaeval_evaluator_id');
-    } catch {
-      return null;
-    }
-  });
+  const [evaluatorId, setEvaluatorId] = useState<string | null>(null);
 
   const [pendingMfaUser, setPendingMfaUser] = useState<User | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -83,25 +58,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const { user } = await authApi.me();
           if (!active) return;
+          setActiveApiAccount(user.id, user.name);
           setCurrentUser(mapSessionUser(user));
           setEvaluatorId(user.evaluatorId);
-          return;
         } catch {
-          // Token expired or invalid; if user ID was cached from earlier session, refresh demo token
-        }
-      }
-      if (currentUser) {
-        try {
-          const res = await authApi.demoSwitch({ username: currentUser.username, role: currentUser.role });
           if (!active) return;
-          setStoredToken(res.token);
-          setCurrentUser(mapSessionUser(res.user));
-          setEvaluatorId(res.user.evaluatorId);
-          localStorage.setItem('sylvaeval_user_id', res.user.id);
-          if (res.user.evaluatorId) localStorage.setItem('sylvaeval_evaluator_id', res.user.evaluatorId);
-        } catch {
-          // Backend might not be running during isolated static preview
+          setStoredToken(null, true, getRememberedApiAccountId());
+          setActiveApiAccount(null);
+          setCurrentUser(null);
+          setEvaluatorId(null);
+          try {
+            localStorage.removeItem('sylvaeval_user_id');
+            localStorage.removeItem('sylvaeval_evaluator_id');
+          } catch {
+            // ignore storage errors
+          }
         }
+      } else {
+        setActiveApiAccount(null);
+        setCurrentUser(null);
+        setEvaluatorId(null);
       }
     };
     void syncSession();
@@ -118,8 +94,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       const res = await authApi.login(trimmed, password);
-      setStoredToken(res.token);
       const mapped = mapSessionUser(res.user);
+      setActiveApiAccount(mapped.id, mapped.name);
+      setStoredToken(res.token, keepSignedIn, mapped.id);
       setCurrentUser(mapped);
       setEvaluatorId(res.user.evaluatorId);
       setSessionExpired(false);
@@ -131,6 +108,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } else {
             localStorage.removeItem('sylvaeval_evaluator_id');
           }
+        } catch {
+          // ignore
+        }
+      } else {
+        try {
+          localStorage.removeItem('sylvaeval_user_id');
+          localStorage.removeItem('sylvaeval_evaluator_id');
         } catch {
           // ignore
         }
@@ -149,14 +133,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!/^\d{6}$/.test(code.trim())) {
         return { ok: false, error: 'Enter a valid 6-digit verification code.' };
       }
-      try {
-        const res = await authApi.demoSwitch({ username: pendingMfaUser.username, role: pendingMfaUser.role });
-        setStoredToken(res.token);
-        setCurrentUser(mapSessionUser(res.user));
-        setEvaluatorId(res.user.evaluatorId);
-      } catch {
-        setCurrentUser(getUserWithSavedProfile(pendingMfaUser));
-      }
+      setCurrentUser(getUserWithSavedProfile(pendingMfaUser));
       setSessionExpired(false);
       try {
         localStorage.setItem('sylvaeval_user_id', pendingMfaUser.id);
@@ -173,37 +150,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPendingMfaUser(null);
   }, []);
 
-  const switchRoleDemo = useCallback(async (role: UserRole, username?: string) => {
-    try {
-      const res = await authApi.demoSwitch({ username, role });
-      setStoredToken(res.token);
-      const mapped = mapSessionUser(res.user);
-      setCurrentUser(mapped);
-      setEvaluatorId(res.user.evaluatorId);
-      setPendingMfaUser(null);
-      setSessionExpired(false);
-      localStorage.setItem('sylvaeval_user_id', mapped.id);
-      if (res.user.evaluatorId) {
-        localStorage.setItem('sylvaeval_evaluator_id', res.user.evaluatorId);
-      } else {
-        localStorage.removeItem('sylvaeval_evaluator_id');
-      }
-    } catch {
-      const user = getUserWithSavedProfile(DEMO_USERS_BY_ROLE[role]);
-      setCurrentUser(user);
-      setPendingMfaUser(null);
-      setSessionExpired(false);
-      try {
-        localStorage.setItem('sylvaeval_user_id', user.id);
-      } catch {
-        // ignore
-      }
-    }
-  }, []);
-
   const logout = useCallback(() => {
     void authApi.logout().catch(() => {});
-    setStoredToken(null);
+    setStoredToken(null, true, currentUser?.id || getRememberedApiAccountId());
+      setActiveApiAccount(null);
     setCurrentUser(null);
     setEvaluatorId(null);
     setPendingMfaUser(null);
@@ -214,12 +164,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore
     }
-  }, []);
+  }, [currentUser?.id]);
 
   const triggerSessionExpired = useCallback(() => {
     setSessionExpired(true);
+    setStoredToken(null, true, currentUser?.id || getRememberedApiAccountId());
+    setActiveApiAccount(null);
     setCurrentUser(null);
-  }, []);
+  }, [currentUser?.id]);
 
   const clearSessionExpired = useCallback(() => {
     setSessionExpired(false);
@@ -251,7 +203,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         verifyMfa,
         cancelMfa,
-        switchRoleDemo,
         logout,
         triggerSessionExpired,
         clearSessionExpired,

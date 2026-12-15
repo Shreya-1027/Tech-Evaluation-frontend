@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Divider,
   FormControlLabel,
   IconButton,
   InputAdornment,
@@ -24,29 +23,30 @@ import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { LoginIllustration } from '../../animations/LoginIllustration';
 import { useAuth } from '../../context/AuthContext';
-import { ROLE_LABELS, UserRole } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import { useAppTheme } from '../../context/ThemeContext';
+import { ROLE_LABELS, UserRole } from '../../types';
 
 type AuthViewMode = 'login' | 'mfa' | 'forgot' | 'reset';
 
-const DEMO_ACCOUNTS: { role: UserRole; username: string; note: string }[] = [
-  { role: UserRole.MAIN_ADMIN, username: 'admin', note: 'Full System · MFA' },
-  { role: UserRole.RECRUITER, username: 'recruiter', note: 'Candidate & Requests' },
-  { role: UserRole.EVALUATOR_ADMIN, username: 'evaladmin', note: 'Matching, Scheduling, Calendars' },
-  { role: UserRole.EVALUATOR, username: 'evaluator', note: 'Skillsets, Availability, Interviews' },
-  { role: UserRole.FINANCE_AUDITOR, username: 'finance', note: 'Billing & Audit · MFA' },
+const ROLE_LOGIN_ACCOUNTS: { role: UserRole; username: string }[] = [
+  { role: UserRole.MAIN_ADMIN, username: 'admin' },
+  { role: UserRole.RECRUITER, username: 'recruiter' },
+  { role: UserRole.EVALUATOR_ADMIN, username: 'evaladmin' },
+  { role: UserRole.EVALUATOR, username: 'evaluator' },
+  { role: UserRole.FINANCE_AUDITOR, username: 'finance' },
 ];
 
 export const LoginPage: React.FC = () => {
-  const { login, verifyMfa, cancelMfa, pendingMfaUser, switchRoleDemo } = useAuth();
+  const { login, verifyMfa, cancelMfa, pendingMfaUser } = useAuth();
   const { showToast } = useToast();
   const { mode, toggleMode, tokens } = useAppTheme();
   const navigate = useNavigate();
 
   const [viewMode, setViewMode] = useState<AuthViewMode>('login');
-  const [identifier, setIdentifier] = useState('evaladmin');
-  const [password, setPassword] = useState('demo1234');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [selectedRole, setSelectedRole] = useState<UserRole | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [keepSignedIn, setKeepSignedIn] = useState(true);
   const [mfaCode, setMfaCode] = useState('245810');
@@ -56,6 +56,13 @@ export const LoginPage: React.FC = () => {
   const [error, setError] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const selectRoleAccount = (role: UserRole, username: string) => {
+    setSelectedRole(role);
+    setIdentifier(username);
+    setPassword('demo1234');
+    setError('');
+  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,12 +123,6 @@ export const LoginPage: React.FC = () => {
     }
     setInfoMessage('Password updated successfully. You may now sign in.');
     setViewMode('login');
-  };
-
-  const handleDemoSwitch = (role: UserRole) => {
-    switchRoleDemo(role);
-    showToast(`Signed in as ${ROLE_LABELS[role]}`, 'success');
-    navigate('/dashboard', { replace: true });
   };
 
   return (
@@ -265,6 +266,40 @@ export const LoginPage: React.FC = () => {
                 Manage technical evaluations, streamline workflows and simplify collaboration.
               </Typography>
 
+              <Typography variant="subtitle2" sx={{ color: 'var(--color-text-primary)', fontWeight: 700, mb: 1 }}>
+                Choose an account
+              </Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1, mb: 2.5 }}>
+                {ROLE_LOGIN_ACCOUNTS.map(({ role, username }) => (
+                  <Button
+                    key={role}
+                    type="button"
+                    variant={selectedRole === role ? 'contained' : 'outlined'}
+                    onClick={() => selectRoleAccount(role, username)}
+                    sx={{
+                      justifyContent: 'flex-start',
+                      textAlign: 'left',
+                      px: 1.5,
+                      py: 1,
+                      minHeight: 46,
+                      borderColor: selectedRole === role ? 'var(--color-primary)' : 'var(--color-border)',
+                    }}
+                  >
+                    <Box>
+                      <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, lineHeight: 1.3 }}>
+                        {ROLE_LABELS[role]}
+                      </Typography>
+                      <Typography variant="caption" sx={{ display: 'block', opacity: 0.8, lineHeight: 1.3 }}>
+                        {username}
+                      </Typography>
+                    </Box>
+                  </Button>
+                ))}
+              </Box>
+              <Typography variant="caption" sx={{ display: 'block', color: 'var(--color-text-secondary)', mb: 2 }}>
+                Selecting an account fills the login form. Password: demo1234
+              </Typography>
+
               {infoMessage && (
                 <Alert
                   severity="success"
@@ -287,7 +322,10 @@ export const LoginPage: React.FC = () => {
                   label="Email or Username"
                   placeholder="e.g. admin, recruiter, evaladmin"
                   value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
+                  onChange={(e) => {
+                    setIdentifier(e.target.value);
+                    setSelectedRole(null);
+                  }}
                   fullWidth
                   required
                   autoComplete="username"
@@ -297,7 +335,10 @@ export const LoginPage: React.FC = () => {
                   label="Password"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setSelectedRole(null);
+                  }}
                   fullWidth
                   required
                   autoComplete="current-password"
@@ -370,53 +411,6 @@ export const LoginPage: React.FC = () => {
                 </Button>
               </Box>
 
-              {/* Demo Role Switcher for rapid inspection of all 5 portals */}
-              <Divider sx={{ my: 3.5, borderColor: 'var(--color-border)' }}>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>
-                  Quick Portal Preview (5 Roles)
-                </Typography>
-              </Divider>
-
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
-                {DEMO_ACCOUNTS.map((acc) => (
-                  <Button
-                    key={acc.role}
-                    variant="outlined"
-                    size="small"
-                    onClick={() => handleDemoSwitch(acc.role)}
-                    sx={{
-                      justifyContent: 'flex-start',
-                      textAlign: 'left',
-                      py: 0.9,
-                      px: 1.25,
-                      borderColor: 'var(--color-border)',
-                      color: 'var(--color-text-primary)',
-                      background: 'var(--color-bg-subtle)',
-                      '&:hover': {
-                        borderColor: 'var(--color-primary)',
-                        background: 'var(--color-bg-hover)',
-                      },
-                    }}
-                  >
-                    <Box sx={{ overflow: 'hidden' }}>
-                      <Typography
-                        variant="caption"
-                        sx={{ display: 'block', fontWeight: 700, color: 'var(--color-primary)', lineHeight: 1.25 }}
-                        noWrap
-                      >
-                        {ROLE_LABELS[acc.role]}
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        sx={{ display: 'block', color: 'var(--color-text-secondary)', fontSize: '0.68rem' }}
-                        noWrap
-                      >
-                        {acc.username} · {acc.note}
-                      </Typography>
-                    </Box>
-                  </Button>
-                ))}
-              </Box>
             </form>
           )}
 

@@ -12,6 +12,17 @@ import {
   TranscriptBundleDto,
   WorkingShiftDto,
 } from '../types';
+import {
+  getRememberedApiAccountId,
+  getAccountSnapshot,
+  getActiveApiAccountName,
+  getLocalMatchingRecommendations,
+  getActiveApiAccountId,
+  saveAccountSnapshot,
+  saveLocalApiMutation,
+  validateAccountAssignment,
+} from './accountDataStore';
+import * as XLSX from 'xlsx';
 
 export const API_CONFIG = {
   baseUrl: import.meta.env.VITE_API_BASE_URL || '/api/v1',
@@ -20,21 +31,37 @@ export const API_CONFIG = {
 };
 
 const TOKEN_STORAGE_KEY = 'sylvaeval_api_token';
+const ACCOUNT_TOKEN_PREFIX = 'sylvaeval_api_token_account_';
+
+function accountTokenKey(accountId: string): string {
+  return `${ACCOUNT_TOKEN_PREFIX}${encodeURIComponent(accountId)}`;
+}
 
 export function getStoredToken(): string | null {
   try {
+    const tabToken = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (tabToken) return tabToken;
+    const accountId = getRememberedApiAccountId();
+    if (accountId) {
+      const rememberedToken = localStorage.getItem(accountTokenKey(accountId));
+      if (rememberedToken) return rememberedToken;
+    }
     return localStorage.getItem(TOKEN_STORAGE_KEY);
   } catch {
     return null;
   }
 }
 
-export function setStoredToken(token: string | null): void {
+export function setStoredToken(token: string | null, keepSignedIn = true, accountId?: string | null): void {
   try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
     if (token) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+      if (accountId && keepSignedIn) localStorage.setItem(accountTokenKey(accountId), token);
+      else if (accountId) localStorage.removeItem(accountTokenKey(accountId));
     } else {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      if (accountId) localStorage.removeItem(accountTokenKey(accountId));
     }
   } catch {
     // ignore storage errors
@@ -72,7 +99,144 @@ async function apiRequest(path: string, init: RequestInit = {}): Promise<Respons
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  return (await apiRequest(path, init)).json() as Promise<T>;
+  const method = (init.method || 'GET').toUpperCase();
+  const isAuthenticationRequest = path.startsWith('/auth/');
+  const accountId = getActiveApiAccountId();
+
+  if (!accountId || isAuthenticationRequest) {
+    return (await apiRequest(path, init)).json() as Promise<T>;
+  }
+
+  if (path.startsWith('/matching/recommendations/')) {
+    const localRecommendations = getLocalMatchingRecommendations(path);
+    if (localRecommendations !== undefined) return localRecommendations as T;
+  }
+
+  if (method === 'GET') {
+    const saved = getAccountSnapshot<T>(path);
+    if (saved !== undefined) return saved;
+    let initialSnapshot = await (await apiRequest(path, init)).json() as T;
+    if (path.startsWith('/admin/audit-logs') && initialSnapshot && typeof initialSnapshot === 'object') {
+      const accountName = getActiveApiAccountName();
+      const response = initialSnapshot as { auditLogs?: AuditLogEntry[] };
+      if (accountName && Array.isArray(response.auditLogs)) {
+        initialSnapshot = { ...response, auditLogs: response.auditLogs.filter((entry) => entry.userName === accountName) } as T;
+      }
+    }
+    saveAccountSnapshot(path, initialSnapshot);
+    return getAccountSnapshot<T>(path) ?? initialSnapshot;
+  }
+
+  // Check conflicts against this account's own copied schedule, not another login's edits.
+  if (path.startsWith('/interviews/validate-slot')) {
+    const payload = (() => {
+      try { return JSON.parse(String(init.body || '{}')) as Record<string, unknown>; } catch { return {}; }
+    })();
+    const result = validateAccountAssignment(String(payload.ignoreInterviewId || ''), payload);
+    return (result.valid ? result : { ...result, conflictType: 'INTERVIEW' }) as T;
+  }
+
+  return saveLocalApiMutation(path, method, init.body) as T;
+}
+
+async function getOrLoadAccountSnapshot<T>(path: string): Promise<T> {
+  const saved = getAccountSnapshot<T>(path);
+  if (saved !== undefined) return saved;
+  const response = await (await apiRequest(path)).json() as T;
+  saveAccountSnapshot(path, response);
+  return getAccountSnapshot<T>(path) ?? response;
+}
+
+function transcriptText(transcript: TranscriptBundleDto): string[] {
+  const lines = [
+    'Technical Evaluation Transcript',
+    `Candidate: ${transcript.candidate_name || 'Candidate'}`,
+    `Position: ${transcript.applied_position || '—'}`,
+    `Evaluator: ${transcript.evaluator_name || '—'}`,
+    `Status: ${transcript.status}`,
+    '',
+    transcript.summary_notes || '',
+    '',
+  ];
+  for (const question of transcript.questions || []) {
+    lines.push(`${question.questionNumber || ''}. ${question.questionText || ''}`);
+    if (question.answer?.answerText) lines.push(`Answer: ${question.answer.answerText}`);
+    lines.push('');
+  }
+  if (!transcript.questions?.length) {
+    for (const utterance of transcript.rawUtterances || []) {
+      lines.push(`${utterance.speakerName || utterance.speakerRole}: ${utterance.text}`);
+    }
+  }
+  return lines;
+}
+
+function makePdfBlob(lines: string[]): Blob {
+  const safeLines = lines.slice(0, 48).map((line) => line.replace(/[^\x20-\x7E]/g, '?').replace(/([\\()])/g, '\\$1'));
+  const stream = `BT\n/F1 10 Tf\n50 750 Td\n${safeLines.map((line, index) => `${index ? '0 -14 Td\n' : ''}(${line.slice(0, 110)}) Tj\n`).join('')}ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${new TextEncoder().encode(stream).length} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((object, index) => {
+    offsets.push(new TextEncoder().encode(pdf).length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xrefOffset = new TextEncoder().encode(pdf).length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  offsets.slice(1).forEach((offset) => { pdf += `${String(offset).padStart(10, '0')} 00000 n \n`; });
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  return new Blob([pdf], { type: 'application/pdf' });
+}
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let i = 0; i < 8; i += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makeDocxBlob(lines: string[]): Blob {
+  const encoder = new TextEncoder();
+  const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${lines.map((line) => `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`).join('')}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`;
+  const files = [
+    ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+    ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+    ['word/document.xml', documentXml],
+  ].map(([name, content]) => ({ name: encoder.encode(name), bytes: encoder.encode(content) }));
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let localOffset = 0;
+  for (const file of files) {
+    const crc = crc32(file.bytes);
+    const local = new Uint8Array(30 + file.name.length + file.bytes.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint32(14, crc, true);
+    lv.setUint32(18, file.bytes.length, true); lv.setUint32(22, file.bytes.length, true);
+    lv.setUint16(26, file.name.length, true); local.set(file.name, 30); local.set(file.bytes, 30 + file.name.length);
+    localParts.push(local);
+    const central = new Uint8Array(46 + file.name.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint32(16, crc, true);
+    cv.setUint32(20, file.bytes.length, true); cv.setUint32(24, file.bytes.length, true); cv.setUint16(28, file.name.length, true);
+    cv.setUint32(42, localOffset, true); central.set(file.name, 46); centralParts.push(central);
+    localOffset += local.length;
+  }
+  const centralSize = centralParts.reduce((sum, item) => sum + item.length, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true);
+  ev.setUint32(12, centralSize, true); ev.setUint32(16, localOffset, true);
+  const blobParts = [...localParts, ...centralParts, end].map((part) => part.buffer as ArrayBuffer);
+  return new Blob(blobParts, { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 }
 
 export interface ApiResponse<T> {
@@ -130,11 +294,6 @@ export const authApi = {
     apiFetch<{ user: SessionUserDto; token: string; requiresMfa: boolean }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ identifier, password }),
-    }),
-  demoSwitch: (payload: { username?: string; role?: string }) =>
-    apiFetch<{ user: SessionUserDto; token: string }>('/auth/demo-switch', {
-      method: 'POST',
-      body: JSON.stringify(payload),
     }),
   logout: () => apiFetch<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
   me: () => apiFetch<{ user: SessionUserDto }>('/auth/me'),
@@ -261,9 +420,33 @@ export const evaluatorsApi = {
 };
 
 export const candidatesApi = {
-  resumeUrl: (id: string) =>
-    `${API_CONFIG.baseUrl.replace(/\/+$/, '')}/candidates/${encodeURIComponent(id)}/resume`,
+  resumeUrl: (id: string) => {
+    const snapshot = getAccountSnapshot<{ candidates: Array<Record<string, unknown>> }>(`/candidates`);
+    const candidate = snapshot?.candidates.find((item) => String(item.id) === id);
+    if (candidate && typeof candidate.resumeBase64 === 'string' && candidate.resumeBase64) {
+      return `data:application/octet-stream;base64,${candidate.resumeBase64}`;
+    }
+    if (candidate && typeof candidate.resumeText === 'string' && candidate.resumeText) {
+      return `data:text/plain;charset=utf-8,${encodeURIComponent(candidate.resumeText)}`;
+    }
+    return `${API_CONFIG.baseUrl.replace(/\/+$/, '')}/candidates/${encodeURIComponent(id)}/resume`;
+  },
   resume: async (id: string, fallbackFileName = ''): Promise<CandidateFileResponse> => {
+    const snapshot = getAccountSnapshot<{ candidates: Array<Record<string, unknown>> }>(`/candidates`);
+    const candidate = snapshot?.candidates.find((item) => String(item.id) === id);
+    if (candidate && typeof candidate.resumeBase64 === 'string' && candidate.resumeBase64) {
+      const bytes = Uint8Array.from(atob(candidate.resumeBase64), (char) => char.charCodeAt(0));
+      const fileName = String(candidate.resumeName || fallbackFileName || 'resume.bin');
+      const extension = fileName.toLowerCase().split('.').pop();
+      const contentType = extension === 'pdf' ? 'application/pdf'
+        : extension === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          : extension === 'doc' ? 'application/msword' : 'application/octet-stream';
+      return { blob: new Blob([bytes], { type: contentType }), fileName, contentType };
+    }
+    if (candidate && typeof candidate.resumeText === 'string' && candidate.resumeText) {
+      const fileName = String(candidate.resumeName || fallbackFileName || 'resume.txt');
+      return { blob: new Blob([candidate.resumeText], { type: 'text/plain;charset=utf-8' }), fileName, contentType: 'text/plain' };
+    }
     const response = await apiRequest(`/candidates/${encodeURIComponent(id)}/resume`);
     const fileName = getContentDispositionFileName(response.headers.get('Content-Disposition')) || fallbackFileName;
     const responseType = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() || '';
@@ -523,13 +706,9 @@ export const transcriptsApi = {
       body: JSON.stringify({ summaryNotes }),
     }),
   downloadExport: async (interviewId: string, format: 'pdf' | 'docx') => {
-    const token = getStoredToken();
-    const res = await fetch(`${API_CONFIG.baseUrl}/transcripts/${encodeURIComponent(interviewId)}/export?format=${format}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: 'include',
-    });
-    if (!res.ok) throw new Error(`Export failed (${res.status})`);
-    return res.blob();
+    const { transcript } = await getOrLoadAccountSnapshot<{ transcript: TranscriptBundleDto }>(`/transcripts/${encodeURIComponent(interviewId)}`);
+    const lines = transcriptText(transcript);
+    return format === 'pdf' ? makePdfBlob(lines) : makeDocxBlob(lines);
   },
 };
 
@@ -562,14 +741,26 @@ export const reportApi = {
     type: 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback',
     filters?: Record<string, string>
   ) => {
-    const qs = new URLSearchParams(filters || {});
-    const token = getStoredToken();
-    const res = await fetch(`${API_CONFIG.baseUrl}/reports/export/${type}${qs.toString() ? `?${qs}` : ''}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: 'include',
-    });
-    if (!res.ok) throw new Error(`Excel export failed (${res.status})`);
-    return res.blob();
+    const rows = type === 'evaluator-performance'
+      ? (await getOrLoadAccountSnapshot<{ evaluators: EvaluatorProfileDto[] }>('/evaluators')).evaluators
+      : type === 'client-wise'
+        ? (await getOrLoadAccountSnapshot<{ candidates: CandidateDto[] }>('/candidates')).candidates
+        : type === 'feedback'
+          ? (await getOrLoadAccountSnapshot<{ feedback: Array<Record<string, unknown>> }>('/feedback')).feedback
+          : (await getOrLoadAccountSnapshot<{ interviews: InterviewDto[] }>('/interviews')).interviews;
+    const filteredRows = (rows as Array<Record<string, unknown>>).filter((row) => Object.entries(filters || {}).every(([key, value]) => {
+      if (!value || value === 'All') return true;
+      const dateValue = String(row.requestedAt || row.createdDate || row.submittedAt || '');
+      if (key === 'dateFrom') return !dateValue || dateValue.slice(0, 10) >= value;
+      if (key === 'dateTo') return !dateValue || dateValue.slice(0, 10) <= value;
+      const rowValue = row[key];
+      return rowValue === undefined || String(rowValue).toLowerCase().includes(value.toLowerCase());
+    }));
+    const worksheet = XLSX.utils.json_to_sheet(filteredRows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Report');
+    const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+    return new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   },
 };
 

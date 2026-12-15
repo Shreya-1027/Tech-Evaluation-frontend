@@ -5,12 +5,15 @@ import {
   BillingRecord,
   BillingStatus,
   Candidate,
+  CandidateDto,
   ClientOrg,
+  ClientDto,
   Department,
   EvaluationRecord,
   EvaluationRoundMaster,
   EvaluationStatus,
   Evaluator,
+  EvaluatorProfileDto,
   EvaluatorAvailabilitySlot,
   FeedbackRecord,
   FeedbackVersion,
@@ -164,52 +167,93 @@ interface AppStateContextValue {
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
-const EVALUATIONS_STORAGE_KEY = 'sylvaeval_shared_evaluations_v1';
+const APP_STATE_STORAGE_PREFIX = 'sylvaeval_account_state_v1_';
 
-function loadSavedEvaluations(): EvaluationRecord[] {
+type AppStateSnapshot = {
+  users: User[];
+  roles: RoleDefinition[];
+  departments: Department[];
+  clients: ClientOrg[];
+  skillsMaster: SkillMasterItem[];
+  roundsMaster: EvaluationRoundMaster[];
+  marketConfigs: MarketBillingConfig[];
+  workflowConfig: SystemWorkflowConfig;
+  candidates: Candidate[];
+  evaluators: Evaluator[];
+  evaluations: EvaluationRecord[];
+  availabilitySlots: EvaluatorAvailabilitySlot[];
+  feedbacks: FeedbackRecord[];
+  techEvaluationSheets: TechEvaluationSheetRecord[];
+  reports: ReportRecord[];
+  billingRecords: BillingRecord[];
+  notifications: AppNotification[];
+  auditLogs: AuditLogEntry[];
+};
+
+function loadAccountState(userId: string | undefined): Partial<AppStateSnapshot> {
+  if (!userId) return {};
   try {
-    const raw = localStorage.getItem(EVALUATIONS_STORAGE_KEY);
-    if (!raw) return SEED_EVALUATIONS;
-    const saved = JSON.parse(raw) as EvaluationRecord[];
-    if (!Array.isArray(saved)) return SEED_EVALUATIONS;
-    const savedIds = new Set(saved.map((item) => item.id));
-    return [...saved, ...SEED_EVALUATIONS.filter((item) => !savedIds.has(item.id))];
+    const raw = localStorage.getItem(`${APP_STATE_STORAGE_PREFIX}${encodeURIComponent(userId)}`);
+    if (!raw) {
+      // Preserve existing shared evaluation edits as the starting copy for each account.
+      const legacyEvaluations = localStorage.getItem('sylvaeval_shared_evaluations_v1');
+      if (legacyEvaluations) {
+        const savedEvaluations = JSON.parse(legacyEvaluations) as EvaluationRecord[];
+        if (Array.isArray(savedEvaluations)) {
+          const savedIds = new Set(savedEvaluations.map((item) => item.id));
+          return {
+            evaluations: [...savedEvaluations, ...SEED_EVALUATIONS.filter((item) => !savedIds.has(item.id))],
+          };
+        }
+      }
+      return {};
+    }
+    const saved = JSON.parse(raw) as Partial<AppStateSnapshot>;
+    return saved && typeof saved === 'object' ? saved : {};
   } catch {
-    return SEED_EVALUATIONS;
+    return {};
   }
 }
 
-export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentUser } = useAuth();
-  const [users, setUsers] = useState<User[]>(() => SEED_USERS.map(getUserWithSavedProfile));
-  const [roles, setRoles] = useState<RoleDefinition[]>(SEED_ROLES);
-  const [departments, setDepartments] = useState<Department[]>(SEED_DEPARTMENTS);
-  const [clients, setClients] = useState<ClientOrg[]>(SEED_CLIENTS);
-  const [skillsMaster, setSkillsMaster] = useState<SkillMasterItem[]>(SEED_SKILLS_MASTER);
-  const [roundsMaster, setRoundsMaster] = useState<EvaluationRoundMaster[]>(SEED_ROUNDS_MASTER);
-  const [marketConfigs, setMarketConfigs] = useState<MarketBillingConfig[]>(SEED_MARKET_CONFIGS);
-  const [workflowConfig, setWorkflowConfig] = useState<SystemWorkflowConfig>(SEED_WORKFLOW_CONFIG);
-  const [candidates, setCandidates] = useState<Candidate[]>(SEED_CANDIDATES);
-  const [evaluators, setEvaluators] = useState<Evaluator[]>(SEED_EVALUATORS);
-  const [evaluations, setEvaluations] = useState<EvaluationRecord[]>(loadSavedEvaluations);
-  const [availabilitySlots, setAvailabilitySlots] = useState<EvaluatorAvailabilitySlot[]>(SEED_AVAILABILITY_SLOTS);
-  const [feedbacks, setFeedbacks] = useState<FeedbackRecord[]>(SEED_FEEDBACK);
-  const [techEvaluationSheets, setTechEvaluationSheets] = useState<TechEvaluationSheetRecord[]>([]);
-  const [reports, setReports] = useState<ReportRecord[]>(SEED_REPORTS);
-  const [billingRecords, setBillingRecords] = useState<BillingRecord[]>(SEED_BILLING);
-  const [notifications, setNotifications] = useState<AppNotification[]>(SEED_NOTIFICATIONS);
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(SEED_AUDIT_LOGS);
+  const [accountState] = useState(() => loadAccountState(currentUser?.id));
+  const [users, setUsers] = useState<User[]>(() => accountState.users || SEED_USERS.map(getUserWithSavedProfile));
+  const [roles, setRoles] = useState<RoleDefinition[]>(() => accountState.roles || SEED_ROLES);
+  const [departments, setDepartments] = useState<Department[]>(() => accountState.departments || SEED_DEPARTMENTS);
+  const [clients, setClients] = useState<ClientOrg[]>(() => accountState.clients || SEED_CLIENTS);
+  const [skillsMaster, setSkillsMaster] = useState<SkillMasterItem[]>(() => accountState.skillsMaster || SEED_SKILLS_MASTER);
+  const [roundsMaster, setRoundsMaster] = useState<EvaluationRoundMaster[]>(() => accountState.roundsMaster || SEED_ROUNDS_MASTER);
+  const [marketConfigs, setMarketConfigs] = useState<MarketBillingConfig[]>(() => accountState.marketConfigs || SEED_MARKET_CONFIGS);
+  const [workflowConfig, setWorkflowConfig] = useState<SystemWorkflowConfig>(() => accountState.workflowConfig || SEED_WORKFLOW_CONFIG);
+  const [candidates, setCandidates] = useState<Candidate[]>(() => accountState.candidates || SEED_CANDIDATES);
+  const [evaluators, setEvaluators] = useState<Evaluator[]>(() => accountState.evaluators || SEED_EVALUATORS);
+  const [evaluations, setEvaluations] = useState<EvaluationRecord[]>(() => accountState.evaluations || SEED_EVALUATIONS);
+  const [availabilitySlots, setAvailabilitySlots] = useState<EvaluatorAvailabilitySlot[]>(() => accountState.availabilitySlots || SEED_AVAILABILITY_SLOTS);
+  const [feedbacks, setFeedbacks] = useState<FeedbackRecord[]>(() => accountState.feedbacks || SEED_FEEDBACK);
+  const [techEvaluationSheets, setTechEvaluationSheets] = useState<TechEvaluationSheetRecord[]>(() => accountState.techEvaluationSheets || []);
+  const [reports, setReports] = useState<ReportRecord[]>(() => accountState.reports || SEED_REPORTS);
+  const [billingRecords, setBillingRecords] = useState<BillingRecord[]>(() => accountState.billingRecords || SEED_BILLING);
+  const [notifications, setNotifications] = useState<AppNotification[]>(() => accountState.notifications || SEED_NOTIFICATIONS);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() => accountState.auditLogs || SEED_AUDIT_LOGS);
 
   const actorName = currentUser?.name || 'System User';
   const actorRole = currentUser?.role || UserRole.MAIN_ADMIN;
 
   useEffect(() => {
+    if (!currentUser?.id) return;
+    const snapshot: AppStateSnapshot = {
+      users, roles, departments, clients, skillsMaster, roundsMaster, marketConfigs, workflowConfig,
+      candidates, evaluators, evaluations, availabilitySlots, feedbacks, techEvaluationSheets,
+      reports, billingRecords, notifications, auditLogs,
+    };
     try {
-      localStorage.setItem(EVALUATIONS_STORAGE_KEY, JSON.stringify(evaluations));
+      localStorage.setItem(`${APP_STATE_STORAGE_PREFIX}${encodeURIComponent(currentUser.id)}`, JSON.stringify(snapshot));
     } catch {
       // Keep the in-memory flow available if browser storage is unavailable.
     }
-  }, [evaluations]);
+  }, [currentUser?.id, users, roles, departments, clients, skillsMaster, roundsMaster, marketConfigs, workflowConfig,
+    candidates, evaluators, evaluations, availabilitySlots, feedbacks, techEvaluationSheets, reports, billingRecords, notifications, auditLogs]);
 
   const pushAudit = useCallback(
     (
@@ -356,11 +400,6 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
 
       const nextEvaluations = [newEval, ...evaluations];
-      try {
-        localStorage.setItem(EVALUATIONS_STORAGE_KEY, JSON.stringify(nextEvaluations));
-      } catch {
-        return null;
-      }
       setEvaluations(nextEvaluations);
       setCandidates((prev) =>
         prev.map((c) => (c.id === candidateId ? { ...c, evaluationStatus: 'Evaluation Requested' } : c))
@@ -612,19 +651,202 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
         } else {
           const cur = next[idx];
-          if (
-            iv.status === 'Completed' &&
-            !['Feedback Submitted', 'Under Review', 'Approved', 'Report Generated', 'Completed'].includes(cur.status) &&
-            cur.status !== 'Awaiting Feedback'
-          ) {
+          const updated: EvaluationRecord = {
+            ...cur,
+            candidateId: iv.candidateId,
+            candidateName: iv.candidateName,
+            candidateEmail: iv.candidateEmail,
+            appliedPosition: iv.appliedPosition,
+            clientId: iv.clientId,
+            clientName: iv.clientName,
+            department: iv.department || cur.department,
+            market: iv.market || cur.market,
+            evaluatorId: iv.evaluatorId || undefined,
+            evaluatorName: iv.evaluatorName || undefined,
+            requiredSkills: iv.requiredSkills || cur.requiredSkills,
+            status: iv.status === 'Completed' && ['Feedback Submitted', 'Under Review', 'Approved', 'Returned for Correction', 'Additional Information Requested', 'Report Generated', 'Completed'].includes(cur.status)
+              ? cur.status
+              : mappedStatus,
+            requestedAt: iv.requestedAt || cur.requestedAt,
+            scheduledStart: iv.scheduledStart || undefined,
+            scheduledEnd: iv.scheduledEnd || undefined,
+            timezone: iv.timezone || cur.timezone,
+            meetingPlatform: iv.meetingPlatform || undefined,
+            meetingLink: iv.meetingLink || undefined,
+            instructions: iv.instructions || cur.instructions,
+            cancellationReason: iv.cancellationReason || undefined,
+            priority: iv.priority || cur.priority,
+            workflowStepIndex: iv.workflowStepIndex || cur.workflowStepIndex,
+          };
+          if (JSON.stringify(cur) !== JSON.stringify(updated)) {
             changed = true;
-            next[idx] = { ...cur, status: 'Awaiting Feedback' };
+            next[idx] = updated;
           }
         }
       }
       return changed ? next : prev;
     });
   }, []);
+
+  const syncBackendCandidates = useCallback((items: CandidateDto[]) => {
+    if (!items.length) return;
+    setCandidates((prev) => {
+      const next = [...prev];
+      for (const dto of items) {
+        const index = next.findIndex((candidate) => candidate.id === dto.id);
+        const old = index >= 0 ? next[index] : undefined;
+        const mapped: Candidate = {
+          id: dto.id,
+          name: dto.name,
+          email: dto.email,
+          phone: dto.phone,
+          skills: [...(dto.primarySkills || []), ...(dto.secondarySkills || [])],
+          experienceYears: dto.requiredExperienceYears || 0,
+          appliedPosition: dto.appliedPosition,
+          clientId: dto.clientId,
+          clientName: dto.clientName,
+          department: dto.department,
+          team: dto.team,
+          market: dto.market,
+          recruiterId: currentUser?.id || old?.recruiterId || '',
+          recruiterName: dto.recruiterName || currentUser?.name || old?.recruiterName || '',
+          evaluationStatus: dto.evaluationStatus as Candidate['evaluationStatus'],
+          createdDate: dto.createdDate,
+          currentCompany: dto.currentCompany,
+          noticePeriod: dto.noticePeriod,
+          location: dto.location || old?.location || '',
+          summary: dto.summary || '',
+          documents: old?.documents || (dto.resumeName ? [{
+            id: `${dto.id}-resume`, name: dto.resumeName, type: 'Resume', size: '—',
+            uploadedAt: dto.createdDate, uploadedBy: dto.recruiterName || 'Recruiter',
+          }] : []),
+        };
+        if (index >= 0) next[index] = { ...old, ...mapped };
+        else next.unshift(mapped);
+      }
+      return next;
+    });
+  }, [currentUser?.id, currentUser?.name]);
+
+  const syncBackendEvaluators = useCallback((items: EvaluatorProfileDto[]) => {
+    if (!items.length) return;
+    setEvaluators((prev) => {
+      const next = [...prev];
+      for (const dto of items) {
+        const index = next.findIndex((evaluator) => evaluator.id === dto.id);
+        const mapped: Evaluator = {
+          id: dto.id,
+          userId: dto.userId,
+          name: dto.name,
+          email: dto.email,
+          phone: dto.contactNumber,
+          department: dto.department,
+          team: dto.team,
+          market: dto.market,
+          timezone: dto.timezone,
+          skills: (dto.skillsets || []).map((skill) => skill.skillName),
+          experienceYears: dto.overallExperienceYears,
+          maxWeeklyLoad: dto.maxWeeklyLoad,
+          currentLoad: dto.currentLoad,
+          ratePerEvaluation: dto.ratePerEvaluation,
+          currency: dto.currency,
+          rating: dto.rating,
+          completedCount: dto.completedCount,
+          availableToday: dto.availabilityStatus === 'Available',
+          bio: dto.bio,
+          timesheetAccess: dto.timesheetAccess,
+          candidateSwitchPermission: dto.candidateSwitchPermission,
+        };
+        if (index >= 0) next[index] = { ...next[index], ...mapped };
+        else next.unshift(mapped);
+      }
+      return next;
+    });
+
+    const slots: EvaluatorAvailabilitySlot[] = items.flatMap((dto) => (dto.slots || []).map((slot) => ({
+      id: slot.id,
+      evaluatorId: dto.id,
+      title: slot.title,
+      start: slot.start,
+      end: slot.end,
+      type: slot.slotType === 'available' ? 'available' : slot.slotType === 'booked' ? 'booked' : 'unavailable',
+      recurring: slot.recurring,
+      timezone: slot.timezone,
+      evaluationId: slot.evaluationId,
+    })));
+    if (slots.length) {
+      setAvailabilitySlots((previous) => {
+        const byId = new Map(previous.map((slot) => [slot.id, slot]));
+        slots.forEach((slot) => byId.set(slot.id, slot));
+        return [...byId.values()];
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    const onAccountDataChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        family?: string;
+        snapshot?: Record<string, unknown>;
+        entity?: Record<string, unknown>;
+        entityId?: string;
+      }>).detail;
+      if (!detail) return;
+      if (detail.family === 'candidates') {
+        if (Array.isArray(detail.snapshot?.candidates)) syncBackendCandidates(detail.snapshot.candidates as CandidateDto[]);
+        else if (detail.entity) syncBackendCandidates([detail.entity as unknown as CandidateDto]);
+      } else if (detail.family === 'evaluators') {
+        if (Array.isArray(detail.snapshot?.evaluators)) syncBackendEvaluators(detail.snapshot.evaluators as EvaluatorProfileDto[]);
+        else if (detail.entity) syncBackendEvaluators([detail.entity as unknown as EvaluatorProfileDto]);
+      } else if (detail.family === 'interviews') {
+        if (Array.isArray(detail.snapshot?.interviews)) syncBackendInterviews(detail.snapshot.interviews as unknown as InterviewDto[]);
+        else if (detail.entity) syncBackendInterviews([detail.entity as unknown as InterviewDto]);
+      } else if (detail.family === 'clients') {
+        const values = Array.isArray(detail.snapshot?.clients)
+          ? detail.snapshot.clients as ClientDto[]
+          : detail.entity ? [detail.entity as unknown as ClientDto] : [];
+        if (values.length) {
+          setClients((previous) => {
+            const next = [...previous];
+            values.forEach((client) => {
+              const index = next.findIndex((item) => item.id === client.id);
+              const mapped: ClientOrg = {
+                id: client.id, name: client.name, market: client.market, industry: client.industry,
+                accountManager: client.accountManager, activeRoles: client.activeRoles,
+              };
+              if (index >= 0) next[index] = { ...next[index], ...mapped };
+              else next.unshift(mapped);
+            });
+            return next;
+          });
+        }
+      } else if (detail.family === 'skills') {
+        const values = Array.isArray(detail.snapshot?.skills)
+          ? detail.snapshot.skills as SkillMasterItem[]
+          : detail.entity ? [detail.entity as unknown as SkillMasterItem] : [];
+        if (values.length) {
+          setSkillsMaster((previous) => {
+            const next = [...previous];
+            values.forEach((skill) => {
+              const index = next.findIndex((item) => item.id === skill.id);
+              if (index >= 0) next[index] = { ...next[index], ...skill };
+              else next.unshift(skill);
+            });
+            return next;
+          });
+        }
+      } else if (detail.family === 'notifications') {
+        if (detail.entityId === '__all__') setNotifications((previous) => previous.map((item) => ({ ...item, read: true })));
+        else if (detail.entityId && detail.entity?.read) {
+          setNotifications((previous) => previous.map((item) => item.id === detail.entityId ? { ...item, read: true } : item));
+        } else if (Array.isArray(detail.snapshot?.notifications)) {
+          setNotifications(detail.snapshot.notifications as AppNotification[]);
+        }
+      }
+    };
+    window.addEventListener('sylvaeval:account-data-changed', onAccountDataChanged);
+    return () => window.removeEventListener('sylvaeval:account-data-changed', onAccountDataChanged);
+  }, [syncBackendCandidates, syncBackendEvaluators, syncBackendInterviews]);
 
   const addAvailabilitySlot = useCallback(
     (slot: Omit<EvaluatorAvailabilitySlot, 'id'>) => {
@@ -1586,6 +1808,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     >
       {children}
     </AppStateContext.Provider>
+  );
+};
+
+export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { currentUser } = useAuth();
+  return (
+    <AccountAppStateProvider key={currentUser?.id || 'signed-out'}>
+      {children}
+    </AccountAppStateProvider>
   );
 };
 
