@@ -809,8 +809,10 @@ export const SEED_FEEDBACK: FeedbackRecord[] = SEED_EVALUATIONS.filter((e) =>
   ].includes(e.status)
 ).map((ev, idx) => {
   const fbStatus: FeedbackRecord['status'] =
-    ev.status === 'Report Generated' || ev.status === 'Completed'
+    ev.status === 'Report Generated'
       ? 'Approved'
+      : ev.status === 'Completed'
+      ? 'Feedback Submitted'
       : (ev.status as FeedbackRecord['status']);
   const isLocked = fbStatus === 'Approved';
   const hasCorrection = fbStatus === 'Correction Required';

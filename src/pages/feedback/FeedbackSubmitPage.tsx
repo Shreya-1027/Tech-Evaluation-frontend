@@ -112,6 +112,11 @@ export const FeedbackSubmitPage: React.FC = () => {
   const selectedEval = evaluations.find((e) => e.id === selectedEvalId);
   const existingFb = feedbacks.find((f) => f.evaluationId === selectedEvalId);
   const isLocked = Boolean(existingFb?.isLocked);
+  const isViewOnly = Boolean(
+    isLocked ||
+      (existingFb &&
+        !['Draft', 'Correction Required', 'Additional Information Requested'].includes(existingFb.status))
+  );
 
   const [technicalSkills, setTechnicalSkills] = useState<number>(4);
   const [problemSolving, setProblemSolving] = useState<number>(4);
@@ -267,7 +272,7 @@ export const FeedbackSubmitPage: React.FC = () => {
       </Box>
 
       {/* All Interviewed Candidates Feedback Summary */}
-      <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px', maxWidth: 920 }}>
+      <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
           Interviewed Candidates — Feedbacks ({interviewedCandidates.length})
         </Typography>
@@ -315,7 +320,13 @@ export const FeedbackSubmitPage: React.FC = () => {
                         {formatDateOnly(ev.scheduledStart || ev.requestedAt)}
                       </TableCell>
                       <TableCell>
-                        <StatusBadge status={fb?.status || 'Awaiting Feedback'} />
+                        <StatusBadge
+                          status={
+                            fb?.status === 'Feedback Submitted'
+                              ? 'Submitted'
+                              : fb?.status || 'Awaiting Feedback'
+                          }
+                        />
                       </TableCell>
                       <TableCell>
                         {latestVer ? (
@@ -337,7 +348,7 @@ export const FeedbackSubmitPage: React.FC = () => {
                           variant={isSelected ? 'contained' : 'outlined'}
                           onClick={() => handleSelectEvaluation(ev.id, true)}
                         >
-                          {fb ? 'View / Edit' : 'Fill Feedback'}
+                          {fb ? 'View' : 'Fill Feedback'}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -361,7 +372,7 @@ export const FeedbackSubmitPage: React.FC = () => {
         />
       </Paper>
 
-      <Paper ref={formRef} sx={{ p: 3, border: '1px solid var(--color-border)', borderRadius: '10px', maxWidth: 920 }}>
+      <Paper ref={formRef} sx={{ p: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
           <Autocomplete
             size="small"
@@ -391,12 +402,27 @@ export const FeedbackSubmitPage: React.FC = () => {
             )}
           />
 
-          {selectedEval && <StatusBadge status={existingFb?.status || selectedEval.status} size="md" />}
+          {selectedEval && (
+            <StatusBadge
+              status={
+                existingFb?.status === 'Feedback Submitted'
+                  ? 'Submitted'
+                  : existingFb?.status || selectedEval.status
+              }
+              size="md"
+            />
+          )}
         </Box>
 
         {isLocked && (
           <Alert severity="success" icon={<CheckCircleOutlineIcon fontSize="small" />} sx={{ mb: 2.5 }}>
             This feedback has been approved and locked. Direct editing is disabled to preserve audit traceability.
+          </Alert>
+        )}
+
+        {!isLocked && isViewOnly && (
+          <Alert severity="info" sx={{ mb: 2.5 }}>
+            This feedback has been submitted to Tech Evaluator Admin (view only). Editing is only re-enabled if corrections are requested.
           </Alert>
         )}
 
@@ -440,7 +466,7 @@ export const FeedbackSubmitPage: React.FC = () => {
                 <Rating
                   value={row.val}
                   precision={0.5}
-                  disabled={isLocked}
+                  disabled={isViewOnly}
                   onChange={(_, v) => v !== null && row.setter(v)}
                   sx={{ '& .MuiRating-iconFilled': { color: 'var(--color-primary)' } }}
                 />
@@ -476,7 +502,7 @@ export const FeedbackSubmitPage: React.FC = () => {
             select
             label="Final Recommendation"
             value={recommendation}
-            disabled={isLocked}
+            disabled={isViewOnly}
             onChange={(e) => setRecommendation(e.target.value as RecommendationOption)}
           >
             <MenuItem value="Recommended">Recommended</MenuItem>
@@ -488,7 +514,7 @@ export const FeedbackSubmitPage: React.FC = () => {
             label="Strengths"
             multiline
             minRows={3}
-            disabled={isLocked}
+            disabled={isViewOnly}
             required
             placeholder="Describe core technical strengths, architecture decisions, and coding quality..."
             value={strengths}
@@ -499,7 +525,7 @@ export const FeedbackSubmitPage: React.FC = () => {
             label="Areas of Improvement"
             multiline
             minRows={3}
-            disabled={isLocked}
+            disabled={isViewOnly}
             required
             placeholder="Highlight gaps, edge cases missed, or topics requiring ramp-up..."
             value={areasOfImprovement}
@@ -510,14 +536,14 @@ export const FeedbackSubmitPage: React.FC = () => {
             label="Additional Comments"
             multiline
             minRows={2}
-            disabled={isLocked}
+            disabled={isViewOnly}
             placeholder="Optional context for recruiter or client hiring panel..."
             value={additionalComments}
             onChange={(e) => setAdditionalComments(e.target.value)}
           />
         </Box>
 
-        {!isLocked && (
+        {!isViewOnly && (
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
             <Button variant="text" onClick={handleCancelFeedback}>
               Cancel

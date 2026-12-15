@@ -105,6 +105,7 @@ export function getStatusVisual(status: string): {
     case 'Scheduled':
     case 'Assigned':
     case 'Feedback Submitted':
+    case 'Submitted':
     case 'Recommended with Conditions':
     case 'Processing':
       return {

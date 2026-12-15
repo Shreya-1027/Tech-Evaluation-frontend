@@ -580,7 +580,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
                             variant={isSelected ? 'contained' : 'outlined'}
                             onClick={() => handleSelectEvaluation(ev.id, true)}
                           >
-                            {sheet ? 'View / Edit' : 'Fill Sheet'}
+                            {sheet ? 'View' : 'Fill Sheet'}
                           </Button>
                         </Box>
                       </TableCell>
@@ -639,6 +639,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
 
         {selectedEvaluation ? (
           <>
+            {savedSheet?.status === 'Submitted' && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                This technical evaluation sheet has been submitted (view only). You can export Excel or download PDF below.
+              </Alert>
+            )}
             <Box sx={{ mb: 2, p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
               <Typography variant="h6" sx={{ fontWeight: 700, textAlign: 'center', mb: 1 }}>
                 Technical Evaluation Sheet
@@ -654,38 +659,48 @@ export const TechEvaluationSheetPage: React.FC = () => {
               Rating (1–5): 1 Unsatisfactory · 2 Needs Improvement · 3 Meets Expectations · 4 Exceeds Expectations · 5 Outstanding
             </Typography>
 
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
-              <Button size="small" variant="outlined" startIcon={<AddIcon fontSize="small" />} onClick={addCriterion}>
-                Add Criterion
-              </Button>
-            </Box>
+            {savedSheet?.status !== 'Submitted' && (
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
+                <Button size="small" variant="outlined" startIcon={<AddIcon fontSize="small" />} onClick={addCriterion}>
+                  Add Criterion
+                </Button>
+              </Box>
+            )}
 
             <SheetTable
               criteria={criteria}
               overallRating={overallRating}
+              readOnly={savedSheet?.status === 'Submitted'}
               onChange={updateCriterion}
               onRemove={(id) => setCriteria((current) => current.filter((criterion) => criterion.id !== id))}
             />
 
             <TechEvaluationSheetImageAttachments
               images={images}
+              readOnly={savedSheet?.status === 'Submitted'}
               onImagesChange={setImages}
             />
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
-              <Button variant="text" onClick={handleCancelSheet}>
-                Cancel
-              </Button>
+              {savedSheet?.status !== 'Submitted' && (
+                <Button variant="text" onClick={handleCancelSheet}>
+                  Cancel
+                </Button>
+              )}
               <Button variant="outlined" onClick={() => void handleEvaluatorExport()} disabled={!completenessCheck.complete}>
                 Export Excel
               </Button>
               <Button variant="outlined" onClick={handleEvaluatorDownloadPdf} disabled={!completenessCheck.complete}>
                 Download PDF
               </Button>
-              <Button variant="outlined" onClick={() => handleSave(true)}>Save as Draft</Button>
-              <Button variant="contained" onClick={() => handleSave(false)} disabled={!completenessCheck.complete}>
-                Submit Sheet
-              </Button>
+              {savedSheet?.status !== 'Submitted' && (
+                <>
+                  <Button variant="outlined" onClick={() => handleSave(true)}>Save as Draft</Button>
+                  <Button variant="contained" onClick={() => handleSave(false)} disabled={!completenessCheck.complete}>
+                    Submit Sheet
+                  </Button>
+                </>
+              )}
             </Box>
           </>
         ) : (
