@@ -11,7 +11,7 @@ import {
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -45,6 +45,8 @@ export const EvaluationRequestsPage: React.FC = () => {
   const { currentUser } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const routeLocation = useLocation();
+  const selectedAvailability = (routeLocation.state as { selectedAvailability?: { evaluatorId: string; evaluatorName: string; date: string; startTime: string; endTime: string; timezone: string; startIso: string; endIso: string } } | null)?.selectedAvailability;
 
   const [statusFilter, setStatusFilter] = useState('All');
   const [newReqOpen, setNewReqOpen] = useState(false);
@@ -61,6 +63,13 @@ export const EvaluationRequestsPage: React.FC = () => {
   const [backendRequests, setBackendRequests] = useState<InterviewDto[]>([]);
 
   useEffect(() => {
+    if (!selectedAvailability) return;
+    setEvaluationDate(selectedAvailability.date);
+    setEvaluationTime(selectedAvailability.startTime);
+    setNewReqOpen(true);
+  }, [selectedAvailability]);
+
+  useEffect(() => {
     let active = true;
     Promise.all([candidatesApi.list(), interviewsApi.list()])
       .then(([candidateResponse, interviewResponse]) => {
@@ -75,8 +84,9 @@ export const EvaluationRequestsPage: React.FC = () => {
 
   const selectedCandidate = requestCandidates.find((candidate) => candidate.id === selectedCandidateId);
   const timezoneForMarket = (market: string) => market === 'US' ? 'America/New_York' : market === 'UK' ? 'Europe/London' : 'Asia/Kolkata';
+  const displayZone = selectedAvailability?.timezone || (selectedCandidate ? timezoneForMarket(selectedCandidate.market) : '');
   const subjectDateTime = selectedCandidate && evaluationDate && evaluationTime
-    ? `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${evaluationDate}T12:00:00Z`))}, ${(() => { const [hour, minute] = evaluationTime.split(':').map(Number); return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`; })()} ${selectedCandidate.market === 'Domestic' ? 'IST' : selectedCandidate.market === 'UK' ? 'UK time' : 'ET'}`
+    ? `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${evaluationDate}T12:00:00Z`))}, ${(() => { const [hour, minute] = evaluationTime.split(':').map(Number); return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`; })()} ${displayZone}`
     : '';
   const emailSubject = selectedCandidate && evaluationDate && evaluationTime
     ? `${selectedCandidate.name} - ${selectedCandidate.appliedPosition} - ${selectedCandidate.clientName} - ${location || selectedCandidate.location} - ${subjectDateTime}`
@@ -85,6 +95,12 @@ export const EvaluationRequestsPage: React.FC = () => {
   const eligibleCandidates = requestCandidates.filter((candidate) =>
     !backendRequests.some((request) => request.candidateId === candidate.id && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(request.status))
   );
+  useEffect(() => {
+    if (selectedAvailability && !selectedCandidateId && eligibleCandidates.length) {
+      setSelectedCandidateId(eligibleCandidates[0].id);
+      setLocation(eligibleCandidates[0].location || '');
+    }
+  }, [selectedAvailability, selectedCandidateId, eligibleCandidates]);
   const minEvaluationDate = new Date().toISOString().slice(0, 10);
   const timeOptions = useMemo(() => {
     if (!selectedCandidate || !evaluationDate) return [] as Array<{ value: string; label: string }>;
@@ -149,7 +165,7 @@ export const EvaluationRequestsPage: React.FC = () => {
       showToast('The selected candidate does not have a valid email address', 'error');
       return;
     }
-    if (evaluationDate && evaluationTime && (evaluationDate < minEvaluationDate || !timeOptions.some((option) => option.value === evaluationTime))) {
+    if (evaluationDate && evaluationTime && !selectedAvailability && (evaluationDate < minEvaluationDate || !timeOptions.some((option) => option.value === evaluationTime))) {
       showToast(timeOptions.length ? 'Choose a valid evaluation date and available time' : 'No suitable time is available. Choose another date.', 'error');
       return;
     }
@@ -159,8 +175,10 @@ export const EvaluationRequestsPage: React.FC = () => {
         instructions: instructions || 'Standard technical proficiency & architecture evaluation.',
         priority,
         durationMins: 60,
-        scheduledStart: evaluationDate && evaluationTime ? dateAndTimeInZone(evaluationDate, evaluationTime, selectedCandidate.market) : undefined,
-        timezone: timezoneForMarket(selectedCandidate.market),
+        scheduledStart: selectedAvailability?.startIso || (evaluationDate && evaluationTime ? dateAndTimeInZone(evaluationDate, evaluationTime, selectedCandidate.market) : undefined),
+        scheduledEnd: selectedAvailability?.endIso,
+        evaluatorId: selectedAvailability?.evaluatorId,
+        timezone: selectedAvailability?.timezone || timezoneForMarket(selectedCandidate.market),
         meetingLink: interviewLink || undefined,
       });
       setBackendRequests((previous) => [response.interview, ...previous.filter((request) => request.id !== response.interview.id)]);
@@ -176,6 +194,7 @@ export const EvaluationRequestsPage: React.FC = () => {
     setEvaluationDate('');
     setEvaluationTime('');
     setInterviewLink('');
+    navigate(routeLocation.pathname, { replace: true, state: null });
   };
 
   const handleReschedule = (e: React.FormEvent) => {
@@ -289,8 +308,8 @@ export const EvaluationRequestsPage: React.FC = () => {
             const firstCandidate = eligibleCandidates[0];
             setSelectedCandidateId(firstCandidate?.id || '');
             setLocation(firstCandidate?.location || '');
-            setEvaluationDate('');
-            setEvaluationTime('');
+            setEvaluationDate(selectedAvailability?.date || '');
+            setEvaluationTime(selectedAvailability?.startTime || '');
             setInstructions('');
             setInterviewLink('');
             setNewReqOpen(true);
@@ -355,12 +374,12 @@ export const EvaluationRequestsPage: React.FC = () => {
               <TextField label="Department" value={selectedCandidate.department} slotProps={{ input: { readOnly: true } }} />
               <TextField label="Work Location" value={location || selectedCandidate.location} onChange={(e) => setLocation(e.target.value)} />
               <TextField label="Market" value={selectedCandidate.market} slotProps={{ input: { readOnly: true } }} />
-              <TextField label="Evaluation Date" type="date" value={evaluationDate} onChange={(e) => { setEvaluationDate(e.target.value); setEvaluationTime(''); }} slotProps={{ htmlInput: { min: minEvaluationDate }, inputLabel: { shrink: true } }} />
-              <TextField select label="Evaluation Time · 60 minutes" value={evaluationTime} onChange={(e) => setEvaluationTime(e.target.value)} disabled={!evaluationDate}>
+              <TextField label="Evaluation Date" type="date" value={evaluationDate} onChange={(e) => { setEvaluationDate(e.target.value); setEvaluationTime(''); }} slotProps={{ htmlInput: { min: minEvaluationDate }, inputLabel: { shrink: true }, input: { readOnly: Boolean(selectedAvailability) } }} />
+              {selectedAvailability ? <TextField label="Selected Evaluator Slot · 60 minutes" value={`${selectedAvailability.evaluatorName} · ${selectedAvailability.startTime}–${selectedAvailability.endTime}`} slotProps={{ input: { readOnly: true } }} /> : <TextField select label="Evaluation Time · 60 minutes" value={evaluationTime} onChange={(e) => setEvaluationTime(e.target.value)} disabled={!evaluationDate}>
                 {timeOptions.map((option) => <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>)}
                 {evaluationDate && timeOptions.length === 0 && <MenuItem disabled value="">No suitable time available for this date</MenuItem>}
-              </TextField>
-              <Typography variant="caption" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>Timezone: {timezoneForMarket(selectedCandidate.market)}{evaluationDate && timeOptions.length === 0 ? ' · No suitable time is available. Choose another date.' : ''}</Typography>
+              </TextField>}
+              <Typography variant="caption" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>Timezone: {displayZone}{evaluationDate && timeOptions.length === 0 && !selectedAvailability ? ' · No suitable time is available. Choose another date.' : ''}</Typography>
             </>}
             <TextField
               select

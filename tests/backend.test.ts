@@ -668,6 +668,72 @@ it('shows recruiter-submitted candidate details and resume to admins', async () 
   assert.equal(refreshedCandidate.evaluationStatus, 'Evaluation Requested');
   assert.equal(refreshedCandidate.scheduledStart, '2026-12-18T10:00:00.000Z');
 
+  const slotCandidate = await api<{ candidate: { id: string } }>('/api/v1/candidates', {
+    method: 'POST',
+    token: recruiterLogin.data.token,
+    body: {
+      name: 'Availability Booking Candidate',
+      email: 'availability-booking@example.test',
+      appliedPosition: 'Platform Engineer',
+      clientName: 'Infosys',
+      location: 'Pune',
+      jobDescription: 'Operate cloud infrastructure.',
+      primarySkills: ['AWS'],
+      createInterviewRequest: false,
+    },
+  });
+  assert.equal(slotCandidate.status, 201);
+  const slotRequest = await api<{ interview: { id: string; candidateId: string; evaluatorId: string; status: string; scheduledStart: string; scheduledEnd: string; timezone: string } }>(
+    '/api/v1/interviews',
+    {
+      method: 'POST',
+      token: recruiterLogin.data.token,
+      body: {
+        candidateId: slotCandidate.data.candidate.id,
+        evaluatorId: 'EV-01',
+        scheduledStart: '2030-01-15T15:00:00.000Z',
+        scheduledEnd: '2030-01-15T16:00:00.000Z',
+        timezone: 'America/New_York',
+        meetingLink: 'https://meet.example.test/availability-booking',
+      },
+    }
+  );
+  assert.equal(slotRequest.status, 201);
+  assert.equal(slotRequest.data.interview.candidateId, slotCandidate.data.candidate.id);
+  assert.equal(slotRequest.data.interview.evaluatorId, 'EV-01');
+  assert.equal(slotRequest.data.interview.status, 'Scheduled');
+  assert.equal(slotRequest.data.interview.scheduledStart, '2030-01-15T15:00:00.000Z');
+  assert.equal(slotRequest.data.interview.scheduledEnd, '2030-01-15T16:00:00.000Z');
+  assert.equal(slotRequest.data.interview.timezone, 'America/New_York');
+
+  const duplicateSlotCandidate = await api<{ candidate: { id: string } }>('/api/v1/candidates', {
+    method: 'POST',
+    token: recruiterLogin.data.token,
+    body: {
+      name: 'Second Availability Booking Candidate',
+      email: 'availability-booking-second@example.test',
+      appliedPosition: 'Platform Engineer',
+      clientName: 'Infosys',
+      location: 'Pune',
+      jobDescription: 'Operate cloud infrastructure.',
+      primarySkills: ['AWS'],
+      createInterviewRequest: false,
+    },
+  });
+  const duplicateSlot = await api<{ error: string }>('/api/v1/interviews', {
+    method: 'POST',
+    token: recruiterLogin.data.token,
+    body: {
+      candidateId: duplicateSlotCandidate.data.candidate.id,
+      evaluatorId: 'EV-01',
+      scheduledStart: '2030-01-15T15:00:00.000Z',
+      scheduledEnd: '2030-01-15T16:00:00.000Z',
+      timezone: 'America/New_York',
+      meetingLink: 'https://meet.example.test/availability-booking-duplicate',
+    },
+  });
+  assert.equal(duplicateSlot.status, 409);
+
   const resumePath = '/api/v1/candidates/' + created.data.candidate.id + '/resume';
   const download = await api(resumePath, { token: adminToken, raw: true });
   assert.equal(download.status, 200);

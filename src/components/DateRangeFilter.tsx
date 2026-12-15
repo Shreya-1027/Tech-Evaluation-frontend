@@ -43,9 +43,11 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
 
   return (
     <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-      <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
-        {label}
-      </Typography>
+      {label && (
+        <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
+          {label}
+        </Typography>
+      )}
       <TextField
         size="small"
         type="date"

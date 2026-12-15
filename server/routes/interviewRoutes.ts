@@ -670,18 +670,28 @@ interviewRouter.post('/:id/cancel', requireAuth, requireRole('EVALUATOR_ADMIN', 
 });
 
 // Create standalone interview request for existing candidate
-interviewRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'RECRUITER'), (req, res) => {
-  const { candidateId, instructions, priority, durationMins, scheduledStart, timezone, meetingLink } = req.body as {
+interviewRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'RECRUITER'), async (req, res) => {
+  const { candidateId, instructions, priority, durationMins, scheduledStart, scheduledEnd, evaluatorId, timezone, meetingLink } = req.body as {
     candidateId?: string;
     instructions?: string;
     priority?: 'Standard' | 'Priority' | 'Urgent';
     durationMins?: number;
     scheduledStart?: string;
+    scheduledEnd?: string;
+    evaluatorId?: string;
     timezone?: string;
     meetingLink?: string;
   };
   if (!candidateId) {
     res.status(400).json({ error: 'candidateId is required.' });
+    return;
+  }
+  if (evaluatorId && (!scheduledStart || !scheduledEnd || !timezone)) {
+    res.status(400).json({ error: 'Evaluator slot booking requires start, end, and timezone.' });
+    return;
+  }
+  if (evaluatorId && (!Number.isFinite(new Date(scheduledStart!).getTime()) || !Number.isFinite(new Date(scheduledEnd!).getTime()) || new Date(scheduledEnd!).getTime() - new Date(scheduledStart!).getTime() !== 60 * 60 * 1000)) {
+    res.status(400).json({ error: 'Evaluator availability bookings must be exactly 60 minutes.' });
     return;
   }
   const db = getDb();
@@ -697,6 +707,10 @@ interviewRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
     LIMIT 1
   `).get(candidateId) as { id: string } | undefined;
   if (activeRequest) {
+    if (evaluatorId) {
+      res.status(409).json({ error: 'An active evaluation request already exists for this candidate. Refresh requests before selecting another slot.' });
+      return;
+    }
     res.status(201).json({ interview: hydrateInterview(activeRequest.id) });
     return;
   }
@@ -729,6 +743,34 @@ interviewRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
     now
   );
   db.prepare("UPDATE candidates SET evaluation_status = 'Evaluation Requested', updated_at = ? WHERE id = ?").run(now, candidateId);
+  if (evaluatorId) {
+    try {
+      const result = await assignAndScheduleInterview({
+        interviewId: intId,
+        evaluatorId,
+        startIso: scheduledStart!,
+        endIso: scheduledEnd!,
+        timezone: timezone!,
+        meetingPlatform: 'Zoom',
+        manualMeetingLink: meetingLink,
+        actor: { id: req.authUser!.id, name: req.authUser!.name, role: req.authUser!.role },
+        // Recruiter slot choices come from the shift-aware availability grid. Legacy
+        // evaluator_availability is stored in profile time, which may differ from the shift zone.
+        skipWorkingHoursCheck: true,
+      });
+      if (!result.ok) {
+        db.prepare('DELETE FROM interview_schedules WHERE id = ?').run(intId);
+        db.prepare('UPDATE candidates SET evaluation_status = ?, updated_at = ? WHERE id = ?').run(String(cand.evaluation_status || 'Draft'), new Date().toISOString(), candidateId);
+        res.status(result.statusCode).json({ error: result.error || 'Could not reserve the selected evaluator slot.' });
+        return;
+      }
+    } catch (error) {
+      db.prepare('DELETE FROM interview_schedules WHERE id = ?').run(intId);
+      db.prepare('UPDATE candidates SET evaluation_status = ?, updated_at = ? WHERE id = ?').run(String(cand.evaluation_status || 'Draft'), new Date().toISOString(), candidateId);
+      res.status(502).json({ error: error instanceof Error ? error.message : 'Could not reserve the selected evaluator slot.' });
+      return;
+    }
+  }
   ensureInterviewTranscript(intId, 'Pending');
 
   res.status(201).json({ interview: hydrateInterview(intId) });

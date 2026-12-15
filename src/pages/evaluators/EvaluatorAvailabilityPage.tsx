@@ -34,7 +34,7 @@ import '@fullcalendar/react/themes/classic/theme.css';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useAppTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
@@ -71,6 +71,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const { tokens } = useAppTheme();
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const [shiftMaster] = useShiftMasterStore();
 
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
@@ -342,7 +343,14 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           </Alert>
         )}
 
-        <RecruiterAvailabilityGrid evaluators={evaluators} interviews={interviews} shifts={shiftMaster} fromDate={appliedFromDate} toDate={appliedToDate} />
+        <RecruiterAvailabilityGrid
+          evaluators={evaluators}
+          interviews={interviews}
+          shifts={shiftMaster}
+          fromDate={appliedFromDate}
+          toDate={appliedToDate}
+          onSelectAvailableSlot={(selectedAvailability) => navigate('/evaluation-requests', { state: { selectedAvailability } })}
+        />
       </PageTransition>
     );
   }

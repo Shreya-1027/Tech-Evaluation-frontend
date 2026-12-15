@@ -964,7 +964,7 @@ export const CandidatesPage: React.FC = () => {
         </TextField>
       )}
       <DateRangeFilter
-        label="Registration Date"
+        label={isRecruiter ? '' : 'Registration Date'}
         appliedFrom={appliedFromDate}
         appliedTo={appliedToDate}
         onApply={(from, to) => {

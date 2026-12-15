@@ -26,6 +26,7 @@ interface Props {
   shifts: ShiftMasterRecord[];
   fromDate: string;
   toDate: string;
+  onSelectAvailableSlot?: (slot: { evaluatorId: string; evaluatorName: string; date: string; startTime: string; endTime: string; timezone: string; startIso: string; endIso: string }) => void;
 }
 interface SlotRow { start: number; end: number; key: string }
 interface ShiftDay { start: string; end: string; timezone: string; enabled: boolean; breaks: Array<{ name: string; start: string; end: string }> }
@@ -103,7 +104,7 @@ const STATUS_STYLE: Record<AvailabilityState, { bg: string; color: string; borde
   'Not Applicable': { bg: 'var(--color-bg-subtle)', color: 'var(--color-text-muted)', border: 'var(--color-border-subtle)' },
 };
 
-export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, interviews, shifts, fromDate, toDate }) => {
+export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, interviews, shifts, fromDate, toDate, onSelectAvailableSlot }) => {
   const { tokens } = useAppTheme();
   const [view, setView] = useState<ViewMode>('day');
   const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()));
@@ -287,9 +288,26 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
                   const alignedSlot = evaluatorSlots.find((item) => item.start === slot.start);
                   const result = alignedSlot ? stateFor(evaluator, key, alignedSlot) : { state: 'Not Applicable' as const, detail: 'This evaluator has no full one-hour slot at this local time.' };
                   const style = STATUS_STYLE[result.state];
+                  const shift = getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(key).getDay()]);
+                  const selectable = result.state === 'Available' && Boolean(onSelectAvailableSlot) && Boolean(alignedSlot);
                   return <TableCell key={evaluator.id} align="center" sx={{ p: 0.75 }}>
                     <Tooltip title={`${result.state} · ${result.detail}`} arrow>
-                      <Box sx={{ px: 1, py: 0.75, borderRadius: '8px', border: `1px solid ${style.border}`, backgroundColor: style.bg, color: style.color, fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      <Box
+                        component={selectable ? 'button' : 'div'}
+                        type={selectable ? 'button' : undefined}
+                        onClick={selectable && alignedSlot ? () => onSelectAvailableSlot?.({
+                          evaluatorId: evaluator.id,
+                          evaluatorName: evaluator.name,
+                          date: key,
+                          startTime: timeOf(alignedSlot.start),
+                          endTime: timeOf(alignedSlot.end),
+                          timezone: shift.timezone,
+                          startIso: new Date(zonedTimeToUtc(key, timeOf(alignedSlot.start), shift.timezone)).toISOString(),
+                          endIso: new Date(zonedTimeToUtc(key, timeOf(alignedSlot.end), shift.timezone)).toISOString(),
+                        }) : undefined}
+                        aria-label={selectable ? `Select ${evaluator.name}, ${key}, ${timeOf(alignedSlot!.start)} to ${timeOf(alignedSlot!.end)} ${shift.timezone}` : undefined}
+                        sx={{ width: '100%', px: 1, py: 0.75, borderRadius: '8px', border: `1px solid ${style.border}`, backgroundColor: style.bg, color: style.color, fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap', fontFamily: 'inherit', cursor: selectable ? 'pointer' : 'default', '&:hover': selectable ? { filter: 'brightness(0.96)' } : undefined }}
+                      >
                         {result.state}
                       </Box>
                     </Tooltip>
