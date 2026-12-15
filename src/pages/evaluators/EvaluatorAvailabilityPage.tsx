@@ -44,6 +44,8 @@ import { evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
 import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, InterviewDto, UserRole, WeeklyAvailabilityDto } from '../../types';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
+import { useShiftMasterStore } from '../../services/shiftMasterStorage';
+import { RecruiterAvailabilityGrid } from './RecruiterAvailabilityGrid';
 
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -69,6 +71,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const { tokens } = useAppTheme();
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
+  const [shiftMaster] = useShiftMasterStore();
 
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
 
@@ -284,6 +287,65 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       showToast(err instanceof Error ? err.message : 'Unable to delete slot', 'error');
     }
   };
+
+  if (currentUser?.role === UserRole.RECRUITER) {
+    return (
+      <PageTransition>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
+          <Box>
+            <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>My Availability &amp; Working Hours</Typography>
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>Configure working days, hours, available slots, blocked windows, leave periods, and holidays with automatic buffer synchronization</Typography>
+          </Box>
+        </Box>
+
+        <Paper sx={{ p: 2, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
+          <TextField
+            select
+            size="small"
+            label="Availability Status"
+            value={availabilityStatus}
+            onChange={(e) => setAvailabilityStatus(e.target.value as EvaluatorAvailabilityStatus)}
+            sx={{ minWidth: 180 }}
+          >
+            <MenuItem value="Available">Available</MenuItem>
+            <MenuItem value="Unavailable">Unavailable</MenuItem>
+            <MenuItem value="Busy">Busy</MenuItem>
+          </TextField>
+
+          <TextField
+            select
+            size="small"
+            label="Time Zone"
+            value={timezone}
+            onChange={(e) => setTimezone(e.target.value)}
+            sx={{ minWidth: 230 }}
+          >
+            {ALL_TIMEZONES.map((tz) => <MenuItem key={tz.iana} value={tz.iana}>{tz.label}</MenuItem>)}
+          </TextField>
+
+          <DateRangeFilter
+            label="Availability / Blocked Slot Date"
+            appliedFrom={appliedFromDate}
+            appliedTo={appliedToDate}
+            onApply={(from, to) => { setAppliedFromDate(from); setAppliedToDate(to); }}
+            onClear={() => { setAppliedFromDate(''); setAppliedToDate(''); }}
+          />
+
+          <Button variant="contained" startIcon={<SaveOutlinedIcon />} onClick={handleSaveWeeklySchedule} disabled={!activeEvaluator}>
+            Save Working Schedule
+          </Button>
+        </Paper>
+
+        {availabilityStatus === 'Unavailable' && (
+          <Alert severity="warning" sx={{ mb: 2.5, borderRadius: '8px' }}>
+            This evaluator is marked <strong>Unavailable</strong> and will be automatically excluded from intelligent evaluator recommendations until marked Available.
+          </Alert>
+        )}
+
+        <RecruiterAvailabilityGrid evaluators={evaluators} interviews={interviews} shifts={shiftMaster} fromDate={appliedFromDate} toDate={appliedToDate} />
+      </PageTransition>
+    );
+  }
 
   return (
     <PageTransition>

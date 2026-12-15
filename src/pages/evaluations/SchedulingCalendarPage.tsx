@@ -118,13 +118,10 @@ function getRecruiterEventPalette(status: string, tokens: ThemePaletteTokens): {
 interface RecruiterEvaluationScheduleProps {
   events: CalendarEventDto[];
   clients: ClientDto[];
-  evaluators: Array<{ id: string; name: string; availabilityStatus: string; timezone: string }>;
   clientFilter: string;
   setClientFilter: (value: string) => void;
   statusFilter: string;
   setStatusFilter: (value: string) => void;
-  evaluatorFilter: string;
-  setEvaluatorFilter: (value: string) => void;
   dateFilter: string;
   setDateFilter: (value: string) => void;
   onClearFilters: () => void;
@@ -184,13 +181,10 @@ const formatScheduleTime = (value: string): string =>
 const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = ({
   events,
   clients,
-  evaluators,
   clientFilter,
   setClientFilter,
   statusFilter,
   setStatusFilter,
-  evaluatorFilter,
-  setEvaluatorFilter,
   dateFilter,
   setDateFilter,
   onClearFilters,
@@ -214,10 +208,9 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
       if (query && !(event.candidateName || event.title).toLowerCase().includes(query)) return false;
       if (clientFilter !== 'All' && event.clientId !== clientFilter && event.clientName !== clientFilter) return false;
       if (statusFilter !== 'All' && event.status !== statusFilter) return false;
-      if (evaluatorFilter !== 'All' && event.evaluatorId !== evaluatorFilter) return false;
       return true;
     });
-  }, [candidateSearch, clientFilter, evaluatorFilter, events, statusFilter]);
+  }, [candidateSearch, clientFilter, events, statusFilter]);
 
   const today = getLocalDateKey(new Date());
   const todayCount = filteredEvents.filter((event) => getLocalDateKey(new Date(event.start)) === today).length;
@@ -228,7 +221,9 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
   const pendingCount = filteredEvents.filter((event) =>
     ['Pending', 'Pending Assignment', 'Evaluation Requested'].includes(event.status)
   ).length;
-  const selectedDateEvents = filteredEvents.filter((event) => getLocalDateKey(new Date(event.start)) === selectedDate);
+  const selectedDateEvents = filteredEvents
+    .filter((event) => getLocalDateKey(new Date(event.start)) === selectedDate)
+    .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
   const selectedDateLabel = new Intl.DateTimeFormat(undefined, {
     weekday: 'long',
     year: 'numeric',
@@ -263,7 +258,9 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
     else calendar.next();
     const monthDate = calendar.getDate();
     setDisplayedMonth(monthDate);
-    setSelectedDate(getLocalDateKey(new Date(monthDate.getFullYear(), monthDate.getMonth(), 1)));
+    const currentDay = Number(selectedDate.slice(-2)) || 1;
+    const lastDay = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0).getDate();
+    setSelectedDate(getLocalDateKey(new Date(monthDate.getFullYear(), monthDate.getMonth(), Math.min(currentDay, lastDay))));
     if (dateFilter) setDateFilter('');
   };
 
@@ -303,7 +300,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
       </Box>
 
       <Paper sx={{ p: 1.75, mb: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr))' }, gap: 1.25, alignItems: 'center' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.25, alignItems: 'center' }}>
           <TextField
             size="small"
             label="Search candidate"
@@ -319,10 +316,6 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
             {['All', 'Scheduled', 'In Progress', 'Completed', 'Pending', 'Pending Assignment', 'Evaluation Requested', 'Rescheduled', 'Cancelled'].map((status) => (
               <MenuItem key={status} value={status}>{status === 'All' ? 'All Statuses' : status}</MenuItem>
             ))}
-          </TextField>
-          <TextField select size="small" label="Evaluator" value={evaluatorFilter} onChange={(event) => setEvaluatorFilter(event.target.value)}>
-            <MenuItem value="All">All Evaluators</MenuItem>
-            {evaluators.map((evaluator) => <MenuItem key={evaluator.id} value={evaluator.id}>{evaluator.name}</MenuItem>)}
           </TextField>
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
             <TextField
@@ -343,7 +336,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
                 }
               }}
             />
-            <Button size="small" onClick={clearFilters} sx={{ whiteSpace: 'nowrap' }}>Clear Filters</Button>
+            <Button size="small" onClick={clearFilters} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>Clear Filters</Button>
           </Box>
         </Box>
       </Paper>
@@ -452,7 +445,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
           <Box sx={{ maxHeight: { xs: 420, lg: 600 }, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1.25, pr: 0.5 }}>
             {selectedDateEvents.length === 0 ? (
               <Box sx={{ py: 4, px: 1, textAlign: 'center', color: 'var(--color-text-secondary)' }}>
-                <Typography variant="body2">No evaluations scheduled for this date and client.</Typography>
+                <Typography variant="body2">No evaluations scheduled for this date.</Typography>
               </Box>
             ) : selectedDateEvents.map((event) => {
               const palette = getRecruiterEventPalette(event.status, tokens);
@@ -488,12 +481,14 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
                     {event.clientName || 'Client not specified'}
                   </Typography>
+                  {event.meetingLink && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, overflowWrap: 'anywhere' }}>Location / meeting link: {event.meetingLink}</Typography>}
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
                     Date: {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(event.start))}
                   </Typography>
                   <Typography variant="caption" sx={{ display: 'block', mt: 0.5, fontWeight: 600 }}>
                     Time: {formatScheduleTime(event.start)} – {formatScheduleTime(event.end)}
                   </Typography>
+                  {event.meetingPlatform && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>Meeting: {event.meetingPlatform}</Typography>}
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
                     Evaluator: {event.evaluatorName || 'Not assigned'}
                   </Typography>
@@ -1030,19 +1025,15 @@ export const SchedulingCalendarPage: React.FC = () => {
       <RecruiterEvaluationSchedule
         events={events}
         clients={clients}
-        evaluators={evaluators}
         clientFilter={clientFilter}
         setClientFilter={setClientFilter}
         statusFilter={statusFilter}
         setStatusFilter={setStatusFilter}
-        evaluatorFilter={evaluatorFilter}
-        setEvaluatorFilter={setEvaluatorFilter}
         dateFilter={dateFilter}
         setDateFilter={setDateFilter}
         onClearFilters={() => {
           setClientFilter('All');
           setStatusFilter('All');
-          setEvaluatorFilter('All');
           setSkillFilter('');
           setAvailabilityFilter('All');
           setDateFilter('');

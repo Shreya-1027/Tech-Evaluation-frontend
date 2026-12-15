@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   AppNotification,
   AuditLogEntry,
@@ -76,7 +76,8 @@ interface AppStateContextValue {
   addCandidate: (candidate: Omit<Candidate, 'id' | 'createdDate' | 'documents'>, resumeName?: string) => Candidate;
   updateCandidate: (id: string, patch: Partial<Candidate>) => void;
   uploadCandidateDocument: (candidateId: string, docName: string, docType: 'Resume' | 'Portfolio' | 'Assessment') => void;
-  requestEvaluation: (candidateId: string, instructions: string, priority: 'Standard' | 'Priority' | 'Urgent') => EvaluationRecord | null;
+  requestEvaluation: (candidateId: string, instructions: string, priority: 'Standard' | 'Priority' | 'Urgent', schedule?: { start: string; location: string; meetingLink?: string; subjectLine?: string }) => EvaluationRecord | null;
+  rescheduleEvaluation: (evaluationId: string, start: string, reason: string) => void;
   // Evaluation assignment & scheduling
   checkConflict: (evaluatorId: string, startIso: string, endIso: string, ignoreEvalId?: string) => { conflict: boolean; reason?: string };
   assignAndScheduleEvaluation: (
@@ -163,6 +164,20 @@ interface AppStateContextValue {
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
+const EVALUATIONS_STORAGE_KEY = 'sylvaeval_shared_evaluations_v1';
+
+function loadSavedEvaluations(): EvaluationRecord[] {
+  try {
+    const raw = localStorage.getItem(EVALUATIONS_STORAGE_KEY);
+    if (!raw) return SEED_EVALUATIONS;
+    const saved = JSON.parse(raw) as EvaluationRecord[];
+    if (!Array.isArray(saved)) return SEED_EVALUATIONS;
+    const savedIds = new Set(saved.map((item) => item.id));
+    return [...saved, ...SEED_EVALUATIONS.filter((item) => !savedIds.has(item.id))];
+  } catch {
+    return SEED_EVALUATIONS;
+  }
+}
 
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentUser } = useAuth();
@@ -176,7 +191,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [workflowConfig, setWorkflowConfig] = useState<SystemWorkflowConfig>(SEED_WORKFLOW_CONFIG);
   const [candidates, setCandidates] = useState<Candidate[]>(SEED_CANDIDATES);
   const [evaluators, setEvaluators] = useState<Evaluator[]>(SEED_EVALUATORS);
-  const [evaluations, setEvaluations] = useState<EvaluationRecord[]>(SEED_EVALUATIONS);
+  const [evaluations, setEvaluations] = useState<EvaluationRecord[]>(loadSavedEvaluations);
   const [availabilitySlots, setAvailabilitySlots] = useState<EvaluatorAvailabilitySlot[]>(SEED_AVAILABILITY_SLOTS);
   const [feedbacks, setFeedbacks] = useState<FeedbackRecord[]>(SEED_FEEDBACK);
   const [techEvaluationSheets, setTechEvaluationSheets] = useState<TechEvaluationSheetRecord[]>([]);
@@ -187,6 +202,14 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const actorName = currentUser?.name || 'System User';
   const actorRole = currentUser?.role || UserRole.MAIN_ADMIN;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(EVALUATIONS_STORAGE_KEY, JSON.stringify(evaluations));
+    } catch {
+      // Keep the in-memory flow available if browser storage is unavailable.
+    }
+  }, [evaluations]);
 
   const pushAudit = useCallback(
     (
@@ -293,17 +316,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const requestEvaluation = useCallback(
-    (candidateId: string, instructions: string, priority: 'Standard' | 'Priority' | 'Urgent') => {
+    (candidateId: string, instructions: string, priority: 'Standard' | 'Priority' | 'Urgent', schedule?: { start: string; location: string; meetingLink?: string; subjectLine?: string }) => {
       const cand = candidates.find((c) => c.id === candidateId);
       if (!cand) return null;
 
-      const existing = evaluations.find((e) => e.candidateId === candidateId && e.status !== 'Cancelled');
+      const existing = evaluations.find((e) => e.candidateId === candidateId && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(e.status));
       if (existing) return existing;
 
       const newEval: EvaluationRecord = {
         id: `EVAL-2026-${String(evaluations.length + 1).padStart(3, '0')}`,
         candidateId: cand.id,
         candidateName: cand.name,
+        candidateEmail: cand.email,
+        subjectLine: schedule?.subjectLine,
         appliedPosition: cand.appliedPosition,
         clientId: cand.clientId,
         clientName: cand.clientName,
@@ -315,6 +340,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         requiredSkills: cand.skills,
         status: 'Evaluation Requested',
         requestedAt: new Date().toISOString(),
+        scheduledStart: schedule?.start,
+        workLocation: schedule?.location || cand.location,
+        meetingLink: schedule?.meetingLink || undefined,
+        invitationStatus: 'Queued',
         timezone:
           cand.market === 'Domestic'
             ? 'Asia/Kolkata'
@@ -326,7 +355,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         workflowStepIndex: 1,
       };
 
-      setEvaluations((prev) => [newEval, ...prev]);
+      const nextEvaluations = [newEval, ...evaluations];
+      try {
+        localStorage.setItem(EVALUATIONS_STORAGE_KEY, JSON.stringify(nextEvaluations));
+      } catch {
+        return null;
+      }
+      setEvaluations(nextEvaluations);
       setCandidates((prev) =>
         prev.map((c) => (c.id === candidateId ? { ...c, evaluationStatus: 'Evaluation Requested' } : c))
       );
@@ -353,6 +388,18 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     },
     [candidates, evaluations, pushAudit, pushNotification]
   );
+
+  const rescheduleEvaluation = useCallback((evaluationId: string, start: string, reason: string) => {
+    const now = new Date().toISOString();
+    setEvaluations((prev) => prev.map((ev) => ev.id === evaluationId ? {
+      ...ev,
+      scheduledStart: start,
+      status: 'Scheduled',
+      rescheduleHistory: [...(ev.rescheduleHistory || []), { previousStart: ev.scheduledStart, newStart: start, reason, initiatedBy: actorName, initiatedAt: now }],
+    } : ev));
+    pushNotification({ title: 'Evaluation Rescheduled', message: `Recruiter rescheduled evaluation ${evaluationId}: ${reason}`, category: 'Rescheduled', targetRoles: [UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN], relatedPath: '/assignments', relatedRecordId: evaluationId });
+    pushAudit('Evaluation Rescheduled', 'Evaluations', evaluationId, 'Previous schedule', start, reason);
+  }, [actorName, pushAudit, pushNotification]);
 
   const checkConflict = useCallback(
     (evaluatorId: string, startIso: string, endIso: string, ignoreEvalId?: string) => {
@@ -524,7 +571,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       let changed = false;
       for (const iv of items) {
         const mappedStatus: EvaluationStatus =
-          iv.status === 'Completed'
+          ['Evaluation Requested', 'Pending Assignment'].includes(iv.status)
+            ? 'Evaluation Requested'
+            : ['Under Review', 'Assigned', 'Scheduled', 'In Progress'].includes(iv.status)
+            ? iv.status as EvaluationStatus
+            : iv.status === 'Completed'
             ? 'Awaiting Feedback'
             : iv.status === 'Cancelled'
             ? 'Cancelled'
@@ -536,6 +587,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             id: iv.id,
             candidateId: iv.candidateId,
             candidateName: iv.candidateName,
+            candidateEmail: iv.candidateEmail,
             appliedPosition: iv.appliedPosition,
             clientId: iv.clientId,
             clientName: iv.clientName,
@@ -1485,6 +1537,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateCandidate,
         uploadCandidateDocument,
         requestEvaluation,
+        rescheduleEvaluation,
         checkConflict,
         assignAndScheduleEvaluation,
         cancelEvaluation,

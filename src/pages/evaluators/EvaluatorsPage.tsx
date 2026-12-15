@@ -42,6 +42,43 @@ import {
 } from '../../types';
 import { ALL_TIMEZONES } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
+import { useShiftMasterStore } from '../../services/shiftMasterStorage';
+import { ShiftDayName, ShiftMasterRecord } from '../../types';
+
+const SHIFT_DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const SHIFT_DAY_SHORT: Record<ShiftDayName, string> = { Monday: 'Mon', Tuesday: 'Tue', Wednesday: 'Wed', Thursday: 'Thu', Friday: 'Fri', Saturday: 'Sat', Sunday: 'Sun' };
+const shiftWorkingDays = (shift: ShiftMasterRecord) => SHIFT_DAYS.filter((day) => shift.days[day].enabled);
+const formatShiftTime = (value: string) => {
+  const [hours, minutes] = value.split(':').map(Number);
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+};
+const compactDayList = (days: ShiftDayName[]) => {
+  const indexes = days.map((day) => SHIFT_DAYS.indexOf(day)).sort((a, b) => a - b);
+  const ranges: number[][] = [];
+  indexes.forEach((index) => {
+    const current = ranges[ranges.length - 1];
+    if (current && current[current.length - 1] === index - 1) current.push(index);
+    else ranges.push([index]);
+  });
+  return ranges.map((range) => range.length > 1
+    ? `${SHIFT_DAY_SHORT[SHIFT_DAYS[range[0]]]}-${SHIFT_DAY_SHORT[SHIFT_DAYS[range[range.length - 1]]]}`
+    : SHIFT_DAY_SHORT[SHIFT_DAYS[range[0]]]).join(', ');
+};
+const shiftTimingGroups = (shift: ShiftMasterRecord) => {
+  const groups = new Map<string, ShiftDayName[]>();
+  shiftWorkingDays(shift).forEach((day) => {
+    const timing = shift.days[day];
+    const key = `${timing.start}|${timing.end}`;
+    groups.set(key, [...(groups.get(key) || []), day]);
+  });
+  return [...groups.entries()].map(([key, days]) => {
+    const [start, end] = key.split('|');
+    return { days: compactDayList(days), timing: `${formatShiftTime(start)} – ${formatShiftTime(end)}` };
+  });
+};
+const shiftTimingSummary = (shift: ShiftMasterRecord) => shiftTimingGroups(shift).map((group) => `${group.days} ${group.timing}`).join('; ');
+const shiftDaysSummary = (shift: ShiftMasterRecord) => compactDayList(shiftWorkingDays(shift));
+const shiftBreakSummary = (shift: ShiftMasterRecord) => shift.breaks.map((item) => `${item.name}: ${formatShiftTime(item.start)} – ${formatShiftTime(item.end)} (${item.days.map((day) => SHIFT_DAY_SHORT[day]).join(', ')})`).join('; ');
 
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 
@@ -57,6 +94,7 @@ const format12h = (hhmm: string): string => {
 
 export const EvaluatorsPage: React.FC = () => {
   const { showToast } = useToast();
+  const [shiftMaster] = useShiftMasterStore();
   const navigate = useNavigate();
 
   // Evaluator states
@@ -111,6 +149,12 @@ export const EvaluatorsPage: React.FC = () => {
   const [maxInterviewsPerDay, setMaxInterviewsPerDay] = useState(4);
   const [profileStatus, setProfileStatus] =
     useState<'Active' | 'Inactive'>('Active');
+  const activeShifts = shiftMaster.filter((shift) => shift.active);
+  const selectedShift = shiftMaster.find((shift) => shift.id === shiftId);
+  const selectedApiShift = shifts.find((shift) => shift.id === shiftId);
+  const assignedShift = (evaluator: EvaluatorProfileDto) => shiftMaster.find((shift) =>
+    shift.id === evaluator.shiftId || shift.id === evaluator.workingShift || shift.name === evaluator.workingShift || shift.name === evaluator.shiftName
+  );
 
   // Skillset states
   const [skillDialogOpen, setSkillDialogOpen] = useState(false);
@@ -147,14 +191,39 @@ export const EvaluatorsPage: React.FC = () => {
       setShiftName('Custom Shift');
       return;
     }
+    const masterShift = shiftMaster.find((shift) => shift.id === selectedId);
+    if (masterShift) {
+      const days = shiftWorkingDays(masterShift);
+      const firstDay = days[0];
+      setShiftName(masterShift.name);
+      setTimezone(masterShift.timezone);
+      setMarket(masterShift.market);
+      setWorkingDays(days);
+      if (firstDay) {
+        setWorkingHoursStart(masterShift.days[firstDay].start);
+        setWorkingHoursEnd(masterShift.days[firstDay].end);
+      }
+      setBreakTimes(masterShift.breaks.map((item) => ({ id: item.id, label: item.name, startTime: item.start, endTime: item.end })));
+      return;
+    }
     const found = shifts.find((s) => s.id === selectedId);
     if (found) {
       setShiftName(found.name);
+      setTimezone(found.timezone);
       setWorkingHoursStart(found.startTime);
       setWorkingHoursEnd(found.endTime);
       setWorkingDays(found.workingDays);
       setBreakTimes(found.breakTimes);
     }
+  };
+
+  const selectedShiftLabel = () => {
+    if (selectedShift) {
+      const timings = shiftTimingGroups(selectedShift);
+      return `${selectedShift.name} (${selectedShift.code}) – ${timings.length === 1 ? timings[0].timing : 'Varies by day'}`;
+    }
+    if (selectedApiShift) return `${selectedApiShift.name} – ${format12h(selectedApiShift.startTime)} to ${format12h(selectedApiShift.endTime)}`;
+    return shiftId === 'CUSTOM' ? shiftName : '';
   };
 
   // Filter evaluators
@@ -180,7 +249,13 @@ export const EvaluatorsPage: React.FC = () => {
 
     setDepartment(evaluator?.department ?? 'Backend Engineering');
     setMarket(evaluator?.market ?? 'Domestic');
-    setTimezone(evaluator?.timezone ?? 'Asia/Kolkata');
+    const storedShift = evaluator ? shiftMaster.find((shift) => shift.id === evaluator.shiftId || shift.id === evaluator.workingShift || shift.name === evaluator.workingShift || shift.name === evaluator.shiftName) : undefined;
+    const defaultShift = shifts.find((shift) => shift.id === evaluator?.shiftId) || shifts[0];
+    const preferredMasterShift = activeShifts.find((shift) => shift.market === (evaluator?.market ?? 'Domestic'));
+    const selectedMasterForForm = storedShift || (!evaluator ? preferredMasterShift : undefined);
+    const initialShiftId = selectedMasterForForm?.id || evaluator?.shiftId || defaultShift?.id || 'CUSTOM';
+    setTimezone(selectedMasterForForm?.timezone ?? evaluator?.timezone ?? defaultShift?.timezone ?? 'Asia/Kolkata');
+    if (selectedMasterForForm) setMarket(selectedMasterForForm.market);
 
     setOverallExp(evaluator?.overallExperienceYears ?? 6);
     setExpertiseLevel(evaluator?.expertiseLevel ?? 'Advanced');
@@ -188,17 +263,16 @@ export const EvaluatorsPage: React.FC = () => {
     setPrimarySkillName('Python');
     setPrimarySkillExp(5);
 
-    const defaultShift = shifts.find((s) => s.id === (evaluator?.shiftId || 'SHF-DAY')) || shifts[0];
-    setShiftId(evaluator?.shiftId || defaultShift?.id || 'SHF-DAY');
-    setShiftName(evaluator?.shiftName || defaultShift?.name || 'Day Shift (IST Standard)');
-    setWorkingHoursStart(evaluator?.workingHoursStart || defaultShift?.startTime || '09:30');
-    setWorkingHoursEnd(evaluator?.workingHoursEnd || defaultShift?.endTime || '18:30');
-    setWorkingDays(
-      evaluator?.workingDays?.length
-        ? evaluator.workingDays
-        : defaultShift?.workingDays || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
-    );
-    setBreakTimes(evaluator?.breakTimes?.length ? evaluator.breakTimes : defaultShift?.breakTimes || []);
+    setShiftId(initialShiftId);
+    setShiftName(selectedMasterForForm?.name || evaluator?.shiftName || defaultShift?.name || 'Custom Shift');
+    const masterDays = selectedMasterForForm ? shiftWorkingDays(selectedMasterForForm) : [];
+    const firstMasterDay = masterDays[0];
+    setWorkingHoursStart(firstMasterDay ? selectedMasterForForm!.days[firstMasterDay].start : evaluator?.workingHoursStart || defaultShift?.startTime || '09:30');
+    setWorkingHoursEnd(firstMasterDay ? selectedMasterForForm!.days[firstMasterDay].end : evaluator?.workingHoursEnd || defaultShift?.endTime || '18:30');
+    setWorkingDays(masterDays.length ? masterDays : evaluator?.workingDays?.length ? evaluator.workingDays : defaultShift?.workingDays || [...ALL_DAYS.slice(0, 5)]);
+    setBreakTimes(selectedMasterForForm
+      ? selectedMasterForForm.breaks.map((item) => ({ id: item.id, label: item.name, startTime: item.start, endTime: item.end }))
+      : evaluator?.breakTimes?.length ? evaluator.breakTimes : defaultShift?.breakTimes || []);
     setPayrollType(evaluator?.payrollType || 'Per Evaluation');
     setCurrency(evaluator?.currency || 'INR');
     setRatePerEvaluation(evaluator?.ratePerEvaluation ?? 3200);
@@ -230,12 +304,19 @@ export const EvaluatorsPage: React.FC = () => {
       showToast('Valid name and email are required', 'error');
       return;
     }
+    const unchangedInactiveShift = Boolean(editing && editing.shiftId === shiftId && shiftMaster.some((shift) => shift.id === shiftId && !shift.active));
+    const shiftIsValid = shiftId === 'CUSTOM' || activeShifts.some((shift) => shift.id === shiftId) || shifts.some((shift) => shift.id === shiftId) || unchangedInactiveShift || Boolean(editing?.shiftId === shiftId);
+    if (!shiftIsValid) {
+      showToast('Select an active Shift Master record', 'error');
+      return;
+    }
 
     const profile = {
       name: name.trim(),
       contactNumber: contactNumber.trim(),
       department,
       timezone,
+      workingShift: shiftName.trim() || selectedShift?.name || selectedApiShift?.name || 'Custom Shift',
       overallExperienceYears: Number(overallExp),
       expertiseLevel,
       shiftId: shiftId === 'CUSTOM' ? undefined : shiftId,
@@ -562,17 +643,16 @@ export const EvaluatorsPage: React.FC = () => {
       minWidth: 230,
       render: (r) => (
         <Box>
-          <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', color: 'var(--color-primary)' }}>
-            {r.shiftName || 'Day Shift (IST Standard)'}
-          </Typography>
-          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>
-            {format12h(r.workingHoursStart)} – {format12h(r.workingHoursEnd)} ({r.workingDays.length}d/wk) · {r.timezone}
-          </Typography>
-          {r.breakTimes?.length > 0 && (
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-              Breaks: {r.breakTimes.map((b) => `${b.label} (${format12h(b.startTime)}–${format12h(b.endTime)})`).join(', ')}
-            </Typography>
-          )}
+          {assignedShift(r) ? <>
+            <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', color: 'var(--color-primary)' }}>{assignedShift(r)!.name} ({assignedShift(r)!.code})</Typography>
+            <Typography variant="caption" sx={{ display: 'block' }}>{shiftTimingSummary(assignedShift(r)!)}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{assignedShift(r)!.timezone} · {shiftDaysSummary(assignedShift(r)!)}</Typography>
+            {assignedShift(r)!.breaks.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Breaks: {shiftBreakSummary(assignedShift(r)!)}</Typography>}
+          </> : <>
+            <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', color: 'var(--color-primary)' }}>{r.shiftName || r.workingShift || 'Shift not assigned'}</Typography>
+            <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>{format12h(r.workingHoursStart)} – {format12h(r.workingHoursEnd)} ({r.workingDays.length}d/wk) · {r.timezone}</Typography>
+            {r.breakTimes?.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Breaks: {r.breakTimes.map((item) => `${item.label} (${format12h(item.startTime)}–${format12h(item.endTime)})`).join(', ')}</Typography>}
+          </>}
         </Box>
       ),
     },
@@ -829,7 +909,8 @@ export const EvaluatorsPage: React.FC = () => {
                 onChange={(e) => {
                   const next = e.target.value as MarketType;
                   setMarket(next);
-                  applyShiftPreset(next === 'Domestic' ? 'SHF-DAY' : 'SHF-US-OVERLAP');
+                  const marketShift = activeShifts.find((shift) => shift.market === next);
+                  if (marketShift) applyShiftPreset(marketShift.id);
                 }}
               >
                 <MenuItem value="Domestic">Domestic</MenuItem>
@@ -923,14 +1004,57 @@ export const EvaluatorsPage: React.FC = () => {
                 value={shiftId}
                 onChange={(e) => applyShiftPreset(e.target.value)}
                 sx={{ gridColumn: { sm: 'span 2' } }}
+                required
+                slotProps={{ select: {
+                  renderValue: selectedShiftLabel,
+                  MenuProps: {
+                    slotProps: {
+                      paper: {
+                        sx: {
+                          maxHeight: 'min(360px, calc(100vh - 96px))',
+                          borderRadius: 2,
+                          '& .MuiMenuItem-root': { whiteSpace: 'normal' },
+                        },
+                      },
+                    },
+                  },
+                } }}
               >
-                {shifts.map((s) => (
-                  <MenuItem key={s.id} value={s.id}>
-                    {s.name} ({format12h(s.startTime)} – {format12h(s.endTime)})
+                {editing && selectedShift && !selectedShift.active && (
+                  <MenuItem value={selectedShift.id} disabled sx={{ whiteSpace: 'normal' }}>
+                    {selectedShift.name} ({selectedShift.code}) — Inactive (currently assigned)
+                  </MenuItem>
+                )}
+                {activeShifts.map((shift) => (
+                  <MenuItem key={shift.id} value={shift.id} sx={{ py: 1.25, px: 1.5, alignItems: 'flex-start', borderBottom: '1px solid var(--color-border-subtle)', '&:last-of-type': { borderBottom: 0 } }}>
+                    <Box sx={{ width: '100%', minWidth: 0 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }}>{shift.name} ({shift.code})</Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>{shift.market} | {shift.timezone} | {shiftDaysSummary(shift) || 'No working days configured'}</Typography>
+                      <Box sx={{ mt: 0.5 }}>
+                        {shiftTimingGroups(shift).map((group) => <Typography key={`${group.days}-${group.timing}`} variant="caption" sx={{ display: 'block', fontWeight: 600 }}>{group.days}: {group.timing}</Typography>)}
+                      </Box>
+                      {shift.breaks.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>Breaks: {shiftBreakSummary(shift)}</Typography>}
+                    </Box>
+                  </MenuItem>
+                ))}
+                {shifts.filter((shift) => !activeShifts.some((masterShift) => masterShift.id === shift.id)).map((shift) => (
+                  <MenuItem key={shift.id} value={shift.id} sx={{ py: 1.25, px: 1.5, alignItems: 'flex-start', borderBottom: '1px solid var(--color-border-subtle)' }}>
+                    <Box sx={{ width: '100%', minWidth: 0 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 700 }}>{shift.name} ({shift.id})</Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{market} | {shift.timezone} | {shift.workingDays.map((day) => SHIFT_DAY_SHORT[day as ShiftDayName] || day.slice(0, 3)).join(', ')}</Typography>
+                      <Typography variant="caption" sx={{ display: 'block', fontWeight: 600 }}>{format12h(shift.startTime)} – {format12h(shift.endTime)}</Typography>
+                    </Box>
                   </MenuItem>
                 ))}
                 <MenuItem value="CUSTOM">Custom Shift</MenuItem>
               </TextField>
+              {selectedShift ? (
+                <Box sx={{ gridColumn: '1 / -1', px: 0.5, minWidth: 0 }}>
+                  <Typography variant="caption" sx={{ display: 'block', fontWeight: 700 }}>{selectedShift.market} | {selectedShift.timezone} | {shiftDaysSummary(selectedShift)}</Typography>
+                  {shiftTimingGroups(selectedShift).map((group) => <Typography key={`${group.days}-${group.timing}`} variant="caption" color="text.secondary" sx={{ display: 'block' }}>{group.days}: {group.timing}</Typography>)}
+                  {selectedShift.breaks.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Breaks: {shiftBreakSummary(selectedShift)}</Typography>}
+                </Box>
+              ) : <>
               <TextField
                 size="small"
                 type="time"
@@ -947,8 +1071,9 @@ export const EvaluatorsPage: React.FC = () => {
                 value={workingHoursEnd}
                 onChange={(e) => setWorkingHoursEnd(e.target.value)}
               />
+              </>}
             </Box>
-            {shiftId === 'CUSTOM' && (
+            {!selectedShift && shiftId === 'CUSTOM' && (
               <TextField
                 size="small"
                 label="Custom Shift Name"
@@ -957,7 +1082,7 @@ export const EvaluatorsPage: React.FC = () => {
               />
             )}
 
-            <Box>
+            {!selectedShift && <Box>
               <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)', display: 'block', mb: 0.75 }}>
                 Shift Working Days
               </Typography>
@@ -979,9 +1104,9 @@ export const EvaluatorsPage: React.FC = () => {
                   );
                 })}
               </Box>
-            </Box>
+            </Box>}
 
-            <Box>
+            {!selectedShift && <Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.75 }}>
                 <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
                   Included Break Times
@@ -1046,7 +1171,7 @@ export const EvaluatorsPage: React.FC = () => {
                   ))}
                 </Box>
               )}
-            </Box>
+            </Box>}
 
             <Divider sx={{ my: 0.5 }} />
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
@@ -1098,7 +1223,7 @@ export const EvaluatorsPage: React.FC = () => {
             <Divider />
 
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              Employment & Profile Metadata
+              Employment & Availability Details
             </Typography>
 
             <Box
@@ -1264,7 +1389,11 @@ export const EvaluatorsPage: React.FC = () => {
               {[
                 ['Employment', selectedEvaluator.employmentType || 'Full-Time'],
                 ['Market', selectedEvaluator.market],
-                ['Working Shift', selectedEvaluator.workingShift || 'Domestic Day Shift'],
+                ['Working Shift', assignedShift(selectedEvaluator)?.name || selectedEvaluator.workingShift || '—'],
+                ['Shift Code', assignedShift(selectedEvaluator)?.code || '—'],
+                ['Working Days & Timings', assignedShift(selectedEvaluator) ? shiftTimingSummary(assignedShift(selectedEvaluator)!) : `${selectedEvaluator.workingDays.join(', ')} · ${selectedEvaluator.workingHoursStart}–${selectedEvaluator.workingHoursEnd}`],
+                ['Shift Time Zone', assignedShift(selectedEvaluator)?.timezone || selectedEvaluator.timezone],
+                ['Break Timings', assignedShift(selectedEvaluator) ? (shiftBreakSummary(assignedShift(selectedEvaluator)!) || 'No breaks configured') : '—'],
                 ['Profile Status', selectedEvaluator.profileStatus || 'Active'],
                 ['Overall Experience', `${selectedEvaluator.overallExperienceYears} years`],
                 ['Max Interviews / Day', String(selectedEvaluator.maxInterviewsPerDay || 4)],

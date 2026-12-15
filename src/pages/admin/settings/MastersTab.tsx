@@ -27,6 +27,8 @@ import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { useAppState } from '../../../context/AppStateContext';
 import { useToast } from '../../../context/ToastContext';
 import { ALL_TIMEZONES } from '../../../utils/formatters';
+import { ShiftMasterTab } from './ShiftMasterTab';
+import { useShiftMasterStore } from '../../../services/shiftMasterStorage';
 import {
   ClientOrg,
   Department,
@@ -37,7 +39,7 @@ import {
   SkillMasterItem,
 } from '../../../types';
 
-type MasterCatalog = 'departments' | 'clients' | 'skills' | 'rounds' | 'markets';
+type MasterCatalog = 'departments' | 'clients' | 'skills' | 'rounds' | 'markets' | 'shifts';
 
 const SKILL_CATEGORIES: SkillCategory[] = [
   'Backend',
@@ -73,6 +75,7 @@ export const MastersTab: React.FC = () => {
 
   const [catalog, setCatalog] = useState<MasterCatalog>('departments');
   const [search, setSearch] = useState('');
+  const [shifts, setShifts] = useShiftMasterStore();
 
   // Department Modal state
   const [deptModal, setDeptModal] = useState(false);
@@ -330,6 +333,7 @@ export const MastersTab: React.FC = () => {
     { id: 'skills', label: 'Skills & Tech Stacks', count: skillsMaster.length },
     { id: 'rounds', label: 'Rounds & Rubrics', count: roundsMaster.length },
     { id: 'markets', label: 'Market Rates & SLA', count: marketConfigs.length },
+    { id: 'shifts', label: 'Shift Master', count: shifts.length },
   ];
 
   return (
@@ -352,7 +356,7 @@ export const MastersTab: React.FC = () => {
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25 }}>
-          {catalog !== 'markets' && (
+          {catalog !== 'markets' && catalog !== 'shifts' && (
             <>
               <TextField
                 size="small"
@@ -937,6 +941,7 @@ export const MastersTab: React.FC = () => {
           </form>
         )}
       </Dialog>
+      {catalog === 'shifts' && <ShiftMasterTab shifts={shifts} setShifts={setShifts} />}
     </Paper>
   );
 };

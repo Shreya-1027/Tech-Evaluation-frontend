@@ -671,11 +671,14 @@ interviewRouter.post('/:id/cancel', requireAuth, requireRole('EVALUATOR_ADMIN', 
 
 // Create standalone interview request for existing candidate
 interviewRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN', 'RECRUITER'), (req, res) => {
-  const { candidateId, instructions, priority, durationMins } = req.body as {
+  const { candidateId, instructions, priority, durationMins, scheduledStart, timezone, meetingLink } = req.body as {
     candidateId?: string;
     instructions?: string;
     priority?: 'Standard' | 'Priority' | 'Urgent';
     durationMins?: number;
+    scheduledStart?: string;
+    timezone?: string;
+    meetingLink?: string;
   };
   if (!candidateId) {
     res.status(400).json({ error: 'candidateId is required.' });
@@ -696,9 +699,9 @@ interviewRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
   db.prepare(`
     INSERT INTO interview_schedules (
       id, candidate_id, evaluator_id, client_id, applied_position, required_skills_json,
-      required_experience_years, duration_mins, timezone, status, instructions, priority,
+      required_experience_years, duration_mins, scheduled_start, timezone, meeting_link, status, instructions, priority,
       workflow_step_index, requested_at, updated_at
-    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'Asia/Kolkata', 'Evaluation Requested', ?, ?, 1, ?, ?)
+    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'Evaluation Requested', ?, ?, 1, ?, ?)
   `).run(
     intId,
     candidateId,
@@ -707,11 +710,15 @@ interviewRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
     JSON.stringify(skills.map((s) => s.skill_name)),
     Number(cand.required_experience_years),
     durationMins || Number(cand.interview_duration_mins) || 60,
+    scheduledStart || null,
+    timezone || (String(cand.market) === 'US' ? 'America/New_York' : String(cand.market) === 'UK' ? 'Europe/London' : 'Asia/Kolkata'),
+    meetingLink || null,
     instructions || `Technical interview for ${String(cand.applied_position)}`,
     priority || 'Standard',
     now,
     now
   );
+  db.prepare("UPDATE candidates SET evaluation_status = 'Evaluation Requested', updated_at = ? WHERE id = ?").run(now, candidateId);
   ensureInterviewTranscript(intId, 'Pending');
 
   res.status(201).json({ interview: hydrateInterview(intId) });

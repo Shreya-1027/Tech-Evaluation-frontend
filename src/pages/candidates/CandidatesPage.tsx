@@ -34,6 +34,7 @@ import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { FileUploadField } from '../../components/FileUploadField';
 import { candidatesApi, clientsApi } from '../../services/apiClient';
 import { CandidateDto, ClientDto, MarketType, UserRole } from '../../types';
+import { formatDateTime } from '../../utils/formatters';
 import { getCandidateJobDescription, saveCandidateJobDescription } from './candidateDocumentStorage';
 
 interface ExtractedCandidateDetails {
@@ -254,6 +255,7 @@ export const CandidatesPage: React.FC = () => {
   const navigate = useNavigate();
   const routerLocation = useRouterLocation();
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
+  const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const { showToast } = useToast();
   const canRegisterCandidates = currentUser?.role === UserRole.MAIN_ADMIN ||
     currentUser?.role === UserRole.RECRUITER;
@@ -696,7 +698,8 @@ export const CandidatesPage: React.FC = () => {
       render: (r) => (
         <Box>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.name}</Typography>
-          <Typography variant="caption" color="text.secondary">{r.appliedPosition}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{r.id} · {r.appliedPosition}</Typography>
+          <Typography variant="caption" color="text.secondary">{r.department} · {r.market}</Typography>
         </Box>
       ),
     },
@@ -784,6 +787,15 @@ export const CandidatesPage: React.FC = () => {
       ),
     },
     {
+      id: 'requestedSchedule',
+      label: 'Requested Date & Time',
+      render: (r) => (
+        <Typography variant="caption" color="text.secondary">
+          {r.scheduledStart ? formatDateTime(r.scheduledStart, r.market === 'US' ? 'America/New_York' : r.market === 'UK' ? 'Europe/London' : 'Asia/Kolkata') : 'Date/Time Not Set'}
+        </Typography>
+      ),
+    },
+    {
       id: 'evaluator',
       label: 'Assigned Evaluator',
       render: (r) => (
@@ -824,7 +836,7 @@ export const CandidatesPage: React.FC = () => {
               <EditOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-{!isAdmin && (
+{!isAdmin && !isRecruiter && (
   <>
     {r.submissionHeld ? (
       <Button
@@ -876,7 +888,7 @@ export const CandidatesPage: React.FC = () => {
           </Typography>
         </Box>
 
-{canRegisterCandidates && (
+{canRegisterCandidates && currentUser?.role !== UserRole.MAIN_ADMIN && (
   <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
     Add Candidate
   </Button>

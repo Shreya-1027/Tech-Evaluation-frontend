@@ -16,6 +16,19 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 
 export type MarketType = 'Domestic' | 'US' | 'UK';
 export type CurrencyType = 'INR' | 'USD' | 'GBP';
+export type ShiftDayName = 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
+export interface ShiftDayTiming { enabled: boolean; start: string; end: string; type: 'Full Day' | 'Half Day' }
+export interface ShiftBreakRecord { id: string; name: string; start: string; end: string; type: 'Lunch' | 'Tea' | 'Other'; days: ShiftDayName[] }
+export interface ShiftMasterRecord {
+  id: string;
+  code: string;
+  name: string;
+  market: MarketType;
+  timezone: string;
+  active: boolean;
+  days: Record<ShiftDayName, ShiftDayTiming>;
+  breaks: ShiftBreakRecord[];
+}
 
 export type EvaluationStatus =
   | 'Draft'
@@ -166,6 +179,8 @@ export interface EvaluationRecord {
   id: string;
   candidateId: string;
   candidateName: string;
+  candidateEmail?: string;
+  subjectLine?: string;
   appliedPosition: string;
   clientId: string;
   clientName: string;
@@ -181,6 +196,9 @@ export interface EvaluationRecord {
   requestedAt: string;
   scheduledStart?: string; // ISO UTC
   scheduledEnd?: string;   // ISO UTC
+  workLocation?: string;
+  rescheduleHistory?: Array<{ previousStart?: string; newStart: string; reason: string; initiatedBy: string; initiatedAt: string }>;
+  invitationStatus?: 'Queued' | 'Sent' | 'Failed';
   timezone: string;
   meetingPlatform?: string;
   meetingLink?: string;
@@ -540,7 +558,8 @@ export interface EvaluatorProfileDto {
   team: string;
   market: MarketType;
   employmentType: 'Full-Time' | 'Freelance';
-  workingShift: 'Domestic Day Shift' | 'US/UK Night Shift' | 'Custom Shift';
+  workingShift: string;
+  candidateSwitchPermission?: boolean;
   highestQualification: string;
   specialization: string;
   certifications: string[];
@@ -566,7 +585,6 @@ export interface EvaluatorProfileDto {
   completedCount: number;
   bio: string;
   timesheetAccess: TimesheetAccess;
-  candidateSwitchPermission?: boolean;
   skillsets: EvaluatorSkillsetDto[];
   weeklyAvailability: WeeklyAvailabilityDto[];
   slots: AvailabilitySlotDto[];

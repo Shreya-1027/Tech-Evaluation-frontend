@@ -306,6 +306,8 @@ export const matchingApi = {
 };
 
 export const interviewsApi = {
+  create: (payload: { candidateId: string; instructions?: string; priority?: 'Standard' | 'Priority' | 'Urgent'; durationMins?: number; scheduledStart?: string; timezone?: string; meetingLink?: string }) =>
+    apiFetch<{ interview: InterviewDto }>('/interviews', { method: 'POST', body: JSON.stringify(payload) }),
   list: (filters?: { platform?: string; status?: string; clientId?: string }) => {
     const qs = new URLSearchParams();
     if (filters?.platform) qs.set('platform', filters.platform);

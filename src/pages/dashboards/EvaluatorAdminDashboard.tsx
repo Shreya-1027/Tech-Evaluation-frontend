@@ -85,7 +85,6 @@ export const EvaluatorAdminDashboard: React.FC = () => {
           </Button>
         </Box>
       </Box>
-
       {/* Section 12.1: Evaluator Overview */}
       <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25, color: 'var(--color-text-secondary)' }}>
         Evaluator Overview
@@ -244,6 +243,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
           </Box>
         </Paper>
       </Box>
+
     </PageTransition>
   );
 };
