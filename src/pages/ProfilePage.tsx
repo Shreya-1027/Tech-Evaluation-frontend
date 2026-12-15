@@ -8,6 +8,7 @@ import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, ExpertiseLevel, ROLE_
 import { PageTransition } from '../components/PageTransition';
 import { EditableProfile, saveUserProfile } from '../services/profileStorage';
 import { evaluatorsApi } from '../services/apiClient';
+import { SkillsetManagementPage } from './evaluators/SkillsetManagementPage';
 
 const format12h = (hhmm: string): string => {
   const [hStr, mStr] = (hhmm || '09:30').split(':');
@@ -45,20 +46,32 @@ export const ProfilePage: React.FC = () => {
 
   useEffect(() => {
     if (!isEvaluator || !evaluatorId) return;
-    evaluatorsApi
-      .get(evaluatorId)
-      .then((res) => {
-        const ep = res.evaluator;
-        setEvalProfile(ep);
-        setName(ep.name);
-        setPhone(ep.contactNumber);
-        setTimezone(ep.timezone);
-        setOverallExp(ep.overallExperienceYears);
-        setExpertiseLevel(ep.expertiseLevel);
-        setAvailabilityStatus(ep.availabilityStatus);
-        setBio(ep.bio);
-      })
-      .catch(() => {});
+    let cancelled = false;
+    const fetchProfile = () => {
+      evaluatorsApi
+        .get(evaluatorId)
+        .then((res) => {
+          if (cancelled) return;
+          const ep = res.evaluator;
+          setEvalProfile(ep);
+          setName(ep.name);
+          setPhone(ep.contactNumber);
+          setTimezone(ep.timezone);
+          setOverallExp(ep.overallExperienceYears);
+          setExpertiseLevel(ep.expertiseLevel);
+          setAvailabilityStatus(ep.availabilityStatus);
+          setBio(ep.bio);
+        })
+        .catch(() => {});
+    };
+    fetchProfile();
+    window.addEventListener('focus', fetchProfile);
+    window.addEventListener('sylvaeval-shifts-updated', fetchProfile);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', fetchProfile);
+      window.removeEventListener('sylvaeval-shifts-updated', fetchProfile);
+    };
   }, [isEvaluator, evaluatorId]);
 
   if (!profileUser) {
@@ -135,7 +148,7 @@ export const ProfilePage: React.FC = () => {
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             {isEvaluator
-              ? 'Manage your evaluator profile, timezone, availability status, technical skillsets, and review your Admin-assigned shift and payroll.'
+              ? 'Manage your evaluator profile, timezone, availability status, technical skillsets, and review your Main Admin-assigned shift and payroll.'
               : 'Manage your profile, timezone, and personal preferences.'}
           </Typography>
         </Box>
@@ -279,15 +292,28 @@ export const ProfilePage: React.FC = () => {
             >
               <Box>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mb: 0.5 }}>
-                  Assigned Working Shift (Set by Admin)
+                  Assigned Working Shift (Set by Main Admin)
                 </Typography>
                 <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  {evalProfile.shiftName || 'Day Shift (IST Standard)'} · {format12h(evalProfile.workingHoursStart)} – {format12h(evalProfile.workingHoursEnd)}
+                  {evalProfile.shiftName || 'Day Shift (IST Standard)'}
+                  {evalProfile.shiftCode ? ` (${evalProfile.shiftCode})` : ''} · {format12h(evalProfile.workingHoursStart)} – {format12h(evalProfile.workingHoursEnd)}
                 </Typography>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6, mt: 1 }}>
-                  {(evalProfile.workingDays || []).map((day) => (
-                    <Chip key={day} size="small" label={day} color="primary" variant="outlined" />
-                  ))}
+                  {(evalProfile.workingDays || []).map((day) => {
+                    const daySlot = evalProfile.dayTimings?.[day as keyof typeof evalProfile.dayTimings];
+                    const customHours =
+                      daySlot &&
+                      (daySlot.start !== evalProfile.workingHoursStart || daySlot.end !== evalProfile.workingHoursEnd);
+                    return (
+                      <Chip
+                        key={day}
+                        size="small"
+                        label={customHours ? `${day} (${format12h(daySlot.start)}–${format12h(daySlot.end)})` : day}
+                        color="primary"
+                        variant="outlined"
+                      />
+                    );
+                  })}
                 </Box>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mt: 1.5, mb: 0.5 }}>
                   Shift Break Times
@@ -310,7 +336,7 @@ export const ProfilePage: React.FC = () => {
 
               <Box>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mb: 0.5 }}>
-                  Payroll Structure (Set by Admin)
+                  Payroll Structure (Set by Main Admin)
                 </Typography>
                 <Chip size="small" label={evalProfile.payrollType || 'Per Evaluation'} color="primary" sx={{ mb: 1, fontWeight: 700 }} />
                 <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 700 }}>
@@ -321,7 +347,7 @@ export const ProfilePage: React.FC = () => {
                     : `${evalProfile.currency} ${Number(evalProfile.ratePerEvaluation || 0).toLocaleString()} / evaluation`}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
-                  Working shifts, break windows, and payroll terms are managed by your Technical Evaluator Admin.
+                  Working shifts, break windows, and payroll terms are fetched from Main Admin profile settings.
                 </Typography>
               </Box>
             </Box>
@@ -344,6 +370,12 @@ export const ProfilePage: React.FC = () => {
           </Button>
         </Box>
       </Paper>
+
+      {isEvaluator && (
+        <Box sx={{ maxWidth: 1020, mt: 3 }}>
+          <SkillsetManagementPage embedded />
+        </Box>
+      )}
 
     </PageTransition>
   );

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Box, Button, Paper, Typography } from '@mui/material';
 import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
@@ -7,12 +7,13 @@ import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlin
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { StatCard } from '../../components/StatCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { EvaluatorProfileDto, InterviewDto } from '../../types';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
 
 export const EvaluatorDashboard: React.FC = () => {
   const { currentUser, evaluatorId } = useAuth();
@@ -21,6 +22,8 @@ export const EvaluatorDashboard: React.FC = () => {
 
   const [profile, setProfile] = useState<EvaluatorProfileDto | null>(null);
   const [interviews, setInterviews] = useState<InterviewDto[]>([]);
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
 
   const loadData = useCallback(async () => {
     try {
@@ -39,13 +42,35 @@ export const EvaluatorDashboard: React.FC = () => {
     void loadData();
   }, [loadData]);
 
-  const upcomingCount = interviews.filter((i) => ['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(i.status)).length;
-  const completedCount = interviews.filter((i) => i.status === 'Completed').length;
-  const openSlotsCount = profile?.slots.filter((s) => s.slotType === 'available').length ?? 0;
+  const evalTz = profile?.timezone || currentUser?.timezone || 'Asia/Kolkata';
+
+  const filteredInterviews = useMemo(() => {
+    return interviews.filter((ev) => {
+      if (!appliedFromDate && !appliedToDate) return true;
+      const dateKey = getLocalDateKey(ev.scheduledStart || ev.requestedAt, ev.timezone || evalTz);
+      if (!dateKey) return false;
+      if (appliedFromDate && dateKey < appliedFromDate) return false;
+      if (appliedToDate && dateKey > appliedToDate) return false;
+      return true;
+    });
+  }, [interviews, appliedFromDate, appliedToDate, evalTz]);
+
+  const upcomingCount = filteredInterviews.filter((i) => ['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(i.status)).length;
+  const completedCount = filteredInterviews.filter((i) => i.status === 'Completed').length;
+  const openSlotsCount =
+    profile?.slots.filter((s) => {
+      if (s.slotType !== 'available') return false;
+      if (!appliedFromDate && !appliedToDate) return true;
+      const dateKey = getLocalDateKey(s.start, s.timezone || evalTz);
+      if (!dateKey) return false;
+      if (appliedFromDate && dateKey < appliedFromDate) return false;
+      if (appliedToDate && dateKey > appliedToDate) return false;
+      return true;
+    }).length ?? 0;
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
             Evaluator Portal — {profile?.name || currentUser?.name}
@@ -54,7 +79,21 @@ export const EvaluatorDashboard: React.FC = () => {
             {profile ? `${profile.employeeId} · ${profile.department} · ${profile.timezone} · Status: ${profile.availabilityStatus}` : 'Manage your profile, availability, and interviews'}
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1.5 }}>
+          <DateRangeFilter
+            autoApply
+            label="Interview Date"
+            appliedFrom={appliedFromDate}
+            appliedTo={appliedToDate}
+            onApply={(from, to) => {
+              setAppliedFromDate(from);
+              setAppliedToDate(to);
+            }}
+            onClear={() => {
+              setAppliedFromDate('');
+              setAppliedToDate('');
+            }}
+          />
           <Button variant="contained" onClick={() => navigate('/calendar')}>
             Calendar & Availability
           </Button>
@@ -62,7 +101,7 @@ export const EvaluatorDashboard: React.FC = () => {
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 2, mb: 3 }}>
-        <StatCard label="Assigned Interviews" value={interviews.length} icon={<AssignmentTurnedInOutlinedIcon fontSize="small" />} onClick={() => navigate('/my-evaluations')} />
+        <StatCard label="Assigned Interviews" value={filteredInterviews.length} icon={<AssignmentTurnedInOutlinedIcon fontSize="small" />} onClick={() => navigate('/my-evaluations')} />
         <StatCard label="Upcoming / Active" value={upcomingCount} icon={<CalendarMonthOutlinedIcon fontSize="small" />} accentTone="pending" onClick={() => navigate('/calendar')} />
         <StatCard label="Completed" value={completedCount} icon={<CheckCircleOutlineIcon fontSize="small" />} accentTone="success" />
         <StatCard label="Open Slots" value={openSlotsCount} icon={<EventAvailableOutlinedIcon fontSize="small" />} onClick={() => navigate('/calendar')} />
@@ -73,10 +112,10 @@ export const EvaluatorDashboard: React.FC = () => {
           Assigned Technical Interviews
         </Typography>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-          {interviews.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">No interviews assigned to you yet.</Typography>
+          {filteredInterviews.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">No interviews assigned in the selected date range.</Typography>
           ) : (
-            interviews.map((ev) => (
+            filteredInterviews.map((ev) => (
               <Box
                 key={ev.id}
                 sx={{

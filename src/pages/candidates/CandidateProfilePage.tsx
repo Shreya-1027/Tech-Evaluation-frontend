@@ -21,6 +21,7 @@ import { WorkflowStepper } from '../../components/WorkflowStepper';
 import { ActivityTimeline } from '../../components/ActivityTimeline';
 import { FileUploadField } from '../../components/FileUploadField';
 import { ReportPreviewModal } from '../../components/ReportPreviewModal';
+import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { PageTransition } from '../../components/PageTransition';
 import { ReportRecord, UserRole } from '../../types';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
@@ -375,11 +376,7 @@ export const CandidateProfilePage: React.FC = () => {
                 </Box>
               ))}
 
-              {candFeedbacks.length === 0 && candReports.length === 0 && (
-                <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-                  No feedback or generated reports available for this candidate yet.
-                </Typography>
-              )}
+              <SubmittedEvaluationOutputs candidateId={candidate.id} compact />
             </Box>
           )}
 

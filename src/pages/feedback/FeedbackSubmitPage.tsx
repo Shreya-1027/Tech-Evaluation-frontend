@@ -26,7 +26,7 @@ import { useToast } from '../../context/ToastContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
-import { interviewsApi } from '../../services/apiClient';
+import { feedbackApi, interviewsApi } from '../../services/apiClient';
 import { RecommendationOption, UserRole } from '../../types';
 import { formatDateOnly } from '../../utils/formatters';
 
@@ -123,6 +123,7 @@ export const FeedbackSubmitPage: React.FC = () => {
   const [areasOfImprovement, setAreasOfImprovement] = useState('');
   const [additionalComments, setAdditionalComments] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
@@ -215,12 +216,35 @@ export const FeedbackSubmitPage: React.FC = () => {
     setConfirmOpen(true);
   };
 
-  const handleFinalSubmit = () => {
+  const handleFinalSubmit = async () => {
     if (!selectedEval || isLocked) return;
-    saveFeedback(selectedEval.id, buildPayload(), false);
-    setConfirmOpen(false);
-    showToast(`Feedback submitted for ${selectedEval.candidateName}`, 'success');
-    navigate('/my-evaluations');
+    setSubmitting(true);
+    try {
+      await feedbackApi.submit(selectedEval.id, {
+        overallRating,
+        recommendation,
+        strengths: strengths.trim(),
+        areasOfImprovement: areasOfImprovement.trim(),
+        additionalComments: additionalComments.trim(),
+        conclusion: recommendation,
+        ratings: [
+          { skillName: 'Technical Skills', rating: technicalSkills, remarks: '' },
+          { skillName: 'Problem-Solving Ability', rating: problemSolving, remarks: '' },
+          { skillName: 'Communication Skills', rating: communication, remarks: '' },
+          { skillName: 'Relevant Experience', rating: relevantExperience, remarks: '' },
+          { skillName: 'Technical Knowledge', rating: technicalKnowledge, remarks: '' },
+        ],
+      });
+      saveFeedback(selectedEval.id, buildPayload(), false);
+      setConfirmOpen(false);
+      showToast(`Feedback submitted to Tech Evaluator Admin for ${selectedEval.candidateName}`, 'success');
+      navigate('/my-evaluations');
+    } catch (err) {
+      setConfirmOpen(false);
+      showToast(err instanceof Error ? err.message : 'Failed to submit feedback to backend', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const ratingRows = [
@@ -501,7 +525,7 @@ export const FeedbackSubmitPage: React.FC = () => {
             <Button variant="outlined" onClick={handleSaveDraft}>
               Save as Draft
             </Button>
-            <Button variant="contained" onClick={handleOpenSubmitConfirm}>
+            <Button variant="contained" disabled={submitting} onClick={handleOpenSubmitConfirm}>
               Submit Feedback
             </Button>
           </Box>
@@ -512,9 +536,11 @@ export const FeedbackSubmitPage: React.FC = () => {
         open={confirmOpen}
         title="Confirm Final Feedback Submission"
         description={`Submit feedback for ${selectedEval?.candidateName} with recommendation "${recommendation}" (${overallRating}/5.0)? It will enter reviewer approval.`}
-        confirmLabel="Submit Feedback"
-        onConfirm={handleFinalSubmit}
-        onCancel={() => setConfirmOpen(false)}
+        confirmLabel={submitting ? 'Submitting...' : 'Submit Feedback'}
+        onConfirm={() => void handleFinalSubmit()}
+        onCancel={() => {
+          if (!submitting) setConfirmOpen(false);
+        }}
       />
     </PageTransition>
   );

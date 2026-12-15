@@ -25,6 +25,7 @@ import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useAppState } from '../../context/AppStateContext';
 import { useAppTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { PageTransition } from '../../components/PageTransition';
@@ -39,6 +40,7 @@ import {
   EvaluatorAvailabilityStatus,
   EvaluatorProfileDto,
   MeetingPlatformType,
+  ShiftBreakTimeDto,
   UserRole,
 } from '../../types';
 import { ALL_TIMEZONES, formatDateTime, getLocalDateKey as getTimezoneDateKey } from '../../utils/formatters';
@@ -533,6 +535,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
 
 export const SchedulingCalendarPage: React.FC = () => {
   const { currentUser, evaluatorId } = useAuth();
+  const { feedbacks, techEvaluationSheets } = useAppState();
   const { tokens } = useAppTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -552,7 +555,7 @@ export const SchedulingCalendarPage: React.FC = () => {
       workingHoursStart?: string;
       workingHoursEnd?: string;
       shiftName?: string;
-      breakTimes?: Array<{ id: string; label: string; startTime: string; endTime: string }>;
+      breakTimes?: ShiftBreakTimeDto[];
       timezone: string;
     }>
   >([]);
@@ -595,6 +598,7 @@ export const SchedulingCalendarPage: React.FC = () => {
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventDto | null>(null);
   const mainCalendarRef = useRef<React.ComponentRef<typeof FullCalendar> | null>(null);
   const pendingDaySelectRef = useRef(false);
+  const timezoneManuallySetRef = useRef(false);
   const [rescheduleMode, setRescheduleMode] = useState(false);
   const [newDate, setNewDate] = useState('2026-12-12');
   const [newStart, setNewStart] = useState('10:00');
@@ -620,6 +624,9 @@ export const SchedulingCalendarPage: React.FC = () => {
       setClients(clRes.clients);
       if (evRes?.evaluator) {
         setEvaluatorProfile(evRes.evaluator);
+        if (!timezoneManuallySetRef.current && evRes.evaluator.timezone) {
+          setTimezone(evRes.evaluator.timezone);
+        }
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load calendar', 'error');
@@ -628,6 +635,15 @@ export const SchedulingCalendarPage: React.FC = () => {
 
   useEffect(() => {
     void loadCalendar();
+    const refresh = () => {
+      void loadCalendar();
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('sylvaeval-shifts-updated', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('sylvaeval-shifts-updated', refresh);
+    };
   }, [loadCalendar]);
 
   const calendarEvents = useMemo(() => {
@@ -720,6 +736,7 @@ export const SchedulingCalendarPage: React.FC = () => {
         );
         if (!breakSource.workingDays.includes(weekdayName)) continue;
         for (const brk of breakSource.breakTimes) {
+          if (brk.days?.length && !brk.days.includes(weekdayName)) continue;
           const bStartIso = zonedDateTimeToIso(dayKey, brk.startTime, breakSource.timezone);
           const bEndIso = zonedDateTimeToIso(dayKey, brk.endTime, breakSource.timezone);
           breakEvents.push({
@@ -837,48 +854,63 @@ export const SchedulingCalendarPage: React.FC = () => {
       const mm = clamped % 60;
       return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`;
     };
-    const getZonedMinutes = (iso: string): number | null => {
-      try {
-        const parts = new Intl.DateTimeFormat('en-US', {
-          timeZone: timezone === 'UTC' ? 'UTC' : timezone,
-          hour12: false,
-          hour: '2-digit',
-          minute: '2-digit',
-        }).formatToParts(new Date(iso));
-        const h = Number(parts.find((p) => p.type === 'hour')?.value);
-        const m = Number(parts.find((p) => p.type === 'minute')?.value);
-        if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
-        return (h === 24 ? 0 : h) * 60 + m;
-      } catch {
-        return null;
+
+    const defaultStart = parseHm(evaluatorProfile?.workingHoursStart || '09:30', 9 * 60 + 30);
+    const defaultEnd = parseHm(evaluatorProfile?.workingHoursEnd || '18:30', 18 * 60 + 30);
+    const targetDayKey = dateFilter || focusedDay;
+    const focusedWeekday = targetDayKey
+      ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long' }).format(
+          new Date(`${targetDayKey}T12:00:00.000Z`)
+        )
+      : '';
+
+    let minMins = defaultStart;
+    let maxMins = defaultEnd;
+
+    const dayTimings = evaluatorProfile?.dayTimings;
+    const activeWeekly = (evaluatorProfile?.weeklyAvailability || []).filter((d) => d.isAvailable);
+
+    if (activeCalendarView === 'timeGridDay' && focusedWeekday) {
+      const dayTiming = dayTimings?.[focusedWeekday as keyof typeof dayTimings];
+      const weeklyEntry = activeWeekly.find((d) => d.dayOfWeek === focusedWeekday);
+      if (dayTiming?.enabled) {
+        minMins = parseHm(dayTiming.start, defaultStart);
+        maxMins = parseHm(dayTiming.end, defaultEnd);
+      } else if (weeklyEntry) {
+        minMins = parseHm(weeklyEntry.startTime, defaultStart);
+        maxMins = parseHm(weeklyEntry.endTime, defaultEnd);
       }
-    };
+    } else if (dayTimings) {
+      const enabledDays = Object.values(dayTimings).filter((d) => d?.enabled);
+      if (enabledDays.length > 0) {
+        minMins = Math.min(...enabledDays.map((d) => parseHm(d.start, defaultStart)));
+        maxMins = Math.max(...enabledDays.map((d) => parseHm(d.end, defaultEnd)));
+      }
+    } else if (activeWeekly.length > 0) {
+      minMins = Math.min(...activeWeekly.map((d) => parseHm(d.startTime, defaultStart)));
+      maxMins = Math.max(...activeWeekly.map((d) => parseHm(d.endTime, defaultEnd)));
+    }
 
-    const activeDays = (evaluatorProfile?.weeklyAvailability || []).filter((d) => d.isAvailable);
-    let minMins =
-      activeDays.length > 0
-        ? Math.min(...activeDays.map((d) => parseHm(d.startTime, 9 * 60 + 30)))
-        : parseHm(evaluatorProfile?.workingHoursStart || '09:30', 9 * 60 + 30);
-    let maxMins =
-      activeDays.length > 0
-        ? Math.max(...activeDays.map((d) => parseHm(d.endTime, 18 * 60 + 30)))
-        : parseHm(evaluatorProfile?.workingHoursEnd || '18:30', 18 * 60 + 30);
-
-    // Ensure timed interviews/meetings outside nominal shift remain visible
-    if (isEvaluator) {
-      for (const ev of calendarEvents) {
-        const sMins = getZonedMinutes(ev.start);
-        const eMins = getZonedMinutes(ev.end);
-        if (sMins !== null && eMins !== null && !(sMins === 0 && eMins >= 23 * 60 + 55)) {
-          if (sMins < minMins) minMins = sMins;
-          if (eMins > maxMins && eMins > sMins) maxMins = eMins;
-        }
+    // Ensure assigned shift break windows are within visible shift grid bounds
+    const relevantBreaks = (evaluatorProfile?.breakTimes || []).filter(
+      (brk) =>
+        activeCalendarView !== 'timeGridDay' ||
+        !focusedWeekday ||
+        !brk.days?.length ||
+        brk.days.includes(focusedWeekday)
+    );
+    for (const brk of relevantBreaks) {
+      const bStart = parseHm(brk.startTime, minMins);
+      const bEnd = parseHm(brk.endTime, maxMins);
+      if (bEnd > bStart) {
+        if (bStart < minMins) minMins = bStart;
+        if (bEnd > maxMins) maxMins = bEnd;
       }
     }
 
     if (maxMins <= minMins) maxMins = Math.min(24 * 60, minMins + 60);
     return { slotMinTime: toHms(minMins), slotMaxTime: toHms(maxMins) };
-  }, [evaluatorProfile, isEvaluator, calendarEvents, timezone]);
+  }, [evaluatorProfile, activeCalendarView, dateFilter, focusedDay]);
 
   const handleQuickStatusChange = async (nextStatus: EvaluatorAvailabilityStatus) => {
     if (!evaluatorId) return;
@@ -906,8 +938,13 @@ export const SchedulingCalendarPage: React.FC = () => {
     setBlockTitleCustom(false);
     setBlockStartDate(defaultDay);
     setBlockEndDate(defaultDay);
-    setBlockStartTime('10:00');
-    setBlockEndTime('11:00');
+    const shiftStart = evaluatorProfile?.workingHoursStart || '09:30';
+    const [sh, sm] = shiftStart.split(':').map(Number);
+    const defaultStartMins = Number.isFinite(sh) && Number.isFinite(sm) ? sh * 60 + sm : 9 * 60 + 30;
+    const defaultEndMins = Math.min(23 * 60 + 59, defaultStartMins + 60);
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    setBlockStartTime(`${pad2(Math.floor(defaultStartMins / 60))}:${pad2(defaultStartMins % 60)}`);
+    setBlockEndTime(`${pad2(Math.floor(defaultEndMins / 60))}:${pad2(defaultEndMins % 60)}`);
     setBlockReason('');
     setBlockError(null);
     setBlockDialogOpen(true);
@@ -1193,7 +1230,7 @@ export const SchedulingCalendarPage: React.FC = () => {
             />
           )}
 
-          <TextField select size="small" label="Timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} sx={{ minWidth: 195 }}>
+          <TextField select size="small" label="Timezone" value={timezone} onChange={(e) => { timezoneManuallySetRef.current = true; setTimezone(e.target.value); }} sx={{ minWidth: 195 }}>
             {ALL_TIMEZONES.map((tz) => (
               <MenuItem key={tz.iana} value={tz.iana}>{tz.label}</MenuItem>
             ))}
@@ -1343,6 +1380,7 @@ export const SchedulingCalendarPage: React.FC = () => {
             }}
             slotMinTime={isEvaluator ? evaluatorShiftBounds.slotMinTime : undefined}
             slotMaxTime={isEvaluator ? evaluatorShiftBounds.slotMaxTime : undefined}
+            scrollTime={isEvaluator ? evaluatorShiftBounds.slotMinTime : undefined}
             slotEventOverlap={isEvaluator ? false : undefined}
             dayMaxEvents={isEvaluator ? false : undefined}
             expandRows={isEvaluator ? true : undefined}
@@ -1482,6 +1520,15 @@ export const SchedulingCalendarPage: React.FC = () => {
               <DialogContent dividers>
                 <CandidateInterviewDetails
                   compact
+                  isSubmittedToAdmin={
+                    techEvaluationSheets.some((s) => s.evaluationId === selectedEvent.interviewId && s.status === 'Submitted') ||
+                    feedbacks.some((f) => f.evaluationId === selectedEvent.interviewId && f.status !== 'Draft')
+                  }
+                  onJoinInterview={async (intId) => {
+                    const res = await interviewsApi.start(intId);
+                    setSelectedEvent((prev) => (prev ? { ...prev, status: res.interview.status } : prev));
+                    await loadCalendar();
+                  }}
                   data={{
                     interviewId: selectedEvent.interviewId,
                     candidateName: selectedEvent.candidateName || selectedEvent.title,

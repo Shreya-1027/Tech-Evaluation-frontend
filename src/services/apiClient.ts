@@ -142,15 +142,49 @@ export const authApi = {
 
 export const evaluatorsApi = {
   list: () => apiFetch<{ evaluators: EvaluatorProfileDto[] }>('/evaluators'),
-  listShifts: () => apiFetch<{ shifts: WorkingShiftDto[] }>('/evaluators/shifts'),
+  listShifts: (options?: { includeInactive?: boolean }) =>
+    apiFetch<{ shifts: WorkingShiftDto[] }>(
+      `/evaluators/shifts${options?.includeInactive ? '?includeInactive=true' : ''}`
+    ),
   createShift: (payload: {
+    code?: string;
     name: string;
-    startTime: string;
-    endTime: string;
-    workingDays: string[];
-    breakTimes: Array<{ label: string; startTime: string; endTime: string }>;
+    market?: string;
+    startTime?: string;
+    endTime?: string;
+    workingDays?: string[];
+    dayTimings?: Record<string, unknown>;
+    days?: Record<string, unknown>;
+    breakTimes?: Array<Record<string, unknown>>;
+    breaks?: Array<Record<string, unknown>>;
     timezone?: string;
+    active?: boolean;
   }) => apiFetch<{ shift: WorkingShiftDto }>('/evaluators/shifts', { method: 'POST', body: JSON.stringify(payload) }),
+  updateShift: (
+    shiftId: string,
+    payload: {
+      code?: string;
+      name: string;
+      market?: string;
+      startTime?: string;
+      endTime?: string;
+      workingDays?: string[];
+      dayTimings?: Record<string, unknown>;
+      days?: Record<string, unknown>;
+      breakTimes?: Array<Record<string, unknown>>;
+      breaks?: Array<Record<string, unknown>>;
+      timezone?: string;
+      active?: boolean;
+    }
+  ) =>
+    apiFetch<{ shift: WorkingShiftDto }>(`/evaluators/shifts/${encodeURIComponent(shiftId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteShift: (shiftId: string) =>
+    apiFetch<{ ok: boolean }>(`/evaluators/shifts/${encodeURIComponent(shiftId)}`, {
+      method: 'DELETE',
+    }),
   setActive: (id: string, active: boolean) =>
     apiFetch<{ evaluator: EvaluatorProfileDto }>(`/evaluators/${encodeURIComponent(id)}/active`, {
       method: 'PATCH',

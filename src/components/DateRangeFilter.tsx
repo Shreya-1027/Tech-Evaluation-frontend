@@ -5,6 +5,7 @@ interface DateRangeFilterProps {
   appliedFrom?: string;
   appliedTo?: string;
   label?: string;
+  autoApply?: boolean;
   onApply: (from: string, to: string) => void;
   onClear: () => void;
 }
@@ -13,6 +14,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   appliedFrom = '',
   appliedTo = '',
   label = 'Date Range',
+  autoApply = false,
   onApply,
   onClear,
 }) => {
@@ -25,13 +27,19 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
     setTo(appliedTo);
   }, [appliedFrom, appliedTo]);
 
-  const apply = () => {
-    if (from && to && from > to) {
+  const validateAndSync = (nextFrom: string, nextTo: string, triggerApply: boolean) => {
+    if (nextFrom && nextTo && nextFrom > nextTo) {
       setError('From Date cannot be later than To Date.');
       return;
     }
     setError('');
-    onApply(from, to);
+    if (triggerApply) {
+      onApply(nextFrom, nextTo);
+    }
+  };
+
+  const apply = () => {
+    validateAndSync(from, to, true);
   };
 
   const clear = () => {
@@ -42,7 +50,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   };
 
   return (
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1 }}>
       {label && (
         <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
           {label}
@@ -53,7 +61,11 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
         type="date"
         label="From Date"
         value={from}
-        onChange={(e) => setFrom(e.target.value)}
+        onChange={(e) => {
+          const nextFrom = e.target.value;
+          setFrom(nextFrom);
+          if (autoApply) validateAndSync(nextFrom, to, true);
+        }}
         slotProps={{ inputLabel: { shrink: true } }}
         sx={{ minWidth: 145 }}
       />
@@ -62,12 +74,22 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
         type="date"
         label="To Date"
         value={to}
-        onChange={(e) => setTo(e.target.value)}
+        onChange={(e) => {
+          const nextTo = e.target.value;
+          setTo(nextTo);
+          if (autoApply) validateAndSync(from, nextTo, true);
+        }}
         slotProps={{ inputLabel: { shrink: true } }}
         sx={{ minWidth: 145 }}
       />
-      <Button size="small" variant="contained" onClick={apply}>Apply Filter</Button>
-      <Button size="small" variant="text" onClick={clear} disabled={!from && !to}>Clear Filter</Button>
+      {!autoApply && (
+        <Button size="small" variant="contained" onClick={apply}>
+          Apply Filter
+        </Button>
+      )}
+      <Button size="small" variant={autoApply ? 'outlined' : 'text'} onClick={clear} disabled={!from && !to}>
+        Clear Filter
+      </Button>
       {error && (
         <Alert severity="error" sx={{ py: 0, width: '100%' }}>
           {error}

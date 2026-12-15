@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -14,6 +14,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import EventRepeatOutlinedIcon from '@mui/icons-material/EventRepeatOutlined';
@@ -21,6 +22,7 @@ import LaunchOutlinedIcon from '@mui/icons-material/LaunchOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
 import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import WorkOutlineOutlinedIcon from '@mui/icons-material/WorkOutlineOutlined';
 import { useNavigate } from 'react-router-dom';
 import { StatusBadge } from './StatusBadge';
@@ -69,6 +71,8 @@ export interface CandidateInterviewDetailData {
 interface CandidateInterviewDetailsProps {
   data: CandidateInterviewDetailData;
   displayTimezone?: string;
+  isSubmittedToAdmin?: boolean;
+  onJoinInterview?: (interviewId: string) => Promise<void>;
   onRequestSwap: (interviewId: string, reason: string) => Promise<void>;
   onRequestReschedule?: (interviewId: string, reason?: string) => Promise<void>;
   compact?: boolean;
@@ -77,6 +81,8 @@ interface CandidateInterviewDetailsProps {
 export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps> = ({
   data,
   displayTimezone,
+  isSubmittedToAdmin = false,
+  onJoinInterview,
   onRequestSwap,
   onRequestReschedule,
   compact = false,
@@ -87,6 +93,18 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
   const [swapReason, setSwapReason] = useState('');
   const [submittingSwap, setSubmittingSwap] = useState(false);
   const [rescheduleSent, setRescheduleSent] = useState(false);
+  const [pdfPreview, setPdfPreview] = useState<{ title: string; filename: string; url: string; bytes: Uint8Array } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pdfPreview?.url) URL.revokeObjectURL(pdfPreview.url);
+    };
+  }, [pdfPreview?.url]);
+
+  const closePdfPreview = () => {
+    if (pdfPreview?.url) URL.revokeObjectURL(pdfPreview.url);
+    setPdfPreview(null);
+  };
 
   const tz = displayTimezone || data.timezone || 'Asia/Kolkata';
   const effectiveLink = data.meetingLink || data.recruiterInviteLink || null;
@@ -94,7 +112,13 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
     !['Completed', 'Cancelled'].includes(data.status) &&
     data.swapRequest?.status !== 'Pending Admin Review';
 
-  const handleDownloadResumePdf = () => {
+  const handleJoinClick = () => {
+    if (onJoinInterview && ['Scheduled', 'Upcoming', 'Rescheduled'].includes(data.status)) {
+      void onJoinInterview(data.interviewId);
+    }
+  };
+
+  const getResumePdfPayload = () => {
     const pdfBytes = buildCandidateResumePdfBytes({
       candidateName: data.candidateName,
       appliedPosition: data.appliedPosition,
@@ -105,10 +129,10 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
       resumeText: data.resumeText,
     });
     const baseName = (data.resumeName || `${data.candidateName.replace(/\s+/g, '_')}_Resume`).replace(/\.[^.]+$/, '');
-    triggerPdfDownload(pdfBytes, `${baseName}.pdf`);
+    return { bytes: pdfBytes, filename: `${baseName}.pdf`, title: `Candidate Resume — ${data.candidateName}` };
   };
 
-  const handleDownloadJdPdf = () => {
+  const getJdPdfPayload = () => {
     const pdfBytes = buildJobDescriptionPdfBytes({
       candidateName: data.candidateName,
       appliedPosition: data.appliedPosition,
@@ -118,7 +142,32 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
       instructions: data.instructions,
     });
     const safeRole = data.appliedPosition.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
-    triggerPdfDownload(pdfBytes, `${safeRole || 'Job_Description'}_${data.clientName.replace(/[^a-zA-Z0-9]+/g, '_')}_JD.pdf`);
+    return {
+      bytes: pdfBytes,
+      filename: `${safeRole || 'Job_Description'}_${data.clientName.replace(/[^a-zA-Z0-9]+/g, '_')}_JD.pdf`,
+      title: `Job Description — ${data.appliedPosition} (${data.clientName})`,
+    };
+  };
+
+  const openPdfPreview = (payload: { bytes: Uint8Array; filename: string; title: string }) => {
+    if (pdfPreview?.url) URL.revokeObjectURL(pdfPreview.url);
+    const blob = new Blob([new Uint8Array(payload.bytes)], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    setPdfPreview({ ...payload, url });
+  };
+
+  const handleViewResumePdf = () => openPdfPreview(getResumePdfPayload());
+
+  const handleDownloadResumePdf = () => {
+    const { bytes, filename } = getResumePdfPayload();
+    triggerPdfDownload(bytes, filename);
+  };
+
+  const handleViewJdPdf = () => openPdfPreview(getJdPdfPayload());
+
+  const handleDownloadJdPdf = () => {
+    const { bytes, filename } = getJdPdfPayload();
+    triggerPdfDownload(bytes, filename);
   };
 
   const handleSubmitSwap = async (e: React.FormEvent) => {
@@ -190,24 +239,63 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
           sx={{
             p: 2,
             borderRadius: '10px',
-            backgroundColor:
-              data.completionOutcome === 'Incomplete' ? 'var(--color-pending-soft)' : 'var(--color-success-soft)',
-            borderColor:
-              data.completionOutcome === 'Incomplete' ? 'var(--color-pending-border)' : 'var(--color-success-border)',
+            backgroundColor: isSubmittedToAdmin ? 'var(--color-success-soft)' : 'var(--color-pending-soft)',
+            borderColor: isSubmittedToAdmin ? 'var(--color-success-border)' : 'var(--color-pending-border)',
           }}
         >
-          <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
-            {data.completionOutcome === 'Incomplete'
-              ? `Incompleted${data.incompleteReason ? ` — ${data.incompleteReason}` : ''}`
-              : `Completed Successfully${data.candidateDecision ? ` · Candidate ${data.candidateDecision}` : ''}`}
-          </Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.5 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+              {data.completionOutcome === 'Incomplete'
+                ? `Incompleted${data.incompleteReason ? ` — ${data.incompleteReason}` : ''}`
+                : `Completed Successfully${data.candidateDecision ? ` · Candidate ${data.candidateDecision}` : ''}`}
+            </Typography>
+            <Chip
+              size="small"
+              icon={
+                isSubmittedToAdmin ? (
+                  <CheckCircleOutlineIcon fontSize="small" />
+                ) : (
+                  <Box
+                    component="span"
+                    sx={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      backgroundColor: 'var(--color-pending)',
+                      ml: '8px !important',
+                    }}
+                  />
+                )
+              }
+              variant="outlined"
+              label={isSubmittedToAdmin ? 'Submitted to Tech Evaluator Admin' : 'Pending Submission to Tech Evaluator Admin'}
+              sx={
+                isSubmittedToAdmin
+                  ? {
+                      fontWeight: 700,
+                      backgroundColor: 'var(--color-success-soft)',
+                      borderColor: 'var(--color-success-border)',
+                      color: 'var(--color-success-text)',
+                      '& .MuiChip-icon': { color: 'var(--color-success-text)' },
+                    }
+                  : {
+                      fontWeight: 600,
+                      backgroundColor: 'var(--color-pending-soft)',
+                      borderColor: 'var(--color-pending-border)',
+                      color: 'var(--color-pending-text)',
+                    }
+              }
+            />
+          </Box>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-            {data.completionOutcome === 'Incomplete'
+            {isSubmittedToAdmin
+              ? 'Evaluation submission has been sent to the Technical Evaluator Admin.'
+              : data.completionOutcome === 'Incomplete'
               ? 'Next step: Submit Feedback with incomplete interview details (or request reschedule).'
               : data.candidateDecision === 'Selected'
-              ? 'Next step: Fill Technical Evaluation Sheet for the selected candidate.'
+              ? 'Next step: Fill & submit Technical Evaluation Sheet to the Tech Evaluator Admin.'
               : data.candidateDecision === 'Rejected'
-              ? 'Next step: Submit Feedback for the rejected candidate.'
+              ? 'Next step: Submit Feedback to the Tech Evaluator Admin.'
               : 'Next steps: Fill Technical Evaluation Sheet (if selected) or Submit Feedback.'}
           </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
@@ -302,6 +390,7 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
                 href={effectiveLink}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={handleJoinClick}
                 variant="body2"
                 sx={{
                   fontWeight: 600,
@@ -327,6 +416,7 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
               href={effectiveLink}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={handleJoinClick}
               sx={{ flexShrink: 0 }}
             >
               Join Interview
@@ -370,14 +460,24 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
                     {data.appliedPosition} · {data.clientName}
                   </Typography>
                 </Box>
-                <Button
-                  size="small"
-                  variant="contained"
-                  startIcon={<DownloadOutlinedIcon fontSize="small" />}
-                  onClick={handleDownloadJdPdf}
-                >
-                  Download JD (PDF)
-                </Button>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+                    onClick={handleViewJdPdf}
+                  >
+                    View JD (PDF)
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    startIcon={<DownloadOutlinedIcon fontSize="small" />}
+                    onClick={handleDownloadJdPdf}
+                  >
+                    Download JD (PDF)
+                  </Button>
+                </Box>
               </Box>
               <Typography variant="body2" sx={{ lineHeight: 1.65, whiteSpace: 'pre-line', mb: 1.5 }}>
                 {data.jobDescription || data.instructions || 'No job description provided.'}
@@ -408,14 +508,24 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
                     {data.candidatePhone ? ` · ${data.candidatePhone}` : ''}
                   </Typography>
                 </Box>
-                <Button
-                  size="small"
-                  variant="contained"
-                  startIcon={<DownloadOutlinedIcon fontSize="small" />}
-                  onClick={handleDownloadResumePdf}
-                >
-                  Download Resume (PDF)
-                </Button>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+                    onClick={handleViewResumePdf}
+                  >
+                    View Resume (PDF)
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    startIcon={<DownloadOutlinedIcon fontSize="small" />}
+                    onClick={handleDownloadResumePdf}
+                  >
+                    Download Resume (PDF)
+                  </Button>
+                </Box>
               </Box>
               <Paper
                 variant="outlined"
@@ -456,6 +566,37 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
             </Button>
           </DialogActions>
         </form>
+      </Dialog>
+
+      {/* PDF Document Preview Dialog */}
+      <Dialog open={Boolean(pdfPreview)} onClose={closePdfPreview} maxWidth="md" fullWidth>
+        {pdfPreview && (
+          <>
+            <DialogTitle sx={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+              <span>{pdfPreview.title}</span>
+              <Typography variant="caption" color="text.secondary" className="font-mono-tabular">
+                {pdfPreview.filename}
+              </Typography>
+            </DialogTitle>
+            <DialogContent dividers sx={{ p: 0, height: '72vh' }}>
+              <iframe
+                src={pdfPreview.url}
+                title={pdfPreview.title}
+                style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+              />
+            </DialogContent>
+            <DialogActions sx={{ px: 3, py: 2 }}>
+              <Button onClick={closePdfPreview}>Close</Button>
+              <Button
+                variant="contained"
+                startIcon={<DownloadOutlinedIcon fontSize="small" />}
+                onClick={() => triggerPdfDownload(pdfPreview.bytes, pdfPreview.filename)}
+              >
+                Download PDF
+              </Button>
+            </DialogActions>
+          </>
+        )}
       </Dialog>
     </Box>
   );

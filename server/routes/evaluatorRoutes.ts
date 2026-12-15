@@ -12,7 +12,96 @@ import { assignAndScheduleInterview, validateEvaluatorSlot } from '../services/s
 
 export const evaluatorRouter = express.Router();
 
-const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+
+type ShiftDayTimingShape = { enabled: boolean; start: string; end: string; type: 'Full Day' | 'Half Day' };
+type ShiftBreakShape = {
+  id: string;
+  label: string;
+  name?: string;
+  startTime: string;
+  endTime: string;
+  type?: 'Lunch' | 'Tea' | 'Other';
+  days?: string[];
+};
+
+function buildDefaultDayTimings(
+  workingDays: string[],
+  startTime: string,
+  endTime: string,
+  existing?: Record<string, ShiftDayTimingShape>
+): Record<string, ShiftDayTimingShape> {
+  return Object.fromEntries(
+    ALL_DAYS.map((day) => {
+      const prev = existing?.[day];
+      if (prev && typeof prev.start === 'string' && typeof prev.end === 'string') {
+        return [
+          day,
+          {
+            enabled: Boolean(prev.enabled),
+            start: prev.start,
+            end: prev.end,
+            type: prev.type === 'Half Day' ? 'Half Day' : 'Full Day',
+          },
+        ];
+      }
+      return [
+        day,
+        {
+          enabled: workingDays.includes(day),
+          start: startTime || '09:30',
+          end: endTime || '18:30',
+          type: 'Full Day',
+        },
+      ];
+    })
+  );
+}
+
+function normalizeBreaks(raw: unknown, fallbackDays: string[]): ShiftBreakShape[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((b, idx) => {
+    const item = b as Record<string, unknown>;
+    const label = String(item.label || item.name || `Break ${idx + 1}`).trim();
+    const startTime = String(item.startTime || item.start || '13:00');
+    const endTime = String(item.endTime || item.end || '13:30');
+    const type = item.type === 'Lunch' || item.type === 'Tea' || item.type === 'Other' ? item.type : 'Other';
+    const days = Array.isArray(item.days) && item.days.length ? item.days.map(String) : fallbackDays;
+    return {
+      id: String(item.id || `BRK-${idx + 1}`),
+      label,
+      name: label,
+      startTime,
+      endTime,
+      type,
+      days,
+    };
+  });
+}
+
+function mapShiftRow(s: Record<string, unknown>) {
+  const workingDays = JSON.parse(String(s.working_days_json || '[]')) as string[];
+  const startTime = String(s.start_time || '09:30');
+  const endTime = String(s.end_time || '18:30');
+  const rawDayTimings = JSON.parse(String(s.day_timings_json || '{}')) as Record<string, ShiftDayTimingShape>;
+  const dayTimings = buildDefaultDayTimings(workingDays, startTime, endTime, rawDayTimings);
+  const rawBreaks = JSON.parse(String(s.break_times_json || '[]'));
+  const breakTimes = normalizeBreaks(rawBreaks, workingDays);
+
+  return {
+    id: String(s.id),
+    code: String(s.code || ''),
+    name: String(s.name),
+    market: String(s.market || 'Domestic'),
+    startTime,
+    endTime,
+    workingDays,
+    dayTimings,
+    breakTimes,
+    timezone: String(s.timezone || 'Asia/Kolkata'),
+    active: Boolean(s.active ?? 1),
+  };
+}
 
 function hydrateEvaluator(evaluatorId: string) {
   const db = getDb();
@@ -20,6 +109,11 @@ function hydrateEvaluator(evaluatorId: string) {
     | Record<string, unknown>
     | undefined;
   if (!row) return null;
+
+  const shiftRow = row.shift_id
+    ? (db.prepare('SELECT * FROM working_shifts WHERE id = ?').get(String(row.shift_id)) as Record<string, unknown> | undefined)
+    : undefined;
+  const liveShift = shiftRow ? mapShiftRow(shiftRow) : null;
 
   const skillsets = db
     .prepare(
@@ -41,6 +135,13 @@ function hydrateEvaluator(evaluatorId: string) {
     .prepare('SELECT * FROM evaluator_blocked_slots WHERE evaluator_id = ? ORDER BY start_iso ASC')
     .all(evaluatorId) as Array<Record<string, unknown>>;
 
+  const resolvedWorkingDays = liveShift ? liveShift.workingDays : (JSON.parse(String(row.working_days_json || '[]')) as string[]);
+  const resolvedStart = liveShift ? liveShift.startTime : String(row.working_hours_start);
+  const resolvedEnd = liveShift ? liveShift.endTime : String(row.working_hours_end);
+  const resolvedBreaks = liveShift
+    ? liveShift.breakTimes
+    : normalizeBreaks(JSON.parse(String(row.break_times_json || '[]')), resolvedWorkingDays);
+
   return {
     id: String(row.id),
     createdAt: row.created_at ? String(row.created_at) : undefined,
@@ -54,7 +155,7 @@ function hydrateEvaluator(evaluatorId: string) {
     team: String(row.team),
     market: String(row.market),
     employmentType: String(row.employment_type || 'Full-Time'),
-    workingShift: String(row.working_shift || 'Domestic Day Shift'),
+    workingShift: liveShift ? liveShift.name : String(row.working_shift || 'Domestic Day Shift'),
     highestQualification: String(row.highest_qualification || ''),
     specialization: String(row.specialization || ''),
     certifications: JSON.parse(String(row.certifications_json || '[]')),
@@ -63,12 +164,14 @@ function hydrateEvaluator(evaluatorId: string) {
     timezone: String(row.timezone),
     overallExperienceYears: Number(row.overall_experience_years),
     expertiseLevel: String(row.expertise_level),
-    workingDays: JSON.parse(String(row.working_days_json || '[]')),
-    workingHoursStart: String(row.working_hours_start),
-    workingHoursEnd: String(row.working_hours_end),
+    workingDays: resolvedWorkingDays,
+    workingHoursStart: resolvedStart,
+    workingHoursEnd: resolvedEnd,
     shiftId: row.shift_id ? String(row.shift_id) : null,
-    shiftName: String(row.shift_name || 'Day Shift (IST Standard)'),
-    breakTimes: JSON.parse(String(row.break_times_json || '[]')),
+    shiftCode: liveShift?.code || undefined,
+    shiftName: liveShift ? liveShift.name : String(row.shift_name || 'Day Shift (IST Standard)'),
+    dayTimings: liveShift?.dayTimings,
+    breakTimes: resolvedBreaks,
     availabilityStatus: String(row.availability_status),
     maxWeeklyLoad: Number(row.max_weekly_load),
     currentLoad: Number(row.current_load),
@@ -140,56 +243,236 @@ evaluatorRouter.get('/', requireAuth, (req, res) => {
   res.json({ evaluators });
 });
 
-// Shift presets available for Admin assignment (placed before /:id)
-evaluatorRouter.get('/shifts', requireAuth, (_req, res) => {
+// Shift presets managed by Main Admin (placed before /:id)
+evaluatorRouter.get('/shifts', requireAuth, (req, res) => {
+  const includeInactive = req.query.includeInactive === 'true';
   const db = getDb();
-  const rows = db
-    .prepare('SELECT * FROM working_shifts WHERE active = 1 ORDER BY start_time ASC')
-    .all() as Array<Record<string, unknown>>;
+  const rows = (
+    includeInactive
+      ? db.prepare('SELECT * FROM working_shifts ORDER BY active DESC, start_time ASC').all()
+      : db.prepare('SELECT * FROM working_shifts WHERE active = 1 ORDER BY start_time ASC').all()
+  ) as Array<Record<string, unknown>>;
   res.json({
-    shifts: rows.map((s) => ({
-      id: String(s.id),
-      name: String(s.name),
-      startTime: String(s.start_time),
-      endTime: String(s.end_time),
-      workingDays: JSON.parse(String(s.working_days_json || '[]')),
-      breakTimes: JSON.parse(String(s.break_times_json || '[]')),
-      timezone: String(s.timezone),
-    })),
+    shifts: rows.map(mapShiftRow),
   });
 });
 
-evaluatorRouter.post('/shifts', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMIN'), (req, res) => {
-  const { name, startTime, endTime, workingDays, breakTimes, timezone } = req.body as {
-    name?: string;
-    startTime?: string;
-    endTime?: string;
-    workingDays?: string[];
-    breakTimes?: Array<{ id?: string; label: string; startTime: string; endTime: string }>;
-    timezone?: string;
-  };
-  if (!name?.trim() || !startTime || !endTime) {
+function parseShiftBody(body: Record<string, unknown>) {
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+  const market = typeof body.market === 'string' && body.market.trim() ? body.market.trim() : 'Domestic';
+  const timezone = typeof body.timezone === 'string' && body.timezone.trim() ? body.timezone.trim() : 'Asia/Kolkata';
+  const active = body.active !== undefined ? Boolean(body.active) : true;
+
+  const rawDaysObj = (body.dayTimings || body.days) as Record<string, ShiftDayTimingShape> | undefined;
+  let workingDays = Array.isArray(body.workingDays) ? body.workingDays.map(String) : [];
+  if (rawDaysObj && typeof rawDaysObj === 'object' && !Array.isArray(rawDaysObj)) {
+    workingDays = ALL_DAYS.filter((day) => Boolean(rawDaysObj[day]?.enabled));
+  }
+  if (!workingDays.length) {
+    workingDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  }
+
+  const firstWorkingDay = workingDays[0];
+  const startTime =
+    (typeof body.startTime === 'string' && body.startTime) ||
+    (firstWorkingDay && rawDaysObj?.[firstWorkingDay]?.start) ||
+    '09:30';
+  const endTime =
+    (typeof body.endTime === 'string' && body.endTime) ||
+    (firstWorkingDay && rawDaysObj?.[firstWorkingDay]?.end) ||
+    '18:30';
+  const dayTimings = buildDefaultDayTimings(workingDays, startTime, endTime, rawDaysObj);
+  const breakTimes = normalizeBreaks(body.breakTimes ?? body.breaks ?? [], workingDays);
+
+  return { name, code, market, timezone, active, workingDays, startTime, endTime, dayTimings, breakTimes };
+}
+
+evaluatorRouter.post('/shifts', requireAuth, requireRole('MAIN_ADMIN'), (req, res) => {
+  const parsed = parseShiftBody((req.body || {}) as Record<string, unknown>);
+  if (!parsed.name || !parsed.startTime || !parsed.endTime) {
     res.status(400).json({ error: 'Shift name, startTime, and endTime are required.' });
     return;
   }
   const db = getDb();
   const id = generateId('SHF');
   const now = new Date().toISOString();
-  const days = workingDays?.length ? workingDays : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-  const breaks = (breakTimes || []).map((b, idx) => ({
-    id: b.id || `BRK-${idx + 1}`,
-    label: b.label?.trim() || `Break ${idx + 1}`,
-    startTime: b.startTime,
-    endTime: b.endTime,
-  }));
-  db.prepare(`
-    INSERT INTO working_shifts (id, name, start_time, end_time, working_days_json, break_times_json, timezone, active, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-  `).run(id, name.trim(), startTime, endTime, JSON.stringify(days), JSON.stringify(breaks), timezone || 'Asia/Kolkata', now, now);
+  const code = parsed.code || `SHF-${Date.now().toString().slice(-4)}`;
 
-  res.status(201).json({
-    shift: { id, name: name.trim(), startTime, endTime, workingDays: days, breakTimes: breaks, timezone: timezone || 'Asia/Kolkata' },
+  db.prepare(`
+    INSERT INTO working_shifts (
+      id, code, name, market, start_time, end_time, working_days_json, day_timings_json, break_times_json, timezone, active, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    code,
+    parsed.name,
+    parsed.market,
+    parsed.startTime,
+    parsed.endTime,
+    JSON.stringify(parsed.workingDays),
+    JSON.stringify(parsed.dayTimings),
+    JSON.stringify(parsed.breakTimes),
+    parsed.timezone,
+    parsed.active ? 1 : 0,
+    now,
+    now
+  );
+
+  recordAudit({
+    userId: req.authUser!.id,
+    userName: req.authUser!.name,
+    userRole: req.authUser!.role,
+    action: 'Working Shift Created',
+    module: 'Evaluations',
+    recordReference: id,
+    previousValue: '—',
+    updatedValue: `${parsed.name} (${parsed.startTime}–${parsed.endTime})`,
+    details: `Main Admin created working shift ${parsed.name} (${code})`,
   });
+
+  const saved = db.prepare('SELECT * FROM working_shifts WHERE id = ?').get(id) as Record<string, unknown>;
+  res.status(201).json({ shift: mapShiftRow(saved) });
+});
+
+evaluatorRouter.put('/shifts/:shiftId', requireAuth, requireRole('MAIN_ADMIN'), (req, res) => {
+  const shiftId = String(req.params.shiftId);
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM working_shifts WHERE id = ?').get(shiftId) as Record<string, unknown> | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Working shift not found.' });
+    return;
+  }
+
+  const parsed = parseShiftBody((req.body || {}) as Record<string, unknown>);
+  if (!parsed.name || !parsed.startTime || !parsed.endTime) {
+    res.status(400).json({ error: 'Shift name, startTime, and endTime are required.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const nextCode = parsed.code || String(existing.code || shiftId);
+
+  runInImmediateTransaction((tx) => {
+    tx.prepare(`
+      UPDATE working_shifts
+      SET code = ?, name = ?, market = ?, start_time = ?, end_time = ?,
+          working_days_json = ?, day_timings_json = ?, break_times_json = ?, timezone = ?, active = ?, updated_at = ?
+      WHERE id = ?
+    `).run(
+      nextCode,
+      parsed.name,
+      parsed.market,
+      parsed.startTime,
+      parsed.endTime,
+      JSON.stringify(parsed.workingDays),
+      JSON.stringify(parsed.dayTimings),
+      JSON.stringify(parsed.breakTimes),
+      parsed.timezone,
+      parsed.active ? 1 : 0,
+      now,
+      shiftId
+    );
+
+    // Propagate updated shift timings, working days, breaks & timezone to all assigned evaluators
+    const assignedEvaluators = tx
+      .prepare('SELECT id FROM evaluator_profiles WHERE shift_id = ?')
+      .all(shiftId) as Array<{ id: string }>;
+
+    tx.prepare(`
+      UPDATE evaluator_profiles
+      SET shift_name = ?,
+          working_shift = ?,
+          working_days_json = ?,
+          working_hours_start = ?,
+          working_hours_end = ?,
+          break_times_json = ?,
+          timezone = ?,
+          updated_at = ?
+      WHERE shift_id = ?
+    `).run(
+      parsed.name,
+      parsed.name,
+      JSON.stringify(parsed.workingDays),
+      parsed.startTime,
+      parsed.endTime,
+      JSON.stringify(parsed.breakTimes),
+      parsed.timezone,
+      now,
+      shiftId
+    );
+
+    for (const ev of assignedEvaluators) {
+      for (const day of ALL_DAYS) {
+        const dt = parsed.dayTimings[day];
+        tx.prepare(`
+          INSERT INTO evaluator_availability (id, evaluator_id, day_of_week, start_time, end_time, is_available, timezone, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(evaluator_id, day_of_week) DO UPDATE SET
+            start_time = excluded.start_time,
+            end_time = excluded.end_time,
+            is_available = excluded.is_available,
+            timezone = excluded.timezone,
+            updated_at = excluded.updated_at
+        `).run(
+          generateId('WKD'),
+          ev.id,
+          day,
+          dt?.start || parsed.startTime,
+          dt?.end || parsed.endTime,
+          dt?.enabled ? 1 : 0,
+          parsed.timezone,
+          now
+        );
+      }
+    }
+
+    recordAudit(
+      {
+        userId: req.authUser!.id,
+        userName: req.authUser!.name,
+        userRole: req.authUser!.role,
+        action: 'Working Shift Updated',
+        module: 'Evaluations',
+        recordReference: shiftId,
+        previousValue: `${String(existing.name)} (${String(existing.start_time)}–${String(existing.end_time)})`,
+        updatedValue: `${parsed.name} (${parsed.startTime}–${parsed.endTime})`,
+        details: `Main Admin updated working shift ${parsed.name} and synced ${assignedEvaluators.length} evaluator(s)`,
+      },
+      tx
+    );
+  });
+
+  const updated = db.prepare('SELECT * FROM working_shifts WHERE id = ?').get(shiftId) as Record<string, unknown>;
+  res.json({ shift: mapShiftRow(updated) });
+});
+
+evaluatorRouter.delete('/shifts/:shiftId', requireAuth, requireRole('MAIN_ADMIN'), (req, res) => {
+  const shiftId = String(req.params.shiftId);
+  const db = getDb();
+  const existing = db.prepare('SELECT name FROM working_shifts WHERE id = ?').get(shiftId) as { name: string } | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Working shift not found.' });
+    return;
+  }
+  const inUse = db.prepare('SELECT COUNT(*) as cnt FROM evaluator_profiles WHERE shift_id = ?').get(shiftId) as { cnt: number };
+  if (inUse.cnt > 0) {
+    db.prepare('UPDATE working_shifts SET active = 0, updated_at = ? WHERE id = ?').run(new Date().toISOString(), shiftId);
+  } else {
+    db.prepare('DELETE FROM working_shifts WHERE id = ?').run(shiftId);
+  }
+  recordAudit({
+    userId: req.authUser!.id,
+    userName: req.authUser!.name,
+    userRole: req.authUser!.role,
+    action: 'Working Shift Removed',
+    module: 'Evaluations',
+    recordReference: shiftId,
+    previousValue: existing.name,
+    updatedValue: inUse.cnt > 0 ? 'Deactivated' : 'Deleted',
+    details: `Main Admin removed shift ${existing.name}`,
+  });
+  res.json({ ok: true });
 });
 
 evaluatorRouter.get('/:id', requireAuth, (req, res) => {
@@ -252,6 +535,26 @@ evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
     return;
   }
 
+  const creatorIsMainAdmin = req.authUser!.role === 'MAIN_ADMIN';
+  if (
+    !creatorIsMainAdmin &&
+    (body.shiftId !== undefined ||
+      body.shiftName !== undefined ||
+      body.breakTimes !== undefined ||
+      body.workingDays !== undefined ||
+      body.workingHoursStart !== undefined ||
+      body.workingHoursEnd !== undefined ||
+      body.payrollType !== undefined ||
+      body.monthlySalary !== undefined ||
+      body.ratePerEvaluation !== undefined ||
+      body.currency !== undefined)
+  ) {
+    res.status(403).json({
+      error: 'Forbidden: Only Main Admin can assign working shifts and payroll during evaluator creation.',
+    });
+    return;
+  }
+
   const now = new Date().toISOString();
   const userId = generateId('USR');
   const evaluatorId = generateId('EV');
@@ -266,6 +569,13 @@ evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
 
   try {
     runInImmediateTransaction((tx) => {
+      const shiftRow = body.shiftId
+        ? (tx.prepare('SELECT * FROM working_shifts WHERE id = ?').get(body.shiftId) as Record<string, unknown> | undefined)
+        : !body.shiftName
+        ? (tx.prepare("SELECT * FROM working_shifts WHERE id = 'SHF-DAY'").get() as Record<string, unknown> | undefined)
+        : undefined;
+      const mappedShift = shiftRow ? mapShiftRow(shiftRow) : null;
+
       tx.prepare(`
         INSERT INTO users (
           id, name, email, username, password_hash, role, active, avatar_initials,
@@ -280,7 +590,7 @@ evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
         hashPassword('demo1234'),
         initials || 'EV',
         body.contactNumber || '',
-        body.timezone || 'Asia/Kolkata',
+        body.timezone || mappedShift?.timezone || 'Asia/Kolkata',
         JSON.stringify([body.department || 'Backend Engineering']),
         JSON.stringify([body.market || 'Domestic']),
         now,
@@ -288,31 +598,17 @@ evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
         now
       );
 
-      const db = getDb();
-      const shiftRow = body.shiftId
-        ? (db.prepare('SELECT * FROM working_shifts WHERE id = ?').get(body.shiftId) as Record<string, unknown> | undefined)
-        : (db.prepare("SELECT * FROM working_shifts WHERE id = 'SHF-DAY'").get() as Record<string, unknown> | undefined);
-
-      const resolvedShiftId = shiftRow ? String(shiftRow.id) : body.shiftId || null;
-      const resolvedShiftName = body.shiftName?.trim() || (shiftRow ? String(shiftRow.name) : 'Custom Shift');
+      const resolvedShiftId = mappedShift ? mappedShift.id : body.shiftId || null;
+      const resolvedShiftName = body.shiftName?.trim() || mappedShift?.name || 'Custom Shift';
       const workingDays = body.workingDays?.length
         ? body.workingDays
-        : shiftRow
-        ? (JSON.parse(String(shiftRow.working_days_json || '[]')) as string[])
-        : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-      const resolvedStart = body.workingHoursStart || (shiftRow ? String(shiftRow.start_time) : '09:30');
-      const resolvedEnd = body.workingHoursEnd || (shiftRow ? String(shiftRow.end_time) : '18:30');
+        : mappedShift?.workingDays || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+      const resolvedStart = body.workingHoursStart || mappedShift?.startTime || '09:30';
+      const resolvedEnd = body.workingHoursEnd || mappedShift?.endTime || '18:30';
       const resolvedBreaks =
         body.breakTimes !== undefined
-          ? body.breakTimes.map((b, idx) => ({
-              id: b.id || `BRK-${idx + 1}`,
-              label: b.label?.trim() || `Break ${idx + 1}`,
-              startTime: b.startTime,
-              endTime: b.endTime,
-            }))
-          : shiftRow
-          ? (JSON.parse(String(shiftRow.break_times_json || '[]')) as Array<{ id: string; label: string; startTime: string; endTime: string }>)
-          : [];
+          ? normalizeBreaks(body.breakTimes, workingDays)
+          : mappedShift?.breakTimes || [];
       const payrollType = body.payrollType || 'Per Evaluation';
       const monthlySalary = Number(body.monthlySalary ?? 0);
       const ratePerEvaluation = Number(body.ratePerEvaluation ?? 3200);
@@ -336,7 +632,7 @@ evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
         body.department || 'Backend Engineering',
         body.team || 'Core APIs',
         body.market || 'Domestic',
-        body.timezone || 'Asia/Kolkata',
+        body.timezone || mappedShift?.timezone || 'Asia/Kolkata',
         Number(body.overallExperienceYears ?? 5),
         body.expertiseLevel || 'Advanced',
         JSON.stringify(workingDays),
@@ -389,6 +685,7 @@ evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
       }
 
       for (const day of ALL_DAYS) {
+        const dt = mappedShift?.dayTimings?.[day];
         tx.prepare(`
           INSERT INTO evaluator_availability (id, evaluator_id, day_of_week, start_time, end_time, is_available, timezone, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -396,10 +693,10 @@ evaluatorRouter.post('/', requireAuth, requireRole('EVALUATOR_ADMIN', 'MAIN_ADMI
           generateId('WKD'),
           evaluatorId,
           day,
-          resolvedStart,
-          resolvedEnd,
-          workingDays.includes(day) ? 1 : 0,
-          body.timezone || 'Asia/Kolkata',
+          dt?.start || resolvedStart,
+          dt?.end || resolvedEnd,
+          (dt ? dt.enabled : workingDays.includes(day)) ? 1 : 0,
+          body.timezone || mappedShift?.timezone || 'Asia/Kolkata',
           now
         );
       }
@@ -470,9 +767,9 @@ evaluatorRouter.patch('/:id', requireAuth, (req, res) => {
     bio: string;
   }>;
 
-  const callerIsAdmin = isAdminRole(req.authUser!.role);
+  const callerIsMainAdmin = req.authUser!.role === 'MAIN_ADMIN';
   if (
-    !callerIsAdmin &&
+    !callerIsMainAdmin &&
     (body.shiftId !== undefined ||
       body.shiftName !== undefined ||
       body.breakTimes !== undefined ||
@@ -485,7 +782,7 @@ evaluatorRouter.patch('/:id', requireAuth, (req, res) => {
       body.currency !== undefined)
   ) {
     res.status(403).json({
-      error: 'Forbidden: Only Technical Evaluator Admin can assign or modify working shifts and payroll.',
+      error: 'Forbidden: Only Main Admin can assign or modify working shifts and payroll.',
     });
     return;
   }
@@ -493,44 +790,40 @@ evaluatorRouter.patch('/:id', requireAuth, (req, res) => {
   const now = new Date().toISOString();
   const nextName = body.name?.trim() || String(existing.name);
   const nextPhone = body.contactNumber !== undefined ? body.contactNumber.trim() : String(existing.contact_number);
-  const nextTimezone = body.timezone || String(existing.timezone);
   const nextStatus = body.availabilityStatus || String(existing.availability_status);
 
   const shiftRow =
-    callerIsAdmin && body.shiftId
+    callerIsMainAdmin && body.shiftId
       ? (db.prepare('SELECT * FROM working_shifts WHERE id = ?').get(body.shiftId) as Record<string, unknown> | undefined)
       : undefined;
 
-  const nextShiftId = callerIsAdmin && body.shiftId !== undefined ? body.shiftId || null : existing.shift_id ? String(existing.shift_id) : null;
-  const nextShiftName = callerIsAdmin
+  const nextTimezone = body.timezone || (shiftRow ? String(shiftRow.timezone) : String(existing.timezone));
+
+  const nextShiftId = callerIsMainAdmin && body.shiftId !== undefined ? body.shiftId || null : existing.shift_id ? String(existing.shift_id) : null;
+  const nextShiftName = callerIsMainAdmin
     ? body.shiftName?.trim() || (shiftRow ? String(shiftRow.name) : String(existing.shift_name || 'Day Shift (IST Standard)'))
     : String(existing.shift_name || 'Day Shift (IST Standard)');
-  const nextWorkingDays: string[] = callerIsAdmin
+  const nextWorkingDays: string[] = callerIsMainAdmin
     ? body.workingDays || (shiftRow ? (JSON.parse(String(shiftRow.working_days_json || '[]')) as string[]) : JSON.parse(String(existing.working_days_json || '[]')))
     : (JSON.parse(String(existing.working_days_json || '[]')) as string[]);
-  const nextHoursStart = callerIsAdmin
+  const nextHoursStart = callerIsMainAdmin
     ? body.workingHoursStart || (shiftRow ? String(shiftRow.start_time) : String(existing.working_hours_start))
     : String(existing.working_hours_start);
-  const nextHoursEnd = callerIsAdmin
+  const nextHoursEnd = callerIsMainAdmin
     ? body.workingHoursEnd || (shiftRow ? String(shiftRow.end_time) : String(existing.working_hours_end))
     : String(existing.working_hours_end);
-  const nextBreaks = callerIsAdmin
+  const nextBreaks = callerIsMainAdmin
     ? body.breakTimes !== undefined
-      ? body.breakTimes.map((b, idx) => ({
-          id: b.id || `BRK-${idx + 1}`,
-          label: b.label?.trim() || `Break ${idx + 1}`,
-          startTime: b.startTime,
-          endTime: b.endTime,
-        }))
+      ? normalizeBreaks(body.breakTimes, nextWorkingDays)
       : shiftRow
-      ? (JSON.parse(String(shiftRow.break_times_json || '[]')) as Array<{ id: string; label: string; startTime: string; endTime: string }>)
+      ? normalizeBreaks(JSON.parse(String(shiftRow.break_times_json || '[]')), nextWorkingDays)
       : JSON.parse(String(existing.break_times_json || '[]'))
     : JSON.parse(String(existing.break_times_json || '[]'));
 
-  const nextPayrollType = callerIsAdmin && body.payrollType ? body.payrollType : String(existing.payroll_type || 'Per Evaluation');
-  const nextMonthlySalary = callerIsAdmin && body.monthlySalary !== undefined ? Number(body.monthlySalary) : Number(existing.monthly_salary || 0);
-  const nextRatePerEval = callerIsAdmin && body.ratePerEvaluation !== undefined ? Number(body.ratePerEvaluation) : Number(existing.rate_per_evaluation || 3200);
-  const nextCurrency = callerIsAdmin && body.currency ? body.currency : String(existing.currency || 'INR');
+  const nextPayrollType = callerIsMainAdmin && body.payrollType ? body.payrollType : String(existing.payroll_type || 'Per Evaluation');
+  const nextMonthlySalary = callerIsMainAdmin && body.monthlySalary !== undefined ? Number(body.monthlySalary) : Number(existing.monthly_salary || 0);
+  const nextRatePerEval = callerIsMainAdmin && body.ratePerEvaluation !== undefined ? Number(body.ratePerEvaluation) : Number(existing.rate_per_evaluation || 3200);
+  const nextCurrency = callerIsMainAdmin && body.currency ? body.currency : String(existing.currency || 'INR');
 
   runInImmediateTransaction((tx) => {
     tx.prepare(`
@@ -574,7 +867,7 @@ evaluatorRouter.patch('/:id', requireAuth, (req, res) => {
       id
     );
 
-    if (callerIsAdmin && (body.shiftId !== undefined || body.workingDays !== undefined || body.workingHoursStart !== undefined || body.workingHoursEnd !== undefined)) {
+    if (callerIsMainAdmin && (body.shiftId !== undefined || body.workingDays !== undefined || body.workingHoursStart !== undefined || body.workingHoursEnd !== undefined)) {
       for (const day of ALL_DAYS) {
         tx.prepare(`
           INSERT INTO evaluator_availability (id, evaluator_id, day_of_week, start_time, end_time, is_available, timezone, updated_at)
@@ -1171,7 +1464,7 @@ evaluatorRouter.put('/:id/availability/weekly', requireAuth, (req, res) => {
     if (days && Array.isArray(days)) {
       const workingDays: string[] = [];
       for (const d of days) {
-        if (!ALL_DAYS.includes(d.dayOfWeek)) continue;
+        if (!(ALL_DAYS as readonly string[]).includes(d.dayOfWeek)) continue;
         if (d.isAvailable) workingDays.push(d.dayOfWeek);
         tx.prepare(`
           INSERT INTO evaluator_availability (id, evaluator_id, day_of_week, start_time, end_time, is_available, timezone, updated_at)

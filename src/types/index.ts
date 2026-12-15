@@ -529,18 +529,25 @@ export interface AvailabilitySlotDto {
 export interface ShiftBreakTimeDto {
   id: string;
   label: string;
+  name?: string;
   startTime: string;
   endTime: string;
+  type?: 'Lunch' | 'Tea' | 'Other';
+  days?: string[];
 }
 
 export interface WorkingShiftDto {
   id: string;
+  code?: string;
   name: string;
+  market?: MarketType;
   startTime: string;
   endTime: string;
   workingDays: string[];
+  dayTimings?: Record<ShiftDayName, ShiftDayTiming>;
   breakTimes: ShiftBreakTimeDto[];
   timezone: string;
+  active?: boolean;
 }
 
 export type EvaluatorPayrollType = 'Per Evaluation' | 'Monthly Fixed' | 'Hybrid';
@@ -572,7 +579,9 @@ export interface EvaluatorProfileDto {
   workingHoursStart: string;
   workingHoursEnd: string;
   shiftId?: string | null;
+  shiftCode?: string;
   shiftName: string;
+  dayTimings?: Record<ShiftDayName, ShiftDayTiming>;
   breakTimes: ShiftBreakTimeDto[];
   availabilityStatus: EvaluatorAvailabilityStatus;
   maxWeeklyLoad: number;

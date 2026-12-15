@@ -1027,16 +1027,44 @@ describe('7. Recruiter->Admin->Evaluator Invite Link Propagation & Swap Requests
   });
 });
 
-describe('8. Admin-Assigned Working Shifts, Break Times & Evaluator Payroll', () => {
-  it('assigns shift with break times and payroll on creation, blocks evaluator overrides, enforces shift breaks in scheduling, and allows Admin reassignment', async () => {
+describe('8. Main Admin-Assigned Working Shifts, Break Times & Evaluator Payroll', () => {
+  it('allows Main Admin to manage Shift Master, assign shift/payroll at creation, propagate shift updates, block non-Main-Admin overrides, and enforce shift breaks', async () => {
+    const mainAdminLogin = await api<{ token: string }>('/api/v1/auth/login', {
+      method: 'POST',
+      body: { identifier: 'admin', password: 'demo1234' },
+    });
+    assert.equal(mainAdminLogin.status, 200);
+    const mainAdminToken = mainAdminLogin.data.token;
+
     const shiftsRes = await api<{ shifts: Array<{ id: string; name: string; breakTimes: Array<{ label: string }> }> }>(
       '/api/v1/evaluators/shifts',
-      { token: adminToken }
+      { token: mainAdminToken }
     );
     assert.equal(shiftsRes.status, 200);
     assert.ok(shiftsRes.data.shifts.some((s) => s.id === 'SHF-AFTERNOON'));
 
-    // Admin creates evaluator with Afternoon/EMEA Shift & Hybrid Payroll
+    // Main Admin creates a new Shift Master record in backend DB
+    const customShiftRes = await api<{ shift: { id: string; code: string; name: string; startTime: string; endTime: string } }>(
+      '/api/v1/evaluators/shifts',
+      {
+        method: 'POST',
+        token: mainAdminToken,
+        body: {
+          code: 'NIGHT-US',
+          name: 'US Night Shift',
+          market: 'US',
+          timezone: 'America/New_York',
+          workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+          startTime: '18:00',
+          endTime: '03:00',
+          breakTimes: [{ label: 'Midnight Break', startTime: '21:30', endTime: '22:00', type: 'Other' }],
+        },
+      }
+    );
+    assert.equal(customShiftRes.status, 201);
+    const createdShiftId = customShiftRes.data.shift.id;
+
+    // Main Admin creates evaluator with Afternoon/EMEA Shift & Hybrid Payroll
     const createdRes = await api<{
       evaluator: {
         id: string;
@@ -1052,11 +1080,11 @@ describe('8. Admin-Assigned Working Shifts, Break Times & Evaluator Payroll', ()
       };
     }>('/api/v1/evaluators', {
       method: 'POST',
-      token: adminToken,
+      token: mainAdminToken,
       body: {
         name: 'Shift Test Evaluator',
         email: 'shift.eval@sylvaeval.com',
-        shiftId: 'SHF-AFTERNOON',
+        shiftId: createdShiftId,
         payrollType: 'Hybrid',
         monthlySalary: 95000,
         ratePerEvaluation: 2500,
@@ -1065,15 +1093,44 @@ describe('8. Admin-Assigned Working Shifts, Break Times & Evaluator Payroll', ()
     });
     assert.equal(createdRes.status, 201);
     const newEval = createdRes.data.evaluator;
-    assert.equal(newEval.shiftId, 'SHF-AFTERNOON');
-    assert.equal(newEval.workingHoursStart, '13:00');
-    assert.equal(newEval.workingHoursEnd, '22:00');
-    assert.ok(newEval.breakTimes.some((b) => b.label === 'Dinner Break'));
+    assert.equal(newEval.shiftId, createdShiftId);
+    assert.equal(newEval.workingHoursStart, '18:00');
+    assert.equal(newEval.workingHoursEnd, '03:00');
+    assert.ok(newEval.breakTimes.some((b) => b.label === 'Midnight Break'));
     assert.equal(newEval.payrollType, 'Hybrid');
     assert.equal(newEval.monthlySalary, 95000);
     assert.equal(newEval.ratePerEvaluation, 2500);
 
-    // Evaluator cannot alter their own shift or payroll -> 403 Forbidden
+    // Main Admin updates the Shift Master record -> propagates live to assigned evaluator
+    const shiftUpdateRes = await api<{ shift: { startTime: string; endTime: string } }>(
+      `/api/v1/evaluators/shifts/${createdShiftId}`,
+      {
+        method: 'PUT',
+        token: mainAdminToken,
+        body: {
+          code: 'NIGHT-US',
+          name: 'US Night Shift Updated',
+          market: 'US',
+          timezone: 'America/New_York',
+          workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+          startTime: '19:00',
+          endTime: '04:00',
+          breakTimes: [{ label: 'Midnight Break', startTime: '22:00', endTime: '22:30', type: 'Other' }],
+        },
+      }
+    );
+    assert.equal(shiftUpdateRes.status, 200);
+
+    const fetchedEvalRes = await api<{ evaluator: { shiftName: string; workingHoursStart: string; workingHoursEnd: string } }>(
+      `/api/v1/evaluators/${newEval.id}`,
+      { token: mainAdminToken }
+    );
+    assert.equal(fetchedEvalRes.status, 200);
+    assert.equal(fetchedEvalRes.data.evaluator.shiftName, 'US Night Shift Updated');
+    assert.equal(fetchedEvalRes.data.evaluator.workingHoursStart, '19:00');
+    assert.equal(fetchedEvalRes.data.evaluator.workingHoursEnd, '04:00');
+
+    // Evaluator and Evaluator Admin cannot alter shifts or payroll -> 403 Forbidden
     const evalAttempt = await api('/api/v1/evaluators/EV-01', {
       method: 'PATCH',
       token: eval1Token,
@@ -1081,7 +1138,14 @@ describe('8. Admin-Assigned Working Shifts, Break Times & Evaluator Payroll', ()
     });
     assert.equal(evalAttempt.status, 403);
 
-    // Admin reassigns evaluator to Day Shift & Monthly Fixed payroll
+    const evalAdminAttempt = await api(`/api/v1/evaluators/${newEval.id}`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { shiftId: 'SHF-MORNING', payrollType: 'Monthly Fixed', monthlySalary: 200000 },
+    });
+    assert.equal(evalAdminAttempt.status, 403);
+
+    // Main Admin reassigns evaluator to Day Shift & Monthly Fixed payroll
     const reassigned = await api<{
       evaluator: {
         shiftId: string;
@@ -1094,7 +1158,7 @@ describe('8. Admin-Assigned Working Shifts, Break Times & Evaluator Payroll', ()
       };
     }>(`/api/v1/evaluators/${newEval.id}`, {
       method: 'PATCH',
-      token: adminToken,
+      token: mainAdminToken,
       body: {
         shiftId: 'SHF-DAY',
         payrollType: 'Monthly Fixed',
@@ -1158,5 +1222,141 @@ describe('8. Admin-Assigned Working Shifts, Break Times & Evaluator Payroll', ()
     assert.equal(calRes.status, 200);
     assert.ok(calRes.data.evaluators[0].shiftName);
     assert.ok((calRes.data.evaluators[0].breakTimes || []).length > 0);
+  });
+});
+
+describe('9. Evaluator Feedback & Tech Evaluation Sheet Reflection in Tech Evaluator Admin & Recruiter', () => {
+  it('hides drafts/incomplete sheets, reflects submitted sheets & feedbacks in both Tech Evaluator Admin and Recruiter logins, and enforces review RBAC', async () => {
+    const recLogin = await api<{ token: string }>('/api/v1/auth/login', {
+      method: 'POST',
+      body: { identifier: 'recruiter', password: 'demo1234' },
+    });
+    assert.equal(recLogin.status, 200);
+    const recruiterToken = recLogin.data.token;
+
+    // 1. Draft / incomplete tech sheet must NOT be shared with Admin or Recruiter
+    const invalidSubmit = await api('/api/v1/feedback/sheets/submit/INT-2026-106', {
+      method: 'POST',
+      token: eval1Token,
+      body: {
+        status: 'Submitted',
+        criteria: [{ id: 'c1', criterion: 'Python', rating: null, remarks: '' }],
+      },
+    });
+    assert.equal(invalidSubmit.status, 400);
+
+    const draftSave = await api('/api/v1/feedback/sheets/submit/INT-2026-106', {
+      method: 'POST',
+      token: eval1Token,
+      body: {
+        status: 'Draft',
+        criteria: [{ id: 'c1', criterion: 'Python', rating: 4, remarks: 'Draft remark' }],
+      },
+    });
+    assert.equal(draftSave.status, 201);
+
+    const adminDraftCheck = await api<{ sheets: Array<{ evaluationId: string }> }>('/api/v1/feedback/sheets/list', {
+      token: adminToken,
+    });
+    const recDraftCheck = await api<{ sheets: Array<{ evaluationId: string }> }>('/api/v1/feedback/sheets/list', {
+      token: recruiterToken,
+    });
+    assert.ok(!adminDraftCheck.data.sheets.some((s) => s.evaluationId === 'INT-2026-106'));
+    assert.ok(!recDraftCheck.data.sheets.some((s) => s.evaluationId === 'INT-2026-106'));
+
+    // 2. Submit complete Tech Evaluation Sheet -> visible to BOTH Tech Evaluator Admin & Recruiter
+    const sheetSubmit = await api<{ sheet: { id: string; status: string } }>('/api/v1/feedback/sheets/submit/INT-2026-106', {
+      method: 'POST',
+      token: eval1Token,
+      body: {
+        status: 'Submitted',
+        criteria: [
+          { id: 'c1', criterion: 'Python & FastAPI', rating: 5, remarks: 'Strong async design' },
+          { id: 'c2', criterion: 'System Design', rating: 4, remarks: 'Clear scaling strategy' },
+        ],
+      },
+    });
+    assert.equal(sheetSubmit.status, 200);
+    const sheetId = sheetSubmit.data.sheet.id;
+
+    const adminSheets = await api<{ sheets: Array<{ id: string; evaluationId: string; reportStatus: string; overallRating: number }> }>(
+      '/api/v1/feedback/sheets/list',
+      { token: adminToken }
+    );
+    const recSheets = await api<{ sheets: Array<{ id: string; evaluationId: string; reportStatus: string; overallRating: number }> }>(
+      '/api/v1/feedback/sheets/list',
+      { token: recruiterToken }
+    );
+    assert.equal(adminSheets.status, 200);
+    assert.equal(recSheets.status, 200);
+    assert.ok(adminSheets.data.sheets.some((s) => s.id === sheetId && s.overallRating === 4.5));
+    assert.ok(recSheets.data.sheets.some((s) => s.id === sheetId && s.overallRating === 4.5));
+
+    // 3. Submit Evaluation Feedback (including Recommended with Conditions on incomplete/rejected flow) -> visible to BOTH Admin & Recruiter
+    const fbSubmit = await api<{ feedback: { id: string; status: string; recommendation: string } }>(
+      '/api/v1/feedback/submit/INT-2026-105',
+      {
+        method: 'POST',
+        token: eval1Token,
+        body: {
+          overallRating: 3.4,
+          recommendation: 'Recommended with Conditions',
+          strengths: 'Good fundamentals when connected',
+          areasOfImprovement: 'Session dropped due to candidate network issue',
+          additionalComments: 'Recommend follow-up slot',
+          conclusion: 'Recommended with Conditions',
+          ratings: [
+            { skillName: 'Technical Skills', rating: 4, remarks: '' },
+            { skillName: 'Communication Skills', rating: 3, remarks: '' },
+          ],
+        },
+      }
+    );
+    assert.equal(fbSubmit.status, 201);
+    const feedbackId = fbSubmit.data.feedback.id;
+
+    const adminFeedbacks = await api<{ feedback: Array<{ id: string; interviewId: string; status: string; recommendation: string }> }>(
+      '/api/v1/feedback',
+      { token: adminToken }
+    );
+    const recFeedbacks = await api<{ feedback: Array<{ id: string; interviewId: string; status: string; recommendation: string }> }>(
+      '/api/v1/feedback',
+      { token: recruiterToken }
+    );
+    assert.equal(adminFeedbacks.status, 200);
+    assert.equal(recFeedbacks.status, 200);
+    assert.ok(adminFeedbacks.data.feedback.some((f) => f.id === feedbackId && f.recommendation === 'Recommended with Conditions'));
+    assert.ok(recFeedbacks.data.feedback.some((f) => f.id === feedbackId && f.recommendation === 'Recommended with Conditions'));
+
+    // 4. Tech Evaluator Admin approves sheet & feedback; Recruiter sees Approved status and cannot approve
+    const recApproveAttempt = await api(`/api/v1/feedback/${feedbackId}/review`, {
+      method: 'POST',
+      token: recruiterToken,
+      body: { action: 'Approved' },
+    });
+    assert.equal(recApproveAttempt.status, 403);
+
+    const adminApproveSheet = await api(`/api/v1/feedback/sheets/${sheetId}/review`, {
+      method: 'POST',
+      token: adminToken,
+      body: { action: 'Approved', comments: 'Verified by Tech Evaluator Admin' },
+    });
+    assert.equal(adminApproveSheet.status, 200);
+
+    const adminApproveFb = await api(`/api/v1/feedback/${feedbackId}/review`, {
+      method: 'POST',
+      token: adminToken,
+      body: { action: 'Approved', comments: 'Approved for recruiter pipeline' },
+    });
+    assert.equal(adminApproveFb.status, 200);
+
+    const recSheetsAfter = await api<{ sheets: Array<{ id: string; reportStatus: string }> }>('/api/v1/feedback/sheets/list', {
+      token: recruiterToken,
+    });
+    const recFeedbacksAfter = await api<{ feedback: Array<{ id: string; status: string }> }>('/api/v1/feedback', {
+      token: recruiterToken,
+    });
+    assert.equal(recSheetsAfter.data.sheets.find((s) => s.id === sheetId)?.reportStatus, 'Approved');
+    assert.equal(recFeedbacksAfter.data.feedback.find((f) => f.id === feedbackId)?.status, 'Approved');
   });
 });

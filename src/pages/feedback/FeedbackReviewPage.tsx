@@ -23,31 +23,66 @@ import {
 } from '@mui/material';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
-import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
-import { FeedbackRecord, TechEvaluationSheetRecord, UserRole } from '../../types';
+import { TechEvaluationSheetRecord } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { formatDateOnly } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { exportEvaluationSheetToExcel, isEvaluationSheetComplete } from '../../utils/evaluationSheet';
 import { feedbackApi } from '../../services/apiClient';
 
+interface BackendFeedbackDto {
+  id: string;
+  interviewId: string;
+  candidateId: string;
+  candidateName: string;
+  clientName: string;
+  appliedPosition: string;
+  evaluatorId: string;
+  evaluatorName: string;
+  interviewDate: string | null;
+  interviewStatus: string;
+  incompleteReason: string | null;
+  status: string;
+  overallRating: number;
+  recommendation: string;
+  strengths: string;
+  areasOfImprovement: string;
+  additionalComments: string;
+  conclusion: string;
+  currentVersion: number;
+  isLocked: boolean;
+  submittedAt: string | null;
+  ratings: Array<{ skillName: string; rating: number; remarks: string }>;
+  versions: Array<{
+    id: string;
+    version: number;
+    submittedBy: string | null;
+    submittedAt: string;
+    reviewAction: string | null;
+    reviewerName: string | null;
+    reviewComments: string | null;
+    reviewedAt: string | null;
+  }>;
+}
+
 interface FeedbackReviewPageProps {
   approvalsOnly?: boolean;
 }
 
 export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approvalsOnly = false }) => {
-  const { currentUser } = useAuth();
   const { showToast } = useToast();
 
   const [statusFilter, setStatusFilter] = useState(approvalsOnly ? 'Pending Review' : 'All');
   const [tracking, setTracking] = useState<Array<Record<string, unknown>>>([]);
   const [submittedSheets, setSubmittedSheets] = useState<TechEvaluationSheetRecord[]>([]);
+  const [submittedFeedbacks, setSubmittedFeedbacks] = useState<BackendFeedbackDto[]>([]);
+  const [selectedFeedback, setSelectedFeedback] = useState<BackendFeedbackDto | null>(null);
+  const [feedbackReviewComment, setFeedbackReviewComment] = useState('');
   const [selectedSheet, setSelectedSheet] = useState<TechEvaluationSheetRecord | null>(null);
   const [sheetHistory, setSheetHistory] = useState<{versions:Array<Record<string,unknown>>;actions:Array<Record<string,unknown>>}>({versions:[],actions:[]});
   const [sheetVersion, setSheetVersion] = useState(0);
@@ -62,6 +97,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
     void feedbackApi.listSheets()
       .then((res) => setSubmittedSheets(res.sheets as unknown as TechEvaluationSheetRecord[]))
       .catch(() => setSubmittedSheets([]));
+    void feedbackApi.list()
+      .then((res) => setSubmittedFeedbacks((res.feedback || []) as unknown as BackendFeedbackDto[]))
+      .catch(() => setSubmittedFeedbacks([]));
   }, []);
 
   const filteredSubmittedSheets = useMemo(
@@ -77,8 +115,44 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       if (statusFilter === 'Approved') return sheetStatus === 'Approved';
       return true;
     }),
-    [submittedSheets, appliedFromDate, appliedToDate]
+    [submittedSheets, appliedFromDate, appliedToDate, statusFilter]
   );
+
+  const filteredFeedbacks = useMemo(
+    () => submittedFeedbacks.filter((fb) => {
+      const date = (fb.submittedAt || fb.interviewDate || '').slice(0, 10);
+      if (appliedFromDate && date && date < appliedFromDate) return false;
+      if (appliedToDate && date && date > appliedToDate) return false;
+      if (statusFilter === 'All') return true;
+      if (statusFilter === 'Pending Review') return fb.status === 'Feedback Submitted';
+      if (statusFilter === 'Returned for Correction') return fb.status === 'Correction Required';
+      if (statusFilter === 'Additional Information') return fb.status === 'Additional Information Requested';
+      if (statusFilter === 'Approved') return fb.status === 'Approved';
+      return true;
+    }),
+    [submittedFeedbacks, appliedFromDate, appliedToDate, statusFilter]
+  );
+
+  const handleFeedbackReview = async (
+    fb: BackendFeedbackDto,
+    action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested'
+  ) => {
+    if (action !== 'Approved' && !feedbackReviewComment.trim()) {
+      showToast('Enter reviewer comments for correction or additional information.', 'error');
+      return;
+    }
+    try {
+      const res = await feedbackApi.review(fb.id, action, feedbackReviewComment.trim() || undefined);
+      const updated = res.feedback as unknown as BackendFeedbackDto;
+      setSubmittedFeedbacks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setSelectedFeedback(updated);
+      setFeedbackReviewComment('');
+      void feedbackApi.tracking().then((tr) => setTracking(Array.isArray(tr.tracking) ? tr.tracking : [])).catch(() => {});
+      showToast(`Feedback ${action.toLowerCase()} for ${fb.candidateName}`, action === 'Approved' ? 'success' : 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update feedback review status', 'error');
+    }
+  };
 
   const downloadSubmittedSheet = async (sheet: TechEvaluationSheetRecord) => {
     const check = isEvaluationSheetComplete(sheet.criteria);
@@ -265,6 +339,200 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           </Typography>
         </Paper>
       )}
+
+      {/* Submitted Evaluator Feedbacks Section */}
+      {filteredFeedbacks.length > 0 ? (
+        <Paper sx={{ mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
+          <Box sx={{ p: 2, borderBottom: '1px solid var(--color-border)' }}>
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>Submitted Evaluation Feedbacks</Typography>
+            <Typography variant="caption" color="text.secondary">
+              Evaluator feedback reports (including Rejected &amp; Incomplete interviews) for Admin review and approval
+            </Typography>
+          </Box>
+          <DataTable
+            rows={filteredFeedbacks}
+            columns={[
+              {
+                id: 'candidate',
+                label: 'Feedback / Candidate',
+                render: (fb) => (
+                  <Box>
+                    <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>{fb.id}</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 700, display: 'block' }}>{fb.candidateName}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {fb.clientName} · {fb.appliedPosition}
+                    </Typography>
+                  </Box>
+                ),
+              },
+              {
+                id: 'evaluator',
+                label: 'Evaluator',
+                render: (fb) => <Typography variant="caption" sx={{ fontWeight: 600 }}>{fb.evaluatorName}</Typography>,
+              },
+              {
+                id: 'recommendation',
+                label: 'Recommendation',
+                render: (fb) => (
+                  <Box>
+                    <Typography variant="caption" sx={{ fontWeight: 700, display: 'block' }}>{fb.recommendation}</Typography>
+                    <Typography variant="caption" color="text.secondary">{fb.overallRating} / 5.0</Typography>
+                  </Box>
+                ),
+              },
+              {
+                id: 'status',
+                label: 'Status',
+                render: (fb) => <StatusBadge status={fb.status} />,
+              },
+              {
+                id: 'submitted',
+                label: 'Submitted',
+                render: (fb) => <Typography variant="caption">{fb.submittedAt ? formatDateTime(fb.submittedAt) : '—'}</Typography>,
+              },
+              {
+                id: 'actions',
+                label: 'Actions',
+                align: 'right',
+                render: (fb) => (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => {
+                      setSelectedFeedback(fb);
+                      setFeedbackReviewComment('');
+                    }}
+                  >
+                    Review Feedback
+                  </Button>
+                ),
+              },
+            ]}
+            getRowId={(fb) => fb.id}
+            searchPlaceholder="Search submitted feedbacks..."
+            searchFilter={(fb, query) =>
+              fb.candidateName.toLowerCase().includes(query) ||
+              fb.evaluatorName.toLowerCase().includes(query) ||
+              fb.clientName.toLowerCase().includes(query) ||
+              fb.id.toLowerCase().includes(query)
+            }
+          />
+        </Paper>
+      ) : (
+        <Paper sx={{ mb: 2.5, p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+          <Typography color="text.secondary">
+            No submitted feedbacks match the selected status and date range.
+          </Typography>
+        </Paper>
+      )}
+
+      <Dialog open={Boolean(selectedFeedback)} onClose={() => setSelectedFeedback(null)} maxWidth="md" fullWidth>
+        {selectedFeedback && (
+          <>
+            <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
+              <Box>
+                <Typography variant="h6" sx={{ fontWeight: 700 }}>Evaluation Feedback — {selectedFeedback.candidateName}</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {selectedFeedback.interviewId} · Evaluator: {selectedFeedback.evaluatorName} · Client: {selectedFeedback.clientName}
+                </Typography>
+              </Box>
+              <StatusBadge status={selectedFeedback.status} size="md" />
+            </DialogTitle>
+            <Divider />
+            <DialogContent sx={{ py: 2.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {selectedFeedback.incompleteReason && (
+                <Alert severity="warning">
+                  <strong>Incomplete Interview Reason:</strong> {selectedFeedback.incompleteReason}
+                </Alert>
+              )}
+
+              <Paper variant="outlined" sx={{ p: 2, borderRadius: '8px' }}>
+                <Typography variant="body2" sx={{ mb: 0.75 }}>
+                  <strong>Overall Rating:</strong> {selectedFeedback.overallRating} / 5.0 · <strong>Recommendation:</strong> {selectedFeedback.recommendation}
+                </Typography>
+                <Typography variant="body2" sx={{ mb: 0.75 }}>
+                  <strong>Strengths:</strong> {selectedFeedback.strengths || '—'}
+                </Typography>
+                <Typography variant="body2" sx={{ mb: 0.75 }}>
+                  <strong>Areas of Improvement:</strong> {selectedFeedback.areasOfImprovement || '—'}
+                </Typography>
+                {selectedFeedback.additionalComments && (
+                  <Typography variant="body2">
+                    <strong>Additional Comments:</strong> {selectedFeedback.additionalComments}
+                  </Typography>
+                )}
+              </Paper>
+
+              {selectedFeedback.ratings.length > 0 && (
+                <TableContainer component={Paper} variant="outlined">
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow sx={{ background: 'var(--color-bg-subtle)' }}>
+                        <TableCell sx={{ fontWeight: 700 }}>Competency / Skill</TableCell>
+                        <TableCell sx={{ fontWeight: 700 }} align="center">Rating</TableCell>
+                        <TableCell sx={{ fontWeight: 700 }}>Remarks</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {selectedFeedback.ratings.map((r, i) => (
+                        <TableRow key={i}>
+                          <TableCell sx={{ fontWeight: 600 }}>{r.skillName}</TableCell>
+                          <TableCell align="center" sx={{ fontWeight: 700 }}>{r.rating} / 5</TableCell>
+                          <TableCell>{r.remarks || '—'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              )}
+
+              {selectedFeedback.versions.length > 0 && (
+                <Paper variant="outlined" sx={{ p: 2, borderRadius: '8px' }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>Submission &amp; Review History</Typography>
+                  {selectedFeedback.versions.map((v) => (
+                    <Typography key={v.id} variant="caption" sx={{ display: 'block', mb: 0.5 }}>
+                      <strong>v{v.version}</strong> submitted by {v.submittedBy || 'Evaluator'} · {formatDateTime(v.submittedAt)}
+                      {v.reviewAction ? ` → ${v.reviewAction} by ${v.reviewerName || 'Admin'}${v.reviewComments ? `: "${v.reviewComments}"` : ''}` : ''}
+                    </Typography>
+                  ))}
+                </Paper>
+              )}
+
+              {selectedFeedback.isLocked ? (
+                <Alert icon={<LockOutlinedIcon fontSize="small" />} severity="success">
+                  This feedback is approved and locked.
+                </Alert>
+              ) : (
+                <TextField
+                  label="Admin Review Comments"
+                  multiline
+                  minRows={2}
+                  fullWidth
+                  value={feedbackReviewComment}
+                  onChange={(e) => setFeedbackReviewComment(e.target.value)}
+                  placeholder="Required for return or additional information; optional for approval"
+                />
+              )}
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+              <Button onClick={() => setSelectedFeedback(null)}>Close</Button>
+              {!selectedFeedback.isLocked && (
+                <>
+                  <Button variant="outlined" color="error" onClick={() => void handleFeedbackReview(selectedFeedback, 'Returned for Correction')}>
+                    Return for Correction
+                  </Button>
+                  <Button variant="outlined" onClick={() => void handleFeedbackReview(selectedFeedback, 'Additional Information Requested')}>
+                    Request Information
+                  </Button>
+                  <Button variant="contained" startIcon={<CheckCircleOutlineIcon fontSize="small" />} onClick={() => void handleFeedbackReview(selectedFeedback, 'Approved')}>
+                    Approve Feedback
+                  </Button>
+                </>
+              )}
+            </DialogActions>
+          </>
+        )}
+      </Dialog>
 
       <Dialog open={Boolean(selectedSheet)} onClose={() => setSelectedSheet(null)} maxWidth="lg" fullWidth>
         {displayedSheet && selectedSheet && (

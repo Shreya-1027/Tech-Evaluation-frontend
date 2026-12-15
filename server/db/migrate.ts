@@ -2100,60 +2100,100 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
   const defaultShifts = [
     {
       id: 'SHF-DAY',
+      code: 'DAY-IST',
       name: 'Day Shift (IST Standard)',
+      market: 'Domestic',
       startTime: '09:30',
       endTime: '18:30',
       workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
       breaks: [
-        { id: 'BRK-LUNCH', label: 'Lunch Break', startTime: '13:45', endTime: '14:30' },
-        { id: 'BRK-TEA', label: 'Tea Break', startTime: '16:45', endTime: '17:00' },
+        { id: 'BRK-LUNCH', label: 'Lunch Break', startTime: '13:45', endTime: '14:30', type: 'Lunch', days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] },
+        { id: 'BRK-TEA', label: 'Tea Break', startTime: '16:45', endTime: '17:00', type: 'Tea', days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] },
       ],
       timezone: 'Asia/Kolkata',
     },
     {
       id: 'SHF-MORNING',
+      code: 'MORN-IST',
       name: 'Morning Shift',
+      market: 'Domestic',
       startTime: '07:00',
       endTime: '16:00',
       workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
       breaks: [
-        { id: 'BRK-MORN', label: 'Breakfast Break', startTime: '09:30', endTime: '10:00' },
-        { id: 'BRK-M-LUNCH', label: 'Lunch Break', startTime: '12:30', endTime: '13:15' },
+        { id: 'BRK-MORN', label: 'Breakfast Break', startTime: '09:30', endTime: '10:00', type: 'Other', days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] },
+        { id: 'BRK-M-LUNCH', label: 'Lunch Break', startTime: '12:30', endTime: '13:15', type: 'Lunch', days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] },
       ],
       timezone: 'Asia/Kolkata',
     },
     {
       id: 'SHF-AFTERNOON',
+      code: 'AFT-EMEA',
       name: 'Afternoon / EMEA Shift',
+      market: 'UK',
       startTime: '13:00',
       endTime: '22:00',
       workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
       breaks: [
-        { id: 'BRK-A-TEA', label: 'Tea Break', startTime: '16:00', endTime: '16:15' },
-        { id: 'BRK-A-DIN', label: 'Dinner Break', startTime: '19:00', endTime: '19:45' },
+        { id: 'BRK-A-TEA', label: 'Tea Break', startTime: '16:00', endTime: '16:15', type: 'Tea', days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] },
+        { id: 'BRK-A-DIN', label: 'Dinner Break', startTime: '19:00', endTime: '19:45', type: 'Other', days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] },
       ],
       timezone: 'Asia/Kolkata',
     },
     {
       id: 'SHF-US-OVERLAP',
+      code: 'US-OVL',
       name: 'Evening / US Overlap Shift',
+      market: 'US',
       startTime: '14:30',
       endTime: '23:30',
       workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
       breaks: [
-        { id: 'BRK-U-BRK', label: 'Evening Break', startTime: '17:30', endTime: '17:45' },
-        { id: 'BRK-U-DIN', label: 'Dinner Break', startTime: '20:00', endTime: '20:45' },
+        { id: 'BRK-U-BRK', label: 'Evening Break', startTime: '17:30', endTime: '17:45', type: 'Tea', days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] },
+        { id: 'BRK-U-DIN', label: 'Dinner Break', startTime: '20:00', endTime: '20:45', type: 'Other', days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] },
       ],
       timezone: 'Asia/Kolkata',
     },
   ];
 
   for (const sh of defaultShifts) {
+    const dayTimings = Object.fromEntries(
+      ALL_DAYS.map((day) => [
+        day,
+        {
+          enabled: sh.workingDays.includes(day),
+          start: sh.startTime,
+          end: sh.endTime,
+          type: 'Full Day',
+        },
+      ])
+    );
     db.prepare(`
       INSERT OR IGNORE INTO working_shifts (
-        id, name, start_time, end_time, working_days_json, break_times_json, timezone, active, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-    `).run(sh.id, sh.name, sh.startTime, sh.endTime, JSON.stringify(sh.workingDays), JSON.stringify(sh.breaks), sh.timezone, now, now);
+        id, code, name, market, start_time, end_time, working_days_json, day_timings_json, break_times_json, timezone, active, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+    `).run(
+      sh.id,
+      sh.code,
+      sh.name,
+      sh.market,
+      sh.startTime,
+      sh.endTime,
+      JSON.stringify(sh.workingDays),
+      JSON.stringify(dayTimings),
+      JSON.stringify(sh.breaks),
+      sh.timezone,
+      now,
+      now
+    );
+
+    db.prepare(`
+      UPDATE working_shifts
+      SET code = CASE WHEN code = '' THEN ? ELSE code END,
+          market = CASE WHEN market = '' THEN ? ELSE market END,
+          day_timings_json = CASE WHEN day_timings_json = '{}' THEN ? ELSE day_timings_json END
+      WHERE id = ?
+    `).run(sh.code, sh.market, JSON.stringify(dayTimings), sh.id);
   }
 
   // Backfill shift & payroll defaults only on evaluators without a shift assigned yet

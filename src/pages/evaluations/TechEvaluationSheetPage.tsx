@@ -47,6 +47,7 @@ import {
 import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
+import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { feedbackApi } from '../../services/apiClient';
 
 export const TechEvaluationSheetPage: React.FC = () => {
@@ -90,10 +91,6 @@ export const TechEvaluationSheetPage: React.FC = () => {
   const [images, setImages] = useState<TechEvaluationSheetImage[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<TechEvaluationSheetRecord | null>(null);
   const [submittedSheetsFromBackend, setSubmittedSheetsFromBackend] = useState<TechEvaluationSheetRecord[]>([]);
-  const [conclusion, setConclusion] = useState<'Fit' | 'Borderline Fit' | 'Not Fit'>('Fit');
-  const [strengths, setStrengths] = useState('');
-  const [areasOfImprovement, setAreasOfImprovement] = useState('');
-  const [additionalComments, setAdditionalComments] = useState('');
   const sheetEditorRef = useRef<HTMLDivElement | null>(null);
   const appliedParamRef = useRef<string | null>(null);
   const [sheetPage, setSheetPage] = useState(0);
@@ -343,6 +340,10 @@ export const TechEvaluationSheetPage: React.FC = () => {
           }
         />
 
+        <Box sx={{ mt: 3 }}>
+          <SubmittedEvaluationOutputs showSheets={false} />
+        </Box>
+
         <Dialog
           open={Boolean(selectedSheet)}
           onClose={() => setSelectedSheet(null)}
@@ -404,13 +405,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
       showToast(err instanceof Error ? err.message : 'Failed to save technical evaluation sheet', 'error');
     });
     if (!asDraft) {
+      const derivedConclusion = overallRating >= 3.5 ? 'Fit' : overallRating >= 2.5 ? 'Borderline Fit' : 'Not Fit';
       await feedbackApi.submit(selectedEvaluation.id, {
         overallRating,
-        recommendation: conclusion,
-        strengths,
-        areasOfImprovement,
-        additionalComments,
-        conclusion,
+        recommendation: derivedConclusion,
+        conclusion: derivedConclusion,
         ratings: ratedCriteria.map((criterion) => ({
           skillName: criterion.criterion,
           rating: criterion.rating,
@@ -672,22 +671,6 @@ export const TechEvaluationSheetPage: React.FC = () => {
               images={images}
               onImagesChange={setImages}
             />
-
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
-              <TextField
-                select
-                label="Final Conclusion"
-                value={conclusion}
-                onChange={(e) => setConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
-              >
-                <MenuItem value="Fit">Fit</MenuItem>
-                <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
-                <MenuItem value="Not Fit">Not Fit</MenuItem>
-              </TextField>
-              <TextField label="Strengths" value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
-              <TextField label="Areas of Improvement" value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
-              <TextField label="Additional Comments" value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
-            </Box>
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
               <Button variant="text" onClick={handleCancelSheet}>

@@ -17,12 +17,14 @@ import ReplayIcon from '@mui/icons-material/Replay';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import { useAppState } from '../../context/AppStateContext';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ReportPreviewModal } from '../../components/ReportPreviewModal';
+import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { PageTransition } from '../../components/PageTransition';
-import { MarketType, ReportRecord } from '../../types';
+import { MarketType, ReportRecord, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { reportApi } from '../../services/apiClient';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
@@ -46,6 +48,7 @@ const REPORT_TYPES: ReportRecord['reportType'][] = [
 ];
 
 export const ReportsPage: React.FC = () => {
+  const { currentUser } = useAuth();
   const { reports, departments, clients, evaluators, generateReport, retryReportJob } = useAppState();
   const { showToast } = useToast();
 
@@ -467,6 +470,12 @@ export const ReportsPage: React.FC = () => {
       </Dialog>
 
       <ReportPreviewModal report={previewReport} onClose={() => setPreviewReport(null)} />
+
+      {currentUser?.role === UserRole.RECRUITER && (
+        <Box sx={{ mt: 3 }}>
+          <SubmittedEvaluationOutputs />
+        </Box>
+      )}
     </PageTransition>
   );
 };

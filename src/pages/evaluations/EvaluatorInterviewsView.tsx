@@ -25,10 +25,10 @@ import {
 } from '@mui/material';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CandidateInterviewDetails } from '../../components/CandidateInterviewDetails';
+import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { PageTransition } from '../../components/PageTransition';
 import { useAuth } from '../../context/AuthContext';
 import { useAppState } from '../../context/AppStateContext';
@@ -52,13 +52,15 @@ const INCOMPLETE_REASONS = [
 
 export const EvaluatorInterviewsView: React.FC = () => {
   const { currentUser } = useAuth();
-  const { syncBackendInterviews } = useAppState();
+  const { feedbacks, techEvaluationSheets, syncBackendInterviews } = useAppState();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   const [interviews, setInterviews] = useState<InterviewDto[]>([]);
   const [activeTab, setActiveTab] = useState<CandidateBucketTab>('today');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
   const [detailInterviewId, setDetailInterviewId] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
 
@@ -95,6 +97,12 @@ export const EvaluatorInterviewsView: React.FC = () => {
 
     for (const iv of interviews) {
       if (iv.status === 'Cancelled') continue;
+      if (appliedFromDate || appliedToDate) {
+        const ivDateKey = getLocalDateKey(iv.scheduledStart || iv.requestedAt, iv.timezone || evaluatorTz);
+        if (!ivDateKey) continue;
+        if (appliedFromDate && ivDateKey < appliedFromDate) continue;
+        if (appliedToDate && ivDateKey > appliedToDate) continue;
+      }
       if (iv.status === 'Completed') {
         if (iv.completionOutcome === 'Incomplete') {
           incomplete.push(iv);
@@ -112,7 +120,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
     }
 
     return { today, pending, completed, incomplete };
-  }, [interviews, evaluatorTz]);
+  }, [interviews, evaluatorTz, appliedFromDate, appliedToDate]);
 
   // Honor ?id= query param by switching to its tab and opening View Details
   useEffect(() => {
@@ -139,6 +147,13 @@ export const EvaluatorInterviewsView: React.FC = () => {
     if (activeTab === 'incomplete') return buckets.incomplete;
     return buckets.completed;
   }, [activeTab, buckets]);
+
+  const isSubmittedToAdmin = useCallback(
+    (interviewId: string) =>
+      techEvaluationSheets.some((s) => s.evaluationId === interviewId && s.status === 'Submitted') ||
+      feedbacks.some((f) => f.evaluationId === interviewId && f.status !== 'Draft'),
+    [feedbacks, techEvaluationSheets]
+  );
 
   const activeInterview = useMemo(
     () => interviews.find((i) => i.id === detailInterviewId) || null,
@@ -176,14 +191,13 @@ export const EvaluatorInterviewsView: React.FC = () => {
     }
   };
 
-  const handleStartInterview = async () => {
-    if (!activeInterview) return;
+  const handleJoinInterview = async (interviewId: string) => {
     try {
-      const res = await interviewsApi.start(activeInterview.id);
+      const res = await interviewsApi.start(interviewId);
       replaceInterview(res.interview);
-      showToast('Interview started', 'success');
+      syncBackendInterviews([res.interview]);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to start interview', 'error');
+      showToast(err instanceof Error ? err.message : 'Unable to mark interview in progress', 'error');
     }
   };
 
@@ -254,13 +268,29 @@ export const EvaluatorInterviewsView: React.FC = () => {
 
   return (
     <PageTransition>
-      <Box sx={{ mb: 2.5 }}>
-        <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-          Interviews
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-          Candidates grouped by Scheduled for Today, Pending, Completed, and Incomplete Interviews
-        </Typography>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+            Interviews
+          </Typography>
+          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+            Candidates grouped by Scheduled for Today, Pending, Completed, and Incomplete Interviews
+          </Typography>
+        </Box>
+        <DateRangeFilter
+          autoApply
+          label="Interview Date"
+          appliedFrom={appliedFromDate}
+          appliedTo={appliedToDate}
+          onApply={(from, to) => {
+            setAppliedFromDate(from);
+            setAppliedToDate(to);
+          }}
+          onClear={() => {
+            setAppliedFromDate('');
+            setAppliedToDate('');
+          }}
+        />
       </Box>
 
       {/* 4 Category Tabs */}
@@ -392,11 +422,17 @@ export const EvaluatorInterviewsView: React.FC = () => {
                   swapRequest: activeInterview.swapRequest,
                 }}
                 displayTimezone={evaluatorTz}
+                isSubmittedToAdmin={isSubmittedToAdmin(activeInterview.id)}
+                onJoinInterview={handleJoinInterview}
                 onRequestSwap={handleRequestSwap}
                 onRequestReschedule={handleRequestReschedule}
               />
 
-              {['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(activeInterview.status) && (
+              {['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(activeInterview.status) ||
+              (activeInterview.status === 'Completed' &&
+                !isSubmittedToAdmin(activeInterview.id) &&
+                !activeInterview.candidateDecision &&
+                activeInterview.completionOutcome !== 'Incomplete') ? (
                 <Box
                   sx={{
                     display: 'flex',
@@ -408,16 +444,67 @@ export const EvaluatorInterviewsView: React.FC = () => {
                     borderTop: '1px solid var(--color-border-subtle)',
                   }}
                 >
-                  {['Scheduled', 'Upcoming', 'Rescheduled'].includes(activeInterview.status) && (
-                    <Button variant="outlined" startIcon={<PlayArrowOutlinedIcon />} onClick={handleStartInterview}>
-                      Start Interview
-                    </Button>
-                  )}
-                  <Button variant="contained" color="success" startIcon={<CheckCircleOutlineIcon />} onClick={openCompleteDialog}>
-                    Complete Interview
+                  <Button
+                    variant="outlined"
+                    color="primary"
+                    startIcon={<CheckCircleOutlineIcon />}
+                    onClick={openCompleteDialog}
+                  >
+                    Complete Interview — Submit to Tech Evaluator Admin
                   </Button>
                 </Box>
-              )}
+              ) : activeInterview.status === 'Completed' ? (
+                <Box
+                  sx={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    gap: 1,
+                    pt: 1.5,
+                    borderTop: '1px solid var(--color-border-subtle)',
+                  }}
+                >
+                  <Button
+                    variant={isSubmittedToAdmin(activeInterview.id) ? 'contained' : 'outlined'}
+                    color={isSubmittedToAdmin(activeInterview.id) ? 'success' : 'inherit'}
+                    startIcon={<CheckCircleOutlineIcon />}
+                    sx={
+                      isSubmittedToAdmin(activeInterview.id)
+                        ? undefined
+                        : {
+                            backgroundColor: 'var(--color-pending-soft)',
+                            borderColor: 'var(--color-pending-border)',
+                            color: 'var(--color-pending-text)',
+                            fontWeight: 600,
+                            '&:hover': {
+                              backgroundColor: 'var(--color-pending-soft)',
+                              borderColor: 'var(--color-pending)',
+                            },
+                          }
+                    }
+                    onClick={() => {
+                      if (isSubmittedToAdmin(activeInterview.id)) return;
+                      if (activeInterview.completionOutcome !== 'Incomplete' && activeInterview.candidateDecision === 'Selected') {
+                        navigate(`/tech-evaluation-sheet?evalId=${encodeURIComponent(activeInterview.id)}`);
+                      } else if (
+                        activeInterview.completionOutcome === 'Incomplete' ||
+                        activeInterview.candidateDecision === 'Rejected'
+                      ) {
+                        navigate(`/submit-feedback?evalId=${encodeURIComponent(activeInterview.id)}`);
+                      } else {
+                        openCompleteDialog();
+                      }
+                    }}
+                  >
+                    {isSubmittedToAdmin(activeInterview.id)
+                      ? 'Completed & Submitted to Admin'
+                      : activeInterview.completionOutcome !== 'Incomplete' && activeInterview.candidateDecision === 'Selected'
+                      ? 'Fill & Submit Tech Sheet to Admin'
+                      : 'Submit Feedback to Admin'}
+                  </Button>
+                </Box>
+              ) : null}
 
               <Accordion
                 disableGutters
@@ -533,7 +620,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
             <Button onClick={() => setCompleteOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="contained" color="success" disabled={submittingComplete}>
+            <Button type="submit" variant="contained" color="primary" disabled={submittingComplete}>
               {submittingComplete
                 ? 'Saving...'
                 : completionOutcome === 'Completed Successfully' && candidateDecision === 'Selected'

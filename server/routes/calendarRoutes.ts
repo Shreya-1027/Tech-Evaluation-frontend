@@ -180,10 +180,22 @@ calendarRouter.get('/', requireAuth, (req, res) => {
     );
   }
 
-  // Also include evaluator working-day summaries for scoped evaluators
+  // Also include evaluator working-day summaries for scoped evaluators (live-synced with Main Admin Shift Master)
   const evalSql = effectiveEvaluatorId
-    ? 'SELECT id, name, availability_status, working_days_json, working_hours_start, working_hours_end, shift_id, shift_name, break_times_json, timezone FROM evaluator_profiles WHERE id = ?'
-    : 'SELECT id, name, availability_status, working_days_json, working_hours_start, working_hours_end, shift_id, shift_name, break_times_json, timezone FROM evaluator_profiles ORDER BY name ASC';
+    ? `SELECT ep.id, ep.name, ep.availability_status, ep.working_days_json, ep.working_hours_start, ep.working_hours_end,
+              ep.shift_id, ep.shift_name, ep.break_times_json, ep.timezone,
+              ws.name as ws_name, ws.working_days_json as ws_working_days_json,
+              ws.start_time as ws_start_time, ws.end_time as ws_end_time, ws.break_times_json as ws_break_times_json
+       FROM evaluator_profiles ep
+       LEFT JOIN working_shifts ws ON ws.id = ep.shift_id
+       WHERE ep.id = ?`
+    : `SELECT ep.id, ep.name, ep.availability_status, ep.working_days_json, ep.working_hours_start, ep.working_hours_end,
+              ep.shift_id, ep.shift_name, ep.break_times_json, ep.timezone,
+              ws.name as ws_name, ws.working_days_json as ws_working_days_json,
+              ws.start_time as ws_start_time, ws.end_time as ws_end_time, ws.break_times_json as ws_break_times_json
+       FROM evaluator_profiles ep
+       LEFT JOIN working_shifts ws ON ws.id = ep.shift_id
+       ORDER BY ep.name ASC`;
 
   const evalRows = (effectiveEvaluatorId
     ? db.prepare(evalSql).all(effectiveEvaluatorId)
@@ -197,12 +209,12 @@ calendarRouter.get('/', requireAuth, (req, res) => {
       id: String(e.id),
       name: String(e.name),
       availabilityStatus: String(e.availability_status),
-      workingDays: JSON.parse(String(e.working_days_json || '[]')),
-      workingHoursStart: String(e.working_hours_start),
-      workingHoursEnd: String(e.working_hours_end),
+      workingDays: JSON.parse(String(e.ws_working_days_json || e.working_days_json || '[]')),
+      workingHoursStart: String(e.ws_start_time || e.working_hours_start),
+      workingHoursEnd: String(e.ws_end_time || e.working_hours_end),
       shiftId: e.shift_id ? String(e.shift_id) : null,
-      shiftName: String(e.shift_name || 'Day Shift (IST Standard)'),
-      breakTimes: JSON.parse(String(e.break_times_json || '[]')),
+      shiftName: String(e.ws_name || e.shift_name || 'Day Shift (IST Standard)'),
+      breakTimes: JSON.parse(String(e.ws_break_times_json || e.break_times_json || '[]')),
       timezone: String(e.timezone),
     })),
   });

@@ -26,6 +26,7 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { PageTransition } from '../../components/PageTransition';
@@ -38,6 +39,7 @@ import {
   ExpertiseLevel,
   MarketType,
   ShiftBreakTimeDto,
+  UserRole,
   WorkingShiftDto,
 } from '../../types';
 import { ALL_TIMEZONES } from '../../utils/formatters';
@@ -93,6 +95,8 @@ const format12h = (hhmm: string): string => {
 };
 
 export const EvaluatorsPage: React.FC = () => {
+  const { currentUser } = useAuth();
+  const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const { showToast } = useToast();
   const [shiftMaster] = useShiftMasterStore();
   const navigate = useNavigate();
@@ -311,25 +315,30 @@ export const EvaluatorsPage: React.FC = () => {
       return;
     }
 
-    const profile = {
+    const profile: Record<string, unknown> = {
       name: name.trim(),
       contactNumber: contactNumber.trim(),
       department,
       timezone,
-      workingShift: shiftName.trim() || selectedShift?.name || selectedApiShift?.name || 'Custom Shift',
       overallExperienceYears: Number(overallExp),
       expertiseLevel,
-      shiftId: shiftId === 'CUSTOM' ? undefined : shiftId,
-      shiftName: shiftName.trim() || 'Custom Shift',
-      workingHoursStart,
-      workingHoursEnd,
-      workingDays: workingDays.length ? workingDays : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
-      breakTimes,
-      payrollType,
-      currency,
-      ratePerEvaluation: Number(ratePerEvaluation || 0),
-      monthlySalary: Number(monthlySalary || 0),
     };
+
+    if (isMainAdmin) {
+      Object.assign(profile, {
+        workingShift: shiftName.trim() || selectedShift?.name || selectedApiShift?.name || 'Custom Shift',
+        shiftId: shiftId === 'CUSTOM' ? undefined : shiftId,
+        shiftName: shiftName.trim() || 'Custom Shift',
+        workingHoursStart,
+        workingHoursEnd,
+        workingDays: workingDays.length ? workingDays : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+        breakTimes,
+        payrollType,
+        currency,
+        ratePerEvaluation: Number(ratePerEvaluation || 0),
+        monthlySalary: Number(monthlySalary || 0),
+      });
+    }
 
     setSaving(true);
 
@@ -909,8 +918,11 @@ export const EvaluatorsPage: React.FC = () => {
                 onChange={(e) => {
                   const next = e.target.value as MarketType;
                   setMarket(next);
+                  if (!editing) {
+                    setCurrency(next === 'US' ? 'USD' : next === 'UK' ? 'GBP' : 'INR');
+                  }
                   const marketShift = activeShifts.find((shift) => shift.market === next);
-                  if (marketShift) applyShiftPreset(marketShift.id);
+                  if (marketShift && isMainAdmin) applyShiftPreset(marketShift.id);
                 }}
               >
                 <MenuItem value="Domestic">Domestic</MenuItem>
@@ -994,8 +1006,19 @@ export const EvaluatorsPage: React.FC = () => {
 
             <Divider sx={{ my: 0.5 }} />
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              Assigned Working Shift & Break Times
+              Assigned Working Shift & Break Times {isMainAdmin ? '' : '(Managed by Main Admin)'}
             </Typography>
+            {!isMainAdmin ? (
+              <Box sx={{ p: 1.5, borderRadius: '8px', bgcolor: 'var(--color-bg-subtle)', border: '1px solid var(--color-border-subtle)' }}>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {editing ? `${shiftName} · ${format12h(workingHoursStart)} – ${format12h(workingHoursEnd)}` : 'Default Main Admin Shift will be assigned'}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.4 }}>
+                  Shift timings, break windows, and payroll structure can only be updated by Main Admin.
+                </Typography>
+              </Box>
+            ) : (
+            <>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr 1fr' }, gap: 1.25 }}>
               <TextField
                 select
@@ -1219,6 +1242,27 @@ export const EvaluatorsPage: React.FC = () => {
                 />
               )}
             </Box>
+            </>
+            )}
+
+            {!isMainAdmin && (
+              <>
+                <Divider sx={{ my: 0.5 }} />
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  Evaluator Payroll Setup (Managed by Main Admin)
+                </Typography>
+                <Box sx={{ p: 1.5, borderRadius: '8px', bgcolor: 'var(--color-bg-subtle)', border: '1px solid var(--color-border-subtle)' }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    {payrollType} ·{' '}
+                    {payrollType === 'Monthly Fixed'
+                      ? `${currency} ${Number(monthlySalary || 0).toLocaleString()} / month`
+                      : payrollType === 'Hybrid'
+                      ? `${currency} ${Number(monthlySalary || 0).toLocaleString()} / month + ${currency} ${Number(ratePerEvaluation || 0).toLocaleString()} / evaluation`
+                      : `${currency} ${Number(ratePerEvaluation || 0).toLocaleString()} / evaluation`}
+                  </Typography>
+                </Box>
+              </>
+            )}
 
             <Divider />
 

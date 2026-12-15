@@ -10,6 +10,8 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { useToast } from '../../../context/ToastContext';
+import { evaluatorsApi } from '../../../services/apiClient';
+import { workingShiftToMasterRecord } from '../../../services/shiftMasterStorage';
 import { ALL_TIMEZONES } from '../../../utils/formatters';
 import { MarketType, ShiftDayName, ShiftDayTiming, ShiftBreakRecord, ShiftMasterRecord } from '../../../types';
 
@@ -57,7 +59,7 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
   };
 
   const updateDay = (day: DayName, patch: Partial<DayShift>) => setForm((previous) => ({ ...previous, days: { ...previous.days, [day]: { ...previous.days[day], ...patch } } }));
-  const save = (event: React.FormEvent) => {
+  const save = async (event: React.FormEvent) => {
     event.preventDefault();
     const code = form.code.trim().toUpperCase();
     if (!form.name.trim() || !code) { showToast('Shift name and code are required', 'error'); return; }
@@ -78,10 +80,47 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
       }
     }
     if (form.breaks.some((item) => !item.name.trim() || !item.days.length)) { showToast('Each break needs a name and at least one applicable day', 'error'); return; }
-    if (editingId) setShifts((previous) => previous.map((shift) => shift.id === editingId ? { ...form, code, name: form.name.trim(), id: editingId } : shift));
-    else setShifts((previous) => [{ ...form, code, name: form.name.trim(), id: `SHIFT-${Date.now()}` }, ...previous]);
-    showToast(editingId ? 'Shift updated' : 'Shift created', 'success');
-    setDialog('closed');
+
+    const workingDays = DAYS.filter((day) => form.days[day].enabled);
+    const firstDay = workingDays[0];
+    const payload = {
+      code,
+      name: form.name.trim(),
+      market: form.market,
+      timezone: form.timezone,
+      active: form.active,
+      workingDays,
+      startTime: firstDay ? form.days[firstDay].start : '09:30',
+      endTime: firstDay ? form.days[firstDay].end : '18:30',
+      dayTimings: form.days,
+      breakTimes: form.breaks.map((b) => ({
+        id: b.id,
+        label: b.name.trim(),
+        name: b.name.trim(),
+        startTime: b.start,
+        endTime: b.end,
+        type: b.type,
+        days: b.days,
+      })),
+    };
+
+    try {
+      if (editingId) {
+        const res = await evaluatorsApi.updateShift(editingId, payload);
+        const mapped = workingShiftToMasterRecord(res.shift);
+        setShifts((previous) => previous.map((shift) => (shift.id === editingId ? mapped : shift)));
+        showToast('Shift updated and synced to assigned evaluators', 'success');
+      } else {
+        const res = await evaluatorsApi.createShift(payload);
+        const mapped = workingShiftToMasterRecord(res.shift);
+        setShifts((previous) => [mapped, ...previous]);
+        showToast('Shift created in Main Admin Shift Master', 'success');
+      }
+      window.dispatchEvent(new Event('sylvaeval-shifts-updated'));
+      setDialog('closed');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save shift', 'error');
+    }
   };
 
   const copyHours = () => {
@@ -185,7 +224,18 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
     </Dialog>
     <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)}>
       <DialogTitle sx={{ fontWeight: 700 }}>Delete Shift?</DialogTitle><DialogContent><Typography>Delete “{deleteTarget?.name}” ({deleteTarget?.code})? This action cannot be undone.</Typography></DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}><Button onClick={() => setDeleteTarget(null)}>Cancel</Button><Button color="error" variant="contained" onClick={() => { if (deleteTarget) setShifts((previous) => previous.filter((shift) => shift.id !== deleteTarget.id)); showToast('Shift deleted', 'success'); setDeleteTarget(null); }}>Delete Shift</Button></DialogActions>
+      <DialogActions sx={{ px: 3, pb: 2 }}><Button onClick={() => setDeleteTarget(null)}>Cancel</Button><Button color="error" variant="contained" onClick={async () => {
+        if (!deleteTarget) return;
+        try {
+          await evaluatorsApi.deleteShift(deleteTarget.id);
+          setShifts((previous) => previous.filter((shift) => shift.id !== deleteTarget.id));
+          window.dispatchEvent(new Event('sylvaeval-shifts-updated'));
+          showToast('Shift deleted', 'success');
+          setDeleteTarget(null);
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Failed to delete shift', 'error');
+        }
+      }}>Delete Shift</Button></DialogActions>
     </Dialog>
   </Box>;
 };

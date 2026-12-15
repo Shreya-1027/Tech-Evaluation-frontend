@@ -20,6 +20,7 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PageTransition } from '../../components/PageTransition';
+import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { candidatesApi } from '../../services/apiClient';
 import { CandidateDto } from '../../types';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
@@ -384,13 +385,15 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
         </Box>
       </Paper>
 
-      <Paper sx={{ p: { xs: 2, sm: 2.5 }, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+      <Paper sx={{ p: { xs: 2, sm: 2.5 }, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="h6" sx={{ fontWeight: 700, mb: 1.5 }}>Job Description Content</Typography>
         <Divider sx={{ mb: 1.5 }} />
         <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.75 }}>
           {candidate.jobDescription || 'No job description content available.'}
         </Typography>
       </Paper>
+
+      <SubmittedEvaluationOutputs candidateId={candidate.id} compact />
 
       <Dialog open={Boolean(previewDocument)} onClose={() => setPreviewDocument(null)} maxWidth="lg" fullWidth>
         <DialogTitle sx={{ overflowWrap: 'anywhere' }}>{previewDocument?.name}</DialogTitle>

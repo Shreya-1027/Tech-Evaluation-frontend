@@ -84,6 +84,7 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
         { label: 'Evaluation Requests', path: '/evaluation-requests', icon: <PlaylistAddCheckOutlinedIcon fontSize="small" /> },
         { label: 'Evaluator Availability', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
         { label: 'Evaluation Schedule', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
+        { label: 'Feedback & Evaluation Sheets', path: '/tech-evaluation-sheet', icon: <RateReviewOutlinedIcon fontSize="small" /> },
         { label: 'Reports', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.EVALUATOR_ADMIN:
