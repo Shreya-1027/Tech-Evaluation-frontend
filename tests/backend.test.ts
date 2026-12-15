@@ -8,7 +8,10 @@ import { createApp } from '../server/app.ts';
 import { closeDb, getDb } from '../server/db/connection.ts';
 import { runMigrations, seedInitialData } from '../server/db/migrate.ts';
 import { buildEvaluationSheetXlsxBytes, isEvaluationSheetComplete } from '../src/utils/evaluationSheet.ts';
+<<<<<<< Updated upstream
 import { prepareCandidateDocument } from '../src/pages/candidates/candidateDocumentStorage.ts';
+=======
+>>>>>>> Stashed changes
 import {
   buildCandidateResumePdfBytes,
   buildEvaluationSheetPdfBytes,
@@ -1358,5 +1361,227 @@ describe('9. Evaluator Feedback & Tech Evaluation Sheet Reflection in Tech Evalu
     });
     assert.equal(recSheetsAfter.data.sheets.find((s) => s.id === sheetId)?.reportStatus, 'Approved');
     assert.equal(recFeedbacksAfter.data.feedback.find((f) => f.id === feedbackId)?.status, 'Approved');
+  });
+});
+
+describe('7. Recruiter->Admin->Evaluator Invite Link Propagation & Swap Requests', () => {
+  it('propagates recruiter invite links through admin assignment into evaluator interviews and calendar, and processes swap requests securely', async () => {
+    const recLogin = await api<{ token: string }>('/api/v1/auth/login', {
+      method: 'POST',
+      body: { identifier: 'recruiter', password: 'demo1234' },
+    });
+    assert.equal(recLogin.status, 200);
+    const recToken = recLogin.data.token;
+
+    const candRes = await api<{ candidate: { id: string; interviewId: string; recruiterInviteLink: string } }>(
+      '/api/v1/candidates',
+      {
+        method: 'POST',
+        token: recToken,
+        body: {
+          name: 'Invite Flow Candidate',
+          email: 'invite.flow@example.org',
+          appliedPosition: 'Senior Python Architect',
+          clientId: 'CL-01',
+          primarySkills: ['Python', 'FastAPI'],
+          requiredExperienceYears: 5,
+          jobDescription: 'Lead Python APIs and cloud migration.',
+          resumeName: 'InviteFlow_Resume.pdf',
+          resumeText: '6 years Python, 4 years FastAPI.',
+          recruiterInviteLink: 'https://zoom.us/j/7766554433?pwd=recruiterinvite',
+          recruiterInvitePlatform: 'Zoom',
+        },
+      }
+    );
+    assert.equal(candRes.status, 201);
+    assert.equal(candRes.data.candidate.recruiterInviteLink, 'https://zoom.us/j/7766554433?pwd=recruiterinvite');
+    const interviewId = candRes.data.candidate.interviewId;
+
+    // Admin assigns to EV-01 on 2026-12-15 (clean date) without entering manual link
+    const assignRes = await api<{
+      interview: { meetingLink: string; recruiterInviteLink: string; inviteSentBy: string; inviteForwardedBy: string };
+    }>(`/api/v1/interviews/${interviewId}/assign`, {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        evaluatorId: 'EV-01',
+        startIso: '2026-12-15T06:00:00.000Z',
+        endIso: '2026-12-15T07:00:00.000Z',
+        timezone: 'Asia/Kolkata',
+        meetingPlatform: 'Zoom',
+      },
+    });
+    assert.equal(assignRes.status, 200);
+    assert.equal(assignRes.data.interview.meetingLink, 'https://zoom.us/j/7766554433?pwd=recruiterinvite');
+    assert.ok(assignRes.data.interview.inviteSentBy.includes('Ananya Sharma'));
+    assert.ok(assignRes.data.interview.inviteForwardedBy.includes('Meera Nair'));
+
+    // Evaluator sees the same invite link, jobDescription, and resumeText in calendar
+    const calRes = await api<{
+      events: Array<{ interviewId: string | null; meetingLink: string | null; jobDescription: string; resumeText: string }>;
+    }>('/api/v1/calendar', { token: eval1Token });
+    assert.equal(calRes.status, 200);
+    const calEvent = calRes.data.events.find((e) => e.interviewId === interviewId);
+    assert.ok(calEvent);
+    assert.equal(calEvent.meetingLink, 'https://zoom.us/j/7766554433?pwd=recruiterinvite');
+    assert.equal(calEvent.jobDescription, 'Lead Python APIs and cloud migration.');
+    assert.equal(calEvent.resumeText, '6 years Python, 4 years FastAPI.');
+
+    // Other evaluator cannot request swap on EV-01's interview -> 403
+    const forbiddenSwap = await api(`/api/v1/interviews/${interviewId}/request-swap`, {
+      method: 'POST',
+      token: eval2Token,
+      body: { reason: 'Unauthorized attempt' },
+    });
+    assert.equal(forbiddenSwap.status, 403);
+
+    // Assigned evaluator requests swap -> 201
+    const swapRes = await api<{
+      interview: { swapRequest: { status: string; reason: string } | null };
+      swapRequest: { id: string; status: string };
+    }>(`/api/v1/interviews/${interviewId}/request-swap`, {
+      method: 'POST',
+      token: eval1Token,
+      body: { reason: 'Client production release overlap at requested hour' },
+    });
+    assert.equal(swapRes.status, 201);
+    assert.equal(swapRes.data.swapRequest.status, 'Pending Admin Review');
+    assert.equal(swapRes.data.interview.swapRequest?.status, 'Pending Admin Review');
+
+    // Duplicate open swap request rejected -> 409
+    const dupSwap = await api(`/api/v1/interviews/${interviewId}/request-swap`, {
+      method: 'POST',
+      token: eval1Token,
+      body: { reason: 'Duplicate' },
+    });
+    assert.equal(dupSwap.status, 409);
+
+    // Admin notifications include the swap request
+    const notifs = await api<{ notifications: Array<{ title: string; relatedRecordId: string }> }>(
+      '/api/v1/admin/notifications',
+      { token: adminToken }
+    );
+    assert.equal(notifs.status, 200);
+    assert.ok(
+      notifs.data.notifications.some(
+        (n) => n.title === 'Evaluator Swap Requested' && n.relatedRecordId === interviewId
+      )
+    );
+  });
+
+  it('builds valid %PDF-1.4 files for Candidate Resume and Technical Evaluation Sheet downloads', () => {
+    const resumePdf = buildCandidateResumePdfBytes({
+      candidateName: 'Rohan Malhotra',
+      appliedPosition: 'Staff Python Backend Engineer',
+      clientName: 'Infosys',
+      email: 'rohan@example.org',
+      phone: '+91 98202 88321',
+      requiredSkills: ['Python', 'FastAPI', 'PostgreSQL'],
+      resumeText: '7 years Python backend engineering.',
+    });
+    const resumeText = Buffer.from(resumePdf).toString('utf8');
+    assert.equal(resumeText.slice(0, 8), '%PDF-1.4');
+    assert.ok(resumeText.includes('Rohan Malhotra'));
+    assert.ok(resumeText.includes('Infosys'));
+
+    const sheetPdf = buildEvaluationSheetPdfBytes({
+      candidateName: 'Rohan Malhotra',
+      evaluationId: 'EVAL-2026-004',
+      skills: 'Python, FastAPI, PostgreSQL',
+      evaluationDate: '11 Dec 2026',
+      overallRating: 4.5,
+      rows: [
+        { id: '1', criterion: 'Python Internals', rating: 4.5, remarks: 'Strong concurrency knowledge.' },
+      ],
+    });
+    const sheetText = Buffer.from(sheetPdf).toString('utf8');
+    assert.equal(sheetText.slice(0, 8), '%PDF-1.4');
+    assert.ok(sheetText.includes('TECHNICAL EVALUATION SHEET'));
+    assert.ok(sheetText.includes('Python Internals'));
+    assert.ok(sheetText.includes('Calculated Overall Rating: 4.5 / 5.0'));
+
+    const jdPdf = buildJobDescriptionPdfBytes({
+      candidateName: 'Neha Deshmukh',
+      appliedPosition: 'Staff FastAPI Engineer',
+      clientName: 'JPMorgan Chase (JPMC)',
+      requiredSkills: ['Python', 'FastAPI', 'PostgreSQL'],
+      jobDescription: 'Architect resilient FastAPI payment gateways.',
+      instructions: 'Assess async concurrency.',
+    });
+    const jdText = Buffer.from(jdPdf).toString('utf8');
+    assert.equal(jdText.slice(0, 8), '%PDF-1.4');
+    assert.ok(jdText.includes('JOB DESCRIPTION'));
+    assert.ok(jdText.includes('Staff FastAPI Engineer'));
+
+    const historyPdf = buildEvaluatorHistoryPdfBytes({
+      evaluatorName: 'Siddharth Verma',
+      employeeId: 'EMP-TE-101',
+      department: 'Backend Engineering',
+      periodTitle: 'Yearly Report (2026)',
+      generatedAt: '14 Dec 2026',
+      totals: { total: 3, completed: 2, selected: 1, rejected: 1, incomplete: 1, avgRating: '4.5 / 5.0' },
+      periodSummaries: [{ periodLabel: '2026-12', total: 3, completed: 2, selected: 1, rejected: 1, incomplete: 1, avgRating: '4.5 / 5.0' }],
+      records: [
+        { candidateName: 'Neha Deshmukh', appliedPosition: 'Staff FastAPI Engineer', clientName: 'JPMorgan Chase (JPMC)', dateLabel: '14 Dec 2026', outcomeLabel: 'Completed · Selected', ratingLabel: '4.5 / 5.0' },
+      ],
+    });
+    const histText = Buffer.from(historyPdf).toString('utf8');
+    assert.equal(histText.slice(0, 8), '%PDF-1.4');
+    assert.ok(histText.includes('APPRAISAL REPORT'));
+    assert.ok(histText.includes('Siddharth Verma'));
+  });
+
+  it('requires reason when completing an interview as Incomplete and persists completion outcome & candidateDecision', async () => {
+    const missingReason = await api('/api/v1/interviews/INT-2026-005/complete', {
+      method: 'POST',
+      token: eval1Token,
+      body: { completionOutcome: 'Incomplete' },
+    });
+    assert.equal(missingReason.status, 400);
+
+    const incompleteRes = await api<{
+      interview: { status: string; completionOutcome: string; candidateDecision: string | null; incompleteReason: string | null };
+    }>('/api/v1/interviews/INT-2026-005/complete', {
+      method: 'POST',
+      token: eval1Token,
+      body: {
+        completionOutcome: 'Incomplete',
+        incompleteReason: 'Candidate Technical / Network Issue',
+      },
+    });
+    assert.equal(incompleteRes.status, 200);
+    assert.equal(incompleteRes.data.interview.status, 'Completed');
+    assert.equal(incompleteRes.data.interview.completionOutcome, 'Incomplete');
+    assert.equal(incompleteRes.data.interview.candidateDecision, null);
+    assert.equal(incompleteRes.data.interview.incompleteReason, 'Candidate Technical / Network Issue');
+
+    const successRes = await api<{
+      interview: { status: string; completionOutcome: string; candidateDecision: string | null; incompleteReason: string | null };
+    }>('/api/v1/interviews/INT-2026-006/complete', {
+      method: 'POST',
+      token: eval1Token,
+      body: { completionOutcome: 'Completed Successfully', candidateDecision: 'Selected' },
+    });
+    assert.equal(successRes.status, 200);
+    assert.equal(successRes.data.interview.status, 'Completed');
+    assert.equal(successRes.data.interview.completionOutcome, 'Completed Successfully');
+    assert.equal(successRes.data.interview.candidateDecision, 'Selected');
+    assert.equal(successRes.data.interview.incompleteReason, null);
+
+    // Evaluator requests reschedule for incomplete interview -> 200 and notifies Admin; cross-evaluator -> 403
+    const forbiddenResched = await api('/api/v1/interviews/INT-2026-005/request-reschedule', {
+      method: 'POST',
+      token: eval2Token,
+      body: { reason: 'Unauthorized' },
+    });
+    assert.equal(forbiddenResched.status, 403);
+
+    const reschedRes = await api<{ ok: boolean }>('/api/v1/interviews/INT-2026-005/request-reschedule', {
+      method: 'POST',
+      token: eval1Token,
+      body: { reason: 'Candidate Technical / Network Issue' },
+    });
+    assert.equal(reschedRes.status, 200);
+    assert.equal(reschedRes.data.ok, true);
   });
 });

@@ -269,6 +269,14 @@ export const AppRoutes: React.FC = () => {
           }
         />
         <Route
+          path="evaluation-history"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]}>
+              <EvaluatorHistoryPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="reports"
           element={
             <ProtectedRoute allowedRoles={[UserRole.RECRUITER, UserRole.EVALUATOR_ADMIN, UserRole.FINANCE_AUDITOR]}>

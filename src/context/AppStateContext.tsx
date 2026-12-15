@@ -610,11 +610,15 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       let changed = false;
       for (const iv of items) {
         const mappedStatus: EvaluationStatus =
+<<<<<<< Updated upstream
           ['Evaluation Requested', 'Pending Assignment'].includes(iv.status)
             ? 'Evaluation Requested'
             : ['Under Review', 'Assigned', 'Scheduled', 'In Progress'].includes(iv.status)
             ? iv.status as EvaluationStatus
             : iv.status === 'Completed'
+=======
+          iv.status === 'Completed'
+>>>>>>> Stashed changes
             ? 'Awaiting Feedback'
             : iv.status === 'Cancelled'
             ? 'Cancelled'
@@ -626,7 +630,10 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             id: iv.id,
             candidateId: iv.candidateId,
             candidateName: iv.candidateName,
+<<<<<<< Updated upstream
             candidateEmail: iv.candidateEmail,
+=======
+>>>>>>> Stashed changes
             appliedPosition: iv.appliedPosition,
             clientId: iv.clientId,
             clientName: iv.clientName,
@@ -651,6 +658,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
         } else {
           const cur = next[idx];
+<<<<<<< Updated upstream
           const updated: EvaluationRecord = {
             ...cur,
             candidateId: iv.candidateId,
@@ -681,6 +689,15 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           if (JSON.stringify(cur) !== JSON.stringify(updated)) {
             changed = true;
             next[idx] = updated;
+=======
+          if (
+            iv.status === 'Completed' &&
+            !['Feedback Submitted', 'Under Review', 'Approved', 'Report Generated', 'Completed'].includes(cur.status) &&
+            cur.status !== 'Awaiting Feedback'
+          ) {
+            changed = true;
+            next[idx] = { ...cur, status: 'Awaiting Feedback' };
+>>>>>>> Stashed changes
           }
         }
       }
@@ -688,6 +705,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, []);
 
+<<<<<<< Updated upstream
   const syncBackendCandidates = useCallback((items: CandidateDto[]) => {
     if (!items.length) return;
     setCandidates((prev) => {
@@ -848,6 +866,8 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => window.removeEventListener('sylvaeval:account-data-changed', onAccountDataChanged);
   }, [syncBackendCandidates, syncBackendEvaluators, syncBackendInterviews]);
 
+=======
+>>>>>>> Stashed changes
   const addAvailabilitySlot = useCallback(
     (slot: Omit<EvaluatorAvailabilitySlot, 'id'>) => {
       const newSlot: EvaluatorAvailabilitySlot = {

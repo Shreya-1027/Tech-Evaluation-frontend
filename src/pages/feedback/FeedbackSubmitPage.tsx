@@ -26,7 +26,11 @@ import { useToast } from '../../context/ToastContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
+<<<<<<< Updated upstream
 import { feedbackApi, interviewsApi } from '../../services/apiClient';
+=======
+import { interviewsApi } from '../../services/apiClient';
+>>>>>>> Stashed changes
 import { RecommendationOption, UserRole } from '../../types';
 import { formatDateOnly } from '../../utils/formatters';
 
@@ -272,7 +276,11 @@ export const FeedbackSubmitPage: React.FC = () => {
       </Box>
 
       {/* All Interviewed Candidates Feedback Summary */}
+<<<<<<< Updated upstream
       <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+=======
+      <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px', maxWidth: 920 }}>
+>>>>>>> Stashed changes
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
           Interviewed Candidates — Feedbacks ({interviewedCandidates.length})
         </Typography>
@@ -320,6 +328,7 @@ export const FeedbackSubmitPage: React.FC = () => {
                         {formatDateOnly(ev.scheduledStart || ev.requestedAt)}
                       </TableCell>
                       <TableCell>
+<<<<<<< Updated upstream
                         <StatusBadge
                           status={
                             fb?.status === 'Feedback Submitted'
@@ -327,6 +336,9 @@ export const FeedbackSubmitPage: React.FC = () => {
                               : fb?.status || 'Awaiting Feedback'
                           }
                         />
+=======
+                        <StatusBadge status={fb?.status || 'Awaiting Feedback'} />
+>>>>>>> Stashed changes
                       </TableCell>
                       <TableCell>
                         {latestVer ? (
@@ -348,7 +360,11 @@ export const FeedbackSubmitPage: React.FC = () => {
                           variant={isSelected ? 'contained' : 'outlined'}
                           onClick={() => handleSelectEvaluation(ev.id, true)}
                         >
+<<<<<<< Updated upstream
                           {fb ? 'View' : 'Fill Feedback'}
+=======
+                          {fb ? 'View / Edit' : 'Fill Feedback'}
+>>>>>>> Stashed changes
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -371,6 +387,39 @@ export const FeedbackSubmitPage: React.FC = () => {
           rowsPerPageOptions={[10, 25, 50]}
         />
       </Paper>
+<<<<<<< Updated upstream
+=======
+
+      <Paper ref={formRef} sx={{ p: 3, border: '1px solid var(--color-border)', borderRadius: '10px', maxWidth: 920 }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
+          <Autocomplete
+            size="small"
+            options={eligibleEvaluations}
+            value={selectedEval || null}
+            onChange={(_, val) => {
+              if (val) handleSelectEvaluation(val.id, false);
+            }}
+            getOptionLabel={(ev) => `${ev.id} — ${ev.candidateName} (${ev.clientName})`}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
+            filterOptions={(options, { inputValue }) => {
+              const q = inputValue.trim().toLowerCase();
+              if (!q) return options;
+              return options.filter(
+                (o) =>
+                  o.candidateName.toLowerCase().includes(q) ||
+                  o.id.toLowerCase().includes(q) ||
+                  o.clientName.toLowerCase().includes(q) ||
+                  o.appliedPosition.toLowerCase().includes(q)
+              );
+            }}
+            disableClearable={Boolean(selectedEval)}
+            disabled={eligibleEvaluations.length === 0}
+            sx={{ minWidth: { xs: '100%', sm: 420 } }}
+            renderInput={(params) => (
+              <TextField {...params} label="Search / Select Evaluation Record" placeholder="Type candidate name or ID..." />
+            )}
+          />
+>>>>>>> Stashed changes
 
       <Paper ref={formRef} sx={{ p: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>

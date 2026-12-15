@@ -52,12 +52,15 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
     embeddedInterviewId || searchParams.get('interviewId') || ''
   );
   const [searchQuery, setSearchQuery] = useState('');
+<<<<<<< Updated upstream
   const [consentObtained, setConsentObtained] = useState(true);
   const [sttProvider, setSttProvider] = useState('diarized-engine');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
+=======
+>>>>>>> Stashed changes
 
   // Edit Question / Answer modal
   const [editTarget, setEditTarget] = useState<TranscriptQuestionDto | null>(null);
@@ -127,12 +130,15 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
     [filteredTranscripts, selectedInterviewId]
   );
 
+<<<<<<< Updated upstream
   useEffect(() => {
     if (activeTranscript) {
       setConsentObtained(Boolean(activeTranscript.consentObtained));
     }
   }, [activeTranscript?.id]);
 
+=======
+>>>>>>> Stashed changes
   const replaceTranscript = (updated: TranscriptBundleDto) => {
     setTranscripts((prev) => prev.map((t) => (t.interview_id === updated.interview_id ? updated : t)));
   };
