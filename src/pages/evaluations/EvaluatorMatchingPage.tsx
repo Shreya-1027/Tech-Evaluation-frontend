@@ -1,3 +1,4 @@
+import { useMeetingPlatforms } from '../../services/useMeetingPlatforms';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -35,6 +36,7 @@ import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 
 export const EvaluatorMatchingPage: React.FC = () => {
+  const meetingApps = useMeetingPlatforms();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -188,7 +190,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
       const providerStatus = (res.meetingIntegration as { providerStatus?: string } | undefined)?.providerStatus;
       if (providerStatus === 'Not Configured') {
         showToast(
-          `Assigned & scheduled ${activeCandidate.name}. Note: ${meetingPlatform} OAuth credentials are not configured — add a manual link in Interview Management if needed.`,
+          `Assigned & scheduled ${activeCandidate.name}. Add a ${meetingPlatform} link in Interview Management if needed.`,
           'info'
         );
       } else {
@@ -339,9 +341,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
             value={meetingPlatform}
             onChange={(e) => setMeetingPlatform(e.target.value as MeetingPlatformType)}
           >
-            <MenuItem value="Zoom">Zoom</MenuItem>
-            <MenuItem value="Microsoft Teams">Microsoft Teams</MenuItem>
-            <MenuItem value="Google Meet">Google Meet</MenuItem>
+            {meetingApps.map(name => <MenuItem key={name} value={name}>{name}</MenuItem>)}
           </TextField>
 
           <FormControlLabel
@@ -521,9 +521,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
                 value={meetingPlatform}
                 onChange={(e) => setMeetingPlatform(e.target.value as MeetingPlatformType)}
               >
-                <MenuItem value="Zoom">Zoom</MenuItem>
-                <MenuItem value="Microsoft Teams">Microsoft Teams</MenuItem>
-                <MenuItem value="Google Meet">Google Meet</MenuItem>
+                {meetingApps.map(name => <MenuItem key={name} value={name}>{name}</MenuItem>)}
               </TextField>
 
               <TextField
@@ -546,10 +544,10 @@ export const EvaluatorMatchingPage: React.FC = () => {
 
             <TextField
               label="Manual Meeting Link Fallback (Optional)"
-              placeholder="https://zoom.us/j/... (only if OAuth API credentials are not configured)"
+              placeholder="https://zoom.us/j/..."
               value={manualMeetingLink}
               onChange={(e) => setManualMeetingLink(e.target.value)}
-              helperText="Leave blank to provision via official Zoom / Microsoft Graph / Google Calendar OAuth API."
+              helperText="Leave blank to generate a link using the selected meeting app."
             />
 
             {isManualOverride && (

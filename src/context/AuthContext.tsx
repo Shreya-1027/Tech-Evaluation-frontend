@@ -1,6 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { User, UserRole } from '../types';
-import { SEED_USERS } from '../mock-data/seedData';
 import { EditableProfile, getUserWithSavedProfile } from '../services/profileStorage';
 import { authApi, getStoredToken, SessionUserDto, setStoredToken } from '../services/apiClient';
 import { getRememberedApiAccountId, setActiveApiAccount } from '../services/accountDataStore';
@@ -24,20 +23,14 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 function mapSessionUser(dto: SessionUserDto): User {
-  const role = (dto.role as UserRole) || UserRole.EVALUATOR;
-  const template = SEED_USERS.find((u) => u.id === dto.id || u.role === role) || SEED_USERS[0];
   return {
-    ...template,
-    id: dto.id,
-    name: dto.name,
-    email: dto.email,
-    username: dto.username,
-    role,
-    active: dto.active,
-    avatarInitials: dto.avatarInitials,
-    phone: dto.phone,
-    timezone: dto.timezone,
-    mfaEnabled: dto.mfaEnabled,
+    ...dto,
+    role: dto.role as UserRole,
+    permissions: Array.isArray(dto.permissions) ? dto.permissions : [],
+    assignedMarkets: dto.assignedMarkets ?? [],
+    assignedDepartments: dto.assignedDepartments ?? [],
+    assignedTeams: dto.assignedTeams ?? [],
+    assignedClients: dto.assignedClients ?? [],
   };
 }
 
@@ -49,7 +42,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [pendingMfaUser, setPendingMfaUser] = useState<User | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
 
-  // Sync backend session on mount if token or user exists
+  // Restore the selected demo account
   useEffect(() => {
     let active = true;
     const syncSession = async () => {
@@ -181,10 +174,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentUser((user) => (user ? { ...user, ...profile } : user));
   }, []);
 
+  useEffect(() => {
+    if (!currentUser) return;
+    let active = true;
+    const refresh = async () => {
+      const token = getStoredToken();
+      if (!token) return;
+      try {
+        const { user } = await authApi.me();
+        if (!active || token !== getStoredToken()) return;
+        setCurrentUser(previous => {
+          if (previous?.id !== user.id) return previous;
+          const next = mapSessionUser(user);
+          return JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
+        });
+        setEvaluatorId(user.evaluatorId);
+      } catch {
+        if (active && token === getStoredToken()) setCurrentUser(null);
+      }
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('rbac-changed', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('rbac-changed', refresh);
+    };
+  }, [currentUser?.id]);
+
   const hasPermission = useCallback(
     (module: string, action: 'view' | 'create' | 'edit' | 'approve' | 'exportData' = 'view') => {
       if (!currentUser) return false;
-      if (currentUser.role === UserRole.MAIN_ADMIN || currentUser.role === UserRole.EVALUATOR_ADMIN) return true;
       const entry = currentUser.permissions.find((p) => p.module === module);
       return Boolean(entry && entry[action]);
     },

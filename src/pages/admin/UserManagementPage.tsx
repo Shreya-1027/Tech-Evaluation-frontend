@@ -1,3 +1,5 @@
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import React, { useMemo, useState } from 'react';
 import {
   Box,
@@ -28,13 +30,22 @@ import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
-import { MarketType, PermissionMatrixEntry, ROLE_LABELS, User, UserRole } from '../../types';
+import { MarketType, ROLE_LABELS, User, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
+import {
+  formatMarketScopes,
+  MARKET_SCOPE_OPTIONS,
+  marketScopeOptionsToMarkets,
+  marketScopesToOptions,
+} from '../../utils/markets';
 
 export const UserManagementPage: React.FC = () => {
-  const { users, departments, clients, auditLogs, addUser, updateUser, updateUserPermissions } = useAppState();
+  const { users, departments, auditLogs, addUser, updateUser } = useAppState();
   const { showToast } = useToast();
 
+  const navigate = useNavigate();
+  const { hasPermission } = useAuth();
+  const editable = hasPermission('User Management', 'edit');
   const [roleFilter, setRoleFilter] = useState('All');
 
   // Add / Edit User Modal
@@ -46,12 +57,9 @@ export const UserManagementPage: React.FC = () => {
   const [role, setRole] = useState<UserRole>(UserRole.RECRUITER);
   const [phone, setPhone] = useState('');
   const [assignedDepts, setAssignedDepts] = useState<string[]>(['Backend Engineering']);
-  const [assignedClients, setAssignedClients] = useState<string[]>(['Veridian Financial']);
+  const [assignedClients, setAssignedClients] = useState<string[]>([]);
   const [assignedMarkets, setAssignedMarkets] = useState<MarketType[]>(['Domestic']);
 
-  // Permission Matrix Modal
-  const [permTarget, setPermTarget] = useState<User | null>(null);
-  const [permDraft, setPermDraft] = useState<PermissionMatrixEntry[]>([]);
 
   // User Activity Drawer
   const [activityTarget, setActivityTarget] = useState<User | null>(null);
@@ -68,7 +76,7 @@ export const UserManagementPage: React.FC = () => {
     setRole(UserRole.RECRUITER);
     setPhone('+91 98000 12345');
     setAssignedDepts(['Backend Engineering']);
-    setAssignedClients(['Veridian Financial']);
+    setAssignedClients([]);
     setAssignedMarkets(['Domestic']);
     setUserModalOpen(true);
   };
@@ -86,7 +94,7 @@ export const UserManagementPage: React.FC = () => {
     setUserModalOpen(true);
   };
 
-  const handleSaveUser = (e: React.FormEvent) => {
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !email.includes('@')) {
       showToast('Enter valid name and corporate email', 'error');
@@ -100,52 +108,54 @@ export const UserManagementPage: React.FC = () => {
       .slice(0, 2)
       .toUpperCase();
 
-    if (editingUser) {
-      updateUser(editingUser.id, {
-        name: name.trim(),
-        email: email.trim(),
-        role,
-        phone,
-        assignedDepartments: assignedDepts,
-        assignedClients,
-        assignedMarkets,
-      });
-      showToast(`Updated user ${name}`, 'success');
-    } else {
-      addUser({
-        name: name.trim(),
-        email: email.trim(),
-        username: username.trim() || email.split('@')[0],
-        role,
-        active: true,
-        avatarInitials: initials,
-        phone,
-        timezone: assignedMarkets.includes('US')
-          ? 'America/New_York'
-          : assignedMarkets.includes('UK')
-          ? 'Europe/London'
-          : 'Asia/Kolkata',
-        assignedDepartments: assignedDepts,
-        assignedTeams: ['Core Team'],
-        assignedClients,
-        assignedMarkets,
-        mfaEnabled: role === UserRole.MAIN_ADMIN || role === UserRole.FINANCE_AUDITOR,
-        permissions: users[0].permissions.map((p) => ({ ...p })),
-      });
-      showToast(`Created user ${name}`, 'success');
+    try {
+      if (editingUser) {
+        await updateUser(editingUser.id, {
+          name: name.trim(),
+          email: email.trim(),
+          phone,
+          assignedDepartments: assignedDepts,
+          assignedClients,
+          assignedMarkets,
+        });
+        showToast(`Updated user ${name}`, 'success');
+      } else {
+        await addUser({
+          name: name.trim(),
+          email: email.trim(),
+          username: username.trim() || email.split('@')[0],
+          role,
+          active: true,
+          avatarInitials: initials,
+          phone,
+          timezone: assignedMarkets.includes('US')
+            ? 'America/New_York'
+            : assignedMarkets.includes('UK')
+            ? 'Europe/London'
+            : 'Asia/Kolkata',
+          assignedDepartments: assignedDepts,
+          assignedTeams: ['Core Team'],
+          assignedClients,
+          assignedMarkets,
+          mfaEnabled: role === UserRole.MAIN_ADMIN || role === UserRole.FINANCE_AUDITOR,
+          permissions: [],
+        });
+        showToast(`Created user ${name}`, 'success');
+      }
+      setUserModalOpen(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to save user.', 'error');
     }
-    setUserModalOpen(false);
   };
 
-  const openPermMatrix = (u: User) => {
-    setPermTarget(u);
-    setPermDraft(u.permissions.map((p) => ({ ...p })));
-  };
 
-  const togglePermCell = (moduleName: string, key: keyof Omit<PermissionMatrixEntry, 'module'>) => {
-    setPermDraft((prev) =>
-      prev.map((row) => (row.module === moduleName ? { ...row, [key]: !row[key] } : row))
-    );
+  const saveUserAccess = async (userId: string, patch: Partial<User>, successMessage: string) => {
+    try {
+      await updateUser(userId, patch);
+      showToast(successMessage, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to update user access.', 'error');
+    }
   };
 
   const columns: ColumnDef<User>[] = [
@@ -173,7 +183,7 @@ export const UserManagementPage: React.FC = () => {
     {
       id: 'role',
       label: 'Role',
-      render: (r) => <Typography variant="caption" sx={{ fontWeight: 700 }}>{ROLE_LABELS[r.role]}</Typography>,
+      render: (r) => <Typography variant="caption" sx={{ fontWeight: 700 }}>{r.roleName || ROLE_LABELS[r.role]}</Typography>,
     },
     {
       id: 'scope',
@@ -182,7 +192,7 @@ export const UserManagementPage: React.FC = () => {
       render: (r) => (
         <Box>
           <Typography variant="caption" sx={{ display: 'block', fontWeight: 600 }}>
-            Markets: {r.assignedMarkets.join(', ')}
+            Markets: {formatMarketScopes(r.assignedMarkets)}
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
             {r.assignedDepartments.slice(0, 2).join(', ')}
@@ -196,13 +206,14 @@ export const UserManagementPage: React.FC = () => {
       label: 'Active',
       render: (r) => (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Switch
+          <Switch disabled={!editable || r.role === UserRole.MAIN_ADMIN}
             size="small"
             checked={r.active}
-            onChange={() => {
-              updateUser(r.id, { active: !r.active });
-              showToast(`${r.name} ${r.active ? 'deactivated' : 'activated'}`, 'info');
-            }}
+            onChange={() => void saveUserAccess(
+              r.id,
+              { active: !r.active },
+              `${r.name} ${r.active ? 'deactivated' : 'activated'}`
+            )}
           />
           <StatusBadge status={r.active ? 'Approved' : 'Cancelled'} />
         </Box>
@@ -215,14 +226,14 @@ export const UserManagementPage: React.FC = () => {
       minWidth: 240,
       render: (r) => (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.75 }}>
-          <Button size="small" variant="outlined" onClick={() => openEditModal(r)}>
+          <Button size="small" variant="outlined" disabled={!editable} onClick={() => openEditModal(r)}>
             Edit
           </Button>
           <Button
             size="small"
             variant="outlined"
             startIcon={<SecurityOutlinedIcon fontSize="small" />}
-            onClick={() => openPermMatrix(r)}
+            onClick={() => navigate('/settings?tab=access&view=permissions&user=' + encodeURIComponent(r.id))}
           >
             Matrix
           </Button>
@@ -250,7 +261,7 @@ export const UserManagementPage: React.FC = () => {
             Manage role assignments, department/client/market scope restrictions, and module permission matrices
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openAddModal}>
+        <Button variant="contained" startIcon={<AddIcon />} disabled={!hasPermission('User Management', 'create')} onClick={openAddModal}>
           Add User
         </Button>
       </Box>
@@ -297,25 +308,23 @@ export const UserManagementPage: React.FC = () => {
             </Box>
             <TextField
               select
-              label="Assigned Role"
+              label="Portal Role"
               value={role}
               onChange={(e) => setRole(e.target.value as UserRole)}
               disabled={Boolean(editingUser)}
             >
-              {Object.values(UserRole)
-                .filter((roleVal) => editingUser || roleVal !== UserRole.EVALUATOR)
-                .map((roleVal) => (
-                  <MenuItem key={roleVal} value={roleVal}>{ROLE_LABELS[roleVal]}</MenuItem>
-                ))}
+              {Object.values(UserRole).filter(value => editingUser || value !== UserRole.MAIN_ADMIN).map((roleVal) => (
+                <MenuItem key={roleVal} value={roleVal}>{ROLE_LABELS[roleVal]}</MenuItem>
+              ))}
             </TextField>
             <TextField
               select
               slotProps={{ select: { multiple: true } }}
               label="Assigned Markets"
-              value={assignedMarkets}
-              onChange={(e) => setAssignedMarkets(e.target.value as unknown as MarketType[])}
+              value={marketScopesToOptions(assignedMarkets)}
+              onChange={(e) => setAssignedMarkets(marketScopeOptionsToMarkets(e.target.value))}
             >
-              {(['Domestic', 'US', 'UK'] as MarketType[]).map((m) => (
+              {MARKET_SCOPE_OPTIONS.map((m) => (
                 <MenuItem key={m} value={m}>{m}</MenuItem>
               ))}
             </TextField>
@@ -330,17 +339,6 @@ export const UserManagementPage: React.FC = () => {
                 <MenuItem key={d.id} value={d.name}>{d.name}</MenuItem>
               ))}
             </TextField>
-            <TextField
-              select
-              slotProps={{ select: { multiple: true } }}
-              label="Assigned Clients"
-              value={assignedClients}
-              onChange={(e) => setAssignedClients(e.target.value as unknown as string[])}
-            >
-              {clients.map((c) => (
-                <MenuItem key={c.id} value={c.name}>{c.name}</MenuItem>
-              ))}
-            </TextField>
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
             <Button onClick={() => setUserModalOpen(false)}>Cancel</Button>
@@ -349,61 +347,6 @@ export const UserManagementPage: React.FC = () => {
         </form>
       </Dialog>
 
-      {/* Interactive Permission Matrix Dialog */}
-      <Dialog open={Boolean(permTarget)} onClose={() => setPermTarget(null)} maxWidth="md" fullWidth>
-        {permTarget && (
-          <>
-            <DialogTitle sx={{ fontWeight: 700 }}>
-              Permission Matrix — {permTarget.name} ({ROLE_LABELS[permTarget.role]})
-            </DialogTitle>
-            <DialogContent>
-              <Paper sx={{ border: '1px solid var(--color-border)', overflow: 'hidden' }}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
-                      <TableCell sx={{ fontWeight: 700 }}>Module</TableCell>
-                      <TableCell align="center" sx={{ fontWeight: 700 }}>View</TableCell>
-                      <TableCell align="center" sx={{ fontWeight: 700 }}>Create</TableCell>
-                      <TableCell align="center" sx={{ fontWeight: 700 }}>Edit</TableCell>
-                      <TableCell align="center" sx={{ fontWeight: 700 }}>Approve</TableCell>
-                      <TableCell align="center" sx={{ fontWeight: 700 }}>Export</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {permDraft.map((row) => (
-                      <TableRow key={row.module}>
-                        <TableCell sx={{ fontWeight: 600 }}>{row.module}</TableCell>
-                        {(['view', 'create', 'edit', 'approve', 'exportData'] as const).map((k) => (
-                          <TableCell key={k} align="center">
-                            <Checkbox
-                              size="small"
-                              checked={row[k]}
-                              onChange={() => togglePermCell(row.module, k)}
-                            />
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </Paper>
-            </DialogContent>
-            <DialogActions sx={{ px: 3, pb: 2.5 }}>
-              <Button onClick={() => setPermTarget(null)}>Cancel</Button>
-              <Button
-                variant="contained"
-                onClick={() => {
-                  updateUserPermissions(permTarget.id, permDraft);
-                  showToast(`Updated permissions for ${permTarget.name}`, 'success');
-                  setPermTarget(null);
-                }}
-              >
-                Save Permissions
-              </Button>
-            </DialogActions>
-          </>
-        )}
-      </Dialog>
 
       {/* User Activity Drawer */}
       <Drawer anchor="right" open={Boolean(activityTarget)} onClose={() => setActivityTarget(null)}>

@@ -416,7 +416,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
           remarks: criterion.remarks,
         })),
       }).catch((err) => {
-        showToast(err instanceof Error ? err.message : 'Failed to submit backend evaluation report', 'error');
+        showToast(err instanceof Error ? err.message : 'Failed to submit evaluation report', 'error');
       });
     }
     showToast(

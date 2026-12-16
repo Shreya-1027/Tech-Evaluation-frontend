@@ -1,0 +1,1328 @@
+{
+  "roles": [
+    {
+      "id": "ROLE-05",
+      "code": "FINANCE_AUDITOR",
+      "name": "Finance & Billing Auditor",
+      "description": "Verifies monthly freelancer payouts across INR/USD/GBP markets, tracks disbursements, and audits ledgers.",
+      "isSystem": true,
+      "portalRole": "FINANCE_AUDITOR",
+      "defaultMarkets": [
+        "Domestic",
+        "US",
+        "UK"
+      ],
+      "mfaRequired": true,
+      "active": true,
+      "permissions": [
+        {
+          "module": "Billing",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Candidates",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Evaluations",
+          "view": true,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": true
+        },
+        {
+          "module": "Feedback",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Reports",
+          "view": true,
+          "create": true,
+          "edit": false,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Scheduling",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Settings & Masters",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "User Management",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        }
+      ]
+    },
+    {
+      "id": "ROLE-02",
+      "code": "RECRUITER",
+      "name": "Recruiter",
+      "description": "Manages candidate pipelines, creates evaluation requests, views availability, and downloads reports.",
+      "isSystem": true,
+      "portalRole": "RECRUITER",
+      "defaultMarkets": [
+        "Domestic",
+        "US",
+        "UK"
+      ],
+      "mfaRequired": false,
+      "active": true,
+      "permissions": [
+        {
+          "module": "Billing",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Candidates",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": false,
+          "exportData": true
+        },
+        {
+          "module": "Evaluations",
+          "view": true,
+          "create": true,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Feedback",
+          "view": true,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": true
+        },
+        {
+          "module": "Reports",
+          "view": true,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": true
+        },
+        {
+          "module": "Scheduling",
+          "view": true,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Settings & Masters",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "User Management",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        }
+      ]
+    },
+    {
+      "id": "ROLE-01",
+      "code": "MAIN_ADMIN",
+      "name": "Superadmin",
+      "description": "Full administrative governance across all portals, RBAC policies, masters, billing, and audit logs.",
+      "isSystem": true,
+      "portalRole": "MAIN_ADMIN",
+      "defaultMarkets": [
+        "Domestic",
+        "US",
+        "UK"
+      ],
+      "mfaRequired": true,
+      "active": true,
+      "permissions": [
+        {
+          "module": "Billing",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Candidates",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Evaluations",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Feedback",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Reports",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Scheduling",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Settings & Masters",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "User Management",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        }
+      ]
+    },
+    {
+      "id": "ROLE-04",
+      "code": "EVALUATOR",
+      "name": "Technical Evaluator",
+      "description": "Maintains personal availability slots, conducts external technical assessments, and submits feedback.",
+      "isSystem": true,
+      "portalRole": "EVALUATOR",
+      "defaultMarkets": [
+        "Domestic",
+        "US",
+        "UK"
+      ],
+      "mfaRequired": false,
+      "active": true,
+      "permissions": [
+        {
+          "module": "Billing",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Candidates",
+          "view": true,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Evaluations",
+          "view": true,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Feedback",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Reports",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Scheduling",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Settings & Masters",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "User Management",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        }
+      ]
+    },
+    {
+      "id": "ROLE-03",
+      "code": "EVALUATOR_ADMIN",
+      "name": "Technical Evaluator Admin",
+      "description": "Assigns technical evaluators, prevents scheduling conflicts, reviews feedback, and approves scorecards.",
+      "isSystem": true,
+      "portalRole": "EVALUATOR_ADMIN",
+      "defaultMarkets": [
+        "Domestic",
+        "US"
+      ],
+      "mfaRequired": true,
+      "active": true,
+      "permissions": [
+        {
+          "module": "Billing",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Candidates",
+          "view": true,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Evaluations",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Feedback",
+          "view": true,
+          "create": false,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Reports",
+          "view": true,
+          "create": true,
+          "edit": false,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Scheduling",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Settings & Masters",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "User Management",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        }
+      ]
+    },
+    {
+      "id": "ROLE-06",
+      "code": "REGIONAL_OPS_LEAD",
+      "name": "Regional Operations Lead",
+      "description": "Custom supervisory role overseeing cross-market scheduling SLA compliance and escalation approvals.",
+      "isSystem": false,
+      "portalRole": "EVALUATOR_ADMIN",
+      "defaultMarkets": [
+        "US",
+        "UK"
+      ],
+      "mfaRequired": true,
+      "active": true,
+      "permissions": [
+        {
+          "module": "Billing",
+          "view": true,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "Candidates",
+          "view": true,
+          "create": false,
+          "edit": true,
+          "approve": false,
+          "exportData": true
+        },
+        {
+          "module": "Evaluations",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Feedback",
+          "view": true,
+          "create": false,
+          "edit": false,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Reports",
+          "view": true,
+          "create": true,
+          "edit": false,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Scheduling",
+          "view": true,
+          "create": true,
+          "edit": true,
+          "approve": true,
+          "exportData": true
+        },
+        {
+          "module": "Settings & Masters",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        },
+        {
+          "module": "User Management",
+          "view": false,
+          "create": false,
+          "edit": false,
+          "approve": false,
+          "exportData": false
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "USR-EV06",
+      "name": "Aisha Khan",
+      "email": "aisha.khan@sylvaeval.com",
+      "username": "aisha.evaluator",
+      "role": "EVALUATOR",
+      "roleDefinitionId": "ROLE-04",
+      "roleCode": "EVALUATOR",
+      "roleName": "Technical Evaluator",
+      "active": true,
+      "avatarInitials": "AK",
+      "phone": "+971 50 555 0142",
+      "timezone": "Asia/Dubai",
+      "assignedDepartments": [
+        "Backend Engineering"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Infosys",
+        "Solis Energy Grid"
+      ],
+      "assignedMarkets": [
+        "Domestic"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": "EV-06"
+    },
+    {
+      "id": "USR-02",
+      "name": "Ananya Sharma",
+      "email": "ananya.sharma@sylvaeval.com",
+      "username": "recruiter",
+      "role": "RECRUITER",
+      "roleDefinitionId": "ROLE-02",
+      "roleCode": "RECRUITER",
+      "roleName": "Recruiter",
+      "active": true,
+      "avatarInitials": "AS",
+      "phone": "+91 98201 44512",
+      "timezone": "Asia/Kolkata",
+      "assignedDepartments": [
+        "Backend Engineering",
+        "Frontend & Design Systems",
+        "Cloud Infrastructure"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Infosys",
+        "JPMorgan Chase (JPMC)",
+        "Veridian Financial",
+        "Solis Energy Grid"
+      ],
+      "assignedMarkets": [
+        "Domestic",
+        "US",
+        "UK"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": null
+    },
+    {
+      "id": "USR-01",
+      "name": "Arjun Menon",
+      "email": "arjun.menon@sylvaeval.com",
+      "username": "admin",
+      "role": "MAIN_ADMIN",
+      "roleDefinitionId": "ROLE-01",
+      "roleCode": "MAIN_ADMIN",
+      "roleName": "Superadmin",
+      "active": true,
+      "avatarInitials": "AM",
+      "phone": "+91 98450 21401",
+      "timezone": "Asia/Kolkata",
+      "assignedDepartments": [
+        "Backend Engineering",
+        "Cloud Infrastructure",
+        "Frontend & Design Systems",
+        "Data & Analytics",
+        "Quality & Security"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Infosys",
+        "JPMorgan Chase (JPMC)",
+        "Morgan Stanley",
+        "Veridian Financial",
+        "Oakridge Health"
+      ],
+      "assignedMarkets": [
+        "Domestic",
+        "US",
+        "UK"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": true,
+      "evaluatorId": null
+    },
+    {
+      "id": "USR-05",
+      "name": "Catherine Reed",
+      "email": "catherine.reed@sylvaeval.com",
+      "username": "finance",
+      "role": "FINANCE_AUDITOR",
+      "roleDefinitionId": "ROLE-05",
+      "roleCode": "FINANCE_AUDITOR",
+      "roleName": "Finance & Billing Auditor",
+      "active": true,
+      "avatarInitials": "CR",
+      "phone": "+44 20 7946 0812",
+      "timezone": "Europe/London",
+      "assignedDepartments": [
+        "All Departments"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Infosys",
+        "JPMorgan Chase (JPMC)",
+        "Morgan Stanley",
+        "Veridian Financial",
+        "Oakridge Health"
+      ],
+      "assignedMarkets": [
+        "Domestic",
+        "US",
+        "UK"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": true,
+      "evaluatorId": null
+    },
+    {
+      "id": "USR-EV04",
+      "name": "Elena Rostova",
+      "email": "elena.rostova@sylvaeval.com",
+      "username": "elena.evaluator",
+      "role": "EVALUATOR",
+      "roleDefinitionId": "ROLE-04",
+      "roleCode": "EVALUATOR",
+      "roleName": "Technical Evaluator",
+      "active": true,
+      "avatarInitials": "ER",
+      "phone": "+1 212 555 0134",
+      "timezone": "America/New_York",
+      "assignedDepartments": [
+        "Backend Engineering",
+        "Data & Analytics"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "JPMorgan Chase (JPMC)",
+        "Morgan Stanley",
+        "Oakridge Health"
+      ],
+      "assignedMarkets": [
+        "US"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": "EV-04"
+    },
+    {
+      "id": "USR-EV09",
+      "name": "Kavita Iyer",
+      "email": "kavita.iyer@sylvaeval.com",
+      "username": "kavita.evaluator",
+      "role": "EVALUATOR",
+      "roleDefinitionId": "ROLE-04",
+      "roleCode": "EVALUATOR",
+      "roleName": "Technical Evaluator",
+      "active": true,
+      "avatarInitials": "KI",
+      "phone": "+91 98220 55412",
+      "timezone": "Asia/Kolkata",
+      "assignedDepartments": [
+        "Cloud Infrastructure"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Solis Energy Grid",
+        "Infosys"
+      ],
+      "assignedMarkets": [
+        "Domestic"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": "EV-09"
+    },
+    {
+      "id": "USR-EV03",
+      "name": "Marcus Vance",
+      "email": "marcus.vance@sylvaeval.com",
+      "username": "marcus.evaluator",
+      "role": "EVALUATOR",
+      "roleDefinitionId": "ROLE-04",
+      "roleCode": "EVALUATOR",
+      "roleName": "Technical Evaluator",
+      "active": true,
+      "avatarInitials": "MV",
+      "phone": "+1 415 555 0192",
+      "timezone": "America/Los_Angeles",
+      "assignedDepartments": [
+        "Cloud Infrastructure"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "JPMorgan Chase (JPMC)",
+        "Veridian Financial"
+      ],
+      "assignedMarkets": [
+        "US"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": "EV-03"
+    },
+    {
+      "id": "USR-03",
+      "name": "Meera Nair",
+      "email": "meera.nair@sylvaeval.com",
+      "username": "evaladmin",
+      "role": "EVALUATOR_ADMIN",
+      "roleDefinitionId": "ROLE-03",
+      "roleCode": "EVALUATOR_ADMIN",
+      "roleName": "Technical Evaluator Admin",
+      "active": true,
+      "avatarInitials": "MN",
+      "phone": "+91 97400 33190",
+      "timezone": "Asia/Kolkata",
+      "assignedDepartments": [
+        "Backend Engineering",
+        "Cloud Infrastructure",
+        "Frontend & Design Systems",
+        "Data & Analytics",
+        "Quality & Security"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Infosys",
+        "JPMorgan Chase (JPMC)",
+        "Morgan Stanley",
+        "Veridian Financial",
+        "Oakridge Health",
+        "Solis Energy Grid"
+      ],
+      "assignedMarkets": [
+        "Domestic",
+        "US",
+        "UK"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": null
+    },
+    {
+      "id": "USR-EV05",
+      "name": "Nikhil Chatterjee",
+      "email": "nikhil.chatterjee@sylvaeval.com",
+      "username": "nikhil.evaluator",
+      "role": "EVALUATOR",
+      "roleDefinitionId": "ROLE-04",
+      "roleCode": "EVALUATOR",
+      "roleName": "Technical Evaluator",
+      "active": true,
+      "avatarInitials": "NC",
+      "phone": "+91 98112 99034",
+      "timezone": "Asia/Kolkata",
+      "assignedDepartments": [
+        "Data & Analytics"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Infosys",
+        "Morgan Stanley"
+      ],
+      "assignedMarkets": [
+        "Domestic"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": "EV-05"
+    },
+    {
+      "id": "USR-EV07",
+      "name": "Oliver Grant",
+      "email": "oliver.grant@sylvaeval.com",
+      "username": "oliver.evaluator",
+      "role": "EVALUATOR",
+      "roleDefinitionId": "ROLE-04",
+      "roleCode": "EVALUATOR",
+      "roleName": "Technical Evaluator",
+      "active": true,
+      "avatarInitials": "OG",
+      "phone": "+44 20 7946 0718",
+      "timezone": "Europe/London",
+      "assignedDepartments": [
+        "Quality & Security"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Veridian Financial",
+        "Morgan Stanley"
+      ],
+      "assignedMarkets": [
+        "UK",
+        "US"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": "EV-07"
+    },
+    {
+      "id": "USR-EV02",
+      "name": "Priya Subramanian",
+      "email": "priya.subramanian@sylvaeval.com",
+      "username": "priya.evaluator",
+      "role": "EVALUATOR",
+      "roleDefinitionId": "ROLE-04",
+      "roleCode": "EVALUATOR",
+      "roleName": "Technical Evaluator",
+      "active": true,
+      "avatarInitials": "PS",
+      "phone": "+91 98451 60921",
+      "timezone": "Asia/Kolkata",
+      "assignedDepartments": [
+        "Frontend & Design Systems"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Infosys",
+        "Morgan Stanley"
+      ],
+      "assignedMarkets": [
+        "Domestic",
+        "UK"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": "EV-02"
+    },
+    {
+      "id": "USR-EV08",
+      "name": "Rina Patel",
+      "email": "rina.patel@sylvaeval.com",
+      "username": "rina.evaluator",
+      "role": "EVALUATOR",
+      "roleDefinitionId": "ROLE-04",
+      "roleCode": "EVALUATOR",
+      "roleName": "Technical Evaluator",
+      "active": true,
+      "avatarInitials": "RP",
+      "phone": "+91 99876 22145",
+      "timezone": "Asia/Kolkata",
+      "assignedDepartments": [
+        "Data & Analytics"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Solis Energy Grid",
+        "Infosys"
+      ],
+      "assignedMarkets": [
+        "Domestic"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": "EV-08"
+    },
+    {
+      "id": "USR-04",
+      "name": "Siddharth Verma",
+      "email": "siddharth.verma@sylvaeval.com",
+      "username": "evaluator",
+      "role": "EVALUATOR",
+      "roleDefinitionId": "ROLE-04",
+      "roleCode": "EVALUATOR",
+      "roleName": "Technical Evaluator",
+      "active": true,
+      "avatarInitials": "SV",
+      "phone": "+91 99001 77210",
+      "timezone": "Asia/Kolkata",
+      "assignedDepartments": [
+        "Backend Engineering",
+        "Cloud Infrastructure"
+      ],
+      "assignedTeams": [
+        "Core Team"
+      ],
+      "assignedClients": [
+        "Infosys",
+        "JPMorgan Chase (JPMC)",
+        "Veridian Financial",
+        "Solis Energy Grid"
+      ],
+      "assignedMarkets": [
+        "Domestic",
+        "US"
+      ],
+      "lastActive": "2026-12-15T15:43:57.872Z",
+      "mfaEnabled": false,
+      "evaluatorId": "EV-01"
+    }
+  ],
+  "configs": [
+    {
+      "id": "MKT-IN",
+      "market": "Domestic",
+      "currency": "INR",
+      "defaultTimezone": "Asia/Kolkata",
+      "standardRate": 3200,
+      "seniorRate": 3500,
+      "slaHours": 24,
+      "billingCycleDay": 28,
+      "active": true
+    },
+    {
+      "id": "MKT-US",
+      "market": "US",
+      "currency": "USD",
+      "defaultTimezone": "America/New_York",
+      "standardRate": 120,
+      "seniorRate": 135,
+      "slaHours": 24,
+      "billingCycleDay": 30,
+      "active": true
+    },
+    {
+      "id": "MKT-UK",
+      "market": "UK",
+      "currency": "GBP",
+      "defaultTimezone": "Europe/London",
+      "standardRate": 95,
+      "seniorRate": 110,
+      "slaHours": 24,
+      "billingCycleDay": 28,
+      "active": true
+    }
+  ],
+  "shifts": [
+    {
+      "id": "SHF-MORNING",
+      "code": "MORN-IST",
+      "name": "Morning Shift",
+      "market": "Domestic",
+      "startTime": "07:00",
+      "endTime": "16:00",
+      "workingDays": [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday"
+      ],
+      "dayTimings": {
+        "Monday": {
+          "enabled": true,
+          "start": "07:00",
+          "end": "16:00",
+          "type": "Full Day"
+        },
+        "Tuesday": {
+          "enabled": true,
+          "start": "07:00",
+          "end": "16:00",
+          "type": "Full Day"
+        },
+        "Wednesday": {
+          "enabled": true,
+          "start": "07:00",
+          "end": "16:00",
+          "type": "Full Day"
+        },
+        "Thursday": {
+          "enabled": true,
+          "start": "07:00",
+          "end": "16:00",
+          "type": "Full Day"
+        },
+        "Friday": {
+          "enabled": true,
+          "start": "07:00",
+          "end": "16:00",
+          "type": "Full Day"
+        },
+        "Saturday": {
+          "enabled": false,
+          "start": "07:00",
+          "end": "16:00",
+          "type": "Full Day"
+        },
+        "Sunday": {
+          "enabled": false,
+          "start": "07:00",
+          "end": "16:00",
+          "type": "Full Day"
+        }
+      },
+      "breakTimes": [
+        {
+          "id": "BRK-MORN",
+          "label": "Breakfast Break",
+          "name": "Breakfast Break",
+          "startTime": "09:30",
+          "endTime": "10:00",
+          "type": "Other",
+          "days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        },
+        {
+          "id": "BRK-M-LUNCH",
+          "label": "Lunch Break",
+          "name": "Lunch Break",
+          "startTime": "12:30",
+          "endTime": "13:15",
+          "type": "Lunch",
+          "days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        }
+      ],
+      "timezone": "Asia/Kolkata",
+      "active": true
+    },
+    {
+      "id": "SHF-DAY",
+      "code": "DAY-IST",
+      "name": "Day Shift (IST Standard)",
+      "market": "Domestic",
+      "startTime": "09:30",
+      "endTime": "18:30",
+      "workingDays": [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday"
+      ],
+      "dayTimings": {
+        "Monday": {
+          "enabled": true,
+          "start": "09:30",
+          "end": "18:30",
+          "type": "Full Day"
+        },
+        "Tuesday": {
+          "enabled": true,
+          "start": "09:30",
+          "end": "18:30",
+          "type": "Full Day"
+        },
+        "Wednesday": {
+          "enabled": true,
+          "start": "09:30",
+          "end": "18:30",
+          "type": "Full Day"
+        },
+        "Thursday": {
+          "enabled": true,
+          "start": "09:30",
+          "end": "18:30",
+          "type": "Full Day"
+        },
+        "Friday": {
+          "enabled": true,
+          "start": "09:30",
+          "end": "18:30",
+          "type": "Full Day"
+        },
+        "Saturday": {
+          "enabled": false,
+          "start": "09:30",
+          "end": "18:30",
+          "type": "Full Day"
+        },
+        "Sunday": {
+          "enabled": false,
+          "start": "09:30",
+          "end": "18:30",
+          "type": "Full Day"
+        }
+      },
+      "breakTimes": [
+        {
+          "id": "BRK-LUNCH",
+          "label": "Lunch Break",
+          "name": "Lunch Break",
+          "startTime": "13:45",
+          "endTime": "14:30",
+          "type": "Lunch",
+          "days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        },
+        {
+          "id": "BRK-TEA",
+          "label": "Tea Break",
+          "name": "Tea Break",
+          "startTime": "16:45",
+          "endTime": "17:00",
+          "type": "Tea",
+          "days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        }
+      ],
+      "timezone": "Asia/Kolkata",
+      "active": true
+    },
+    {
+      "id": "SHF-AFTERNOON",
+      "code": "AFT-EMEA",
+      "name": "Afternoon / EMEA Shift",
+      "market": "UK",
+      "startTime": "13:00",
+      "endTime": "22:00",
+      "workingDays": [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday"
+      ],
+      "dayTimings": {
+        "Monday": {
+          "enabled": true,
+          "start": "13:00",
+          "end": "22:00",
+          "type": "Full Day"
+        },
+        "Tuesday": {
+          "enabled": true,
+          "start": "13:00",
+          "end": "22:00",
+          "type": "Full Day"
+        },
+        "Wednesday": {
+          "enabled": true,
+          "start": "13:00",
+          "end": "22:00",
+          "type": "Full Day"
+        },
+        "Thursday": {
+          "enabled": true,
+          "start": "13:00",
+          "end": "22:00",
+          "type": "Full Day"
+        },
+        "Friday": {
+          "enabled": true,
+          "start": "13:00",
+          "end": "22:00",
+          "type": "Full Day"
+        },
+        "Saturday": {
+          "enabled": false,
+          "start": "13:00",
+          "end": "22:00",
+          "type": "Full Day"
+        },
+        "Sunday": {
+          "enabled": false,
+          "start": "13:00",
+          "end": "22:00",
+          "type": "Full Day"
+        }
+      },
+      "breakTimes": [
+        {
+          "id": "BRK-A-TEA",
+          "label": "Tea Break",
+          "name": "Tea Break",
+          "startTime": "16:00",
+          "endTime": "16:15",
+          "type": "Tea",
+          "days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        },
+        {
+          "id": "BRK-A-DIN",
+          "label": "Dinner Break",
+          "name": "Dinner Break",
+          "startTime": "19:00",
+          "endTime": "19:45",
+          "type": "Other",
+          "days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        }
+      ],
+      "timezone": "Asia/Kolkata",
+      "active": true
+    },
+    {
+      "id": "SHF-US-OVERLAP",
+      "code": "US-OVL",
+      "name": "Evening / US Overlap Shift",
+      "market": "US",
+      "startTime": "14:30",
+      "endTime": "23:30",
+      "workingDays": [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday"
+      ],
+      "dayTimings": {
+        "Monday": {
+          "enabled": true,
+          "start": "14:30",
+          "end": "23:30",
+          "type": "Full Day"
+        },
+        "Tuesday": {
+          "enabled": true,
+          "start": "14:30",
+          "end": "23:30",
+          "type": "Full Day"
+        },
+        "Wednesday": {
+          "enabled": true,
+          "start": "14:30",
+          "end": "23:30",
+          "type": "Full Day"
+        },
+        "Thursday": {
+          "enabled": true,
+          "start": "14:30",
+          "end": "23:30",
+          "type": "Full Day"
+        },
+        "Friday": {
+          "enabled": true,
+          "start": "14:30",
+          "end": "23:30",
+          "type": "Full Day"
+        },
+        "Saturday": {
+          "enabled": false,
+          "start": "14:30",
+          "end": "23:30",
+          "type": "Full Day"
+        },
+        "Sunday": {
+          "enabled": false,
+          "start": "14:30",
+          "end": "23:30",
+          "type": "Full Day"
+        }
+      },
+      "breakTimes": [
+        {
+          "id": "BRK-U-BRK",
+          "label": "Evening Break",
+          "name": "Evening Break",
+          "startTime": "17:30",
+          "endTime": "17:45",
+          "type": "Tea",
+          "days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        },
+        {
+          "id": "BRK-U-DIN",
+          "label": "Dinner Break",
+          "name": "Dinner Break",
+          "startTime": "20:00",
+          "endTime": "20:45",
+          "type": "Other",
+          "days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        }
+      ],
+      "timezone": "Asia/Kolkata",
+      "active": true
+    }
+  ],
+  "auditLogs": []
+}

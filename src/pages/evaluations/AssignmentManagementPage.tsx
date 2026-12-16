@@ -1,3 +1,4 @@
+import { useMeetingPlatforms } from '../../services/useMeetingPlatforms';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -22,6 +23,7 @@ import { EvaluatorProfileDto, InterviewDto, MeetingPlatformType } from '../../ty
 import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
 
 export const AssignmentManagementPage: React.FC = () => {
+  const meetingApps = useMeetingPlatforms();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -257,9 +259,7 @@ export const AssignmentManagementPage: React.FC = () => {
 
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
               <TextField select label="Meeting Platform" value={platform} onChange={(e) => setPlatform(e.target.value as MeetingPlatformType)}>
-                <MenuItem value="Zoom">Zoom</MenuItem>
-                <MenuItem value="Microsoft Teams">Microsoft Teams</MenuItem>
-                <MenuItem value="Google Meet">Google Meet</MenuItem>
+                {meetingApps.map(name => <MenuItem key={name} value={name}>{name}</MenuItem>)}
               </TextField>
               <TextField select label="Timezone" value={schedTz} onChange={(e) => setSchedTz(e.target.value)}>
                 {ALL_TIMEZONES.map((tz) => (

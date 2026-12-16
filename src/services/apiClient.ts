@@ -1,6 +1,7 @@
 import {
   AppNotification,
   AuditLogEntry,
+  MarketBillingConfig,
   CalendarEventDto,
   CandidateDto,
   ClientDto,
@@ -8,30 +9,27 @@ import {
   EvaluatorRecommendationDto,
   InterviewDto,
   MeetingPlatformType,
+  PermissionMatrixEntry,
+  RoleDefinition,
   SchedulingConfigDto,
   TranscriptBundleDto,
+  User,
   WorkingShiftDto,
 } from '../types';
 import {
   getRememberedApiAccountId,
   getAccountSnapshot,
-  getActiveApiAccountName,
   getLocalMatchingRecommendations,
   getActiveApiAccountId,
-  saveAccountSnapshot,
   saveLocalApiMutation,
   validateAccountAssignment,
 } from './accountDataStore';
 import * as XLSX from 'xlsx';
 
-export const API_CONFIG = {
-  baseUrl: import.meta.env.VITE_API_BASE_URL || '/api/v1',
-  timeoutMs: 15000,
-  withCredentials: true,
-};
+import { demoAccount, demoRoomLink, directoryAction } from './demoDirectory';
 
-const TOKEN_STORAGE_KEY = 'sylvaeval_api_token';
-const ACCOUNT_TOKEN_PREFIX = 'sylvaeval_api_token_account_';
+const TOKEN_STORAGE_KEY = 'sylvaeval_demo_id';
+const ACCOUNT_TOKEN_PREFIX = 'sylvaeval_demo_id_account_';
 
 function accountTokenKey(accountId: string): string {
   return `${ACCOUNT_TOKEN_PREFIX}${encodeURIComponent(accountId)}`;
@@ -68,64 +66,19 @@ export function setStoredToken(token: string | null, keepSignedIn = true, accoun
   }
 }
 
-async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
-  const token = getStoredToken();
-  const headers = new Headers(init.headers);
-  if (!headers.has('Content-Type') && init.body) {
-    headers.set('Content-Type', 'application/json');
+// Keep the existing component contracts. Paths identify local collections only.
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = init.method || 'GET';
+  if (!getActiveApiAccountId()) throw new Error('Choose a demo account first.');
+  if (/^\/(rbac\/|admin\/(market-configs|audit-logs|integrations)|evaluators\/shifts)/.test(path)) {
+    return directoryAction(path, method, init.body) as T;
   }
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-
-  const res = await fetch(`${API_CONFIG.baseUrl}${path}`, {
-    ...init,
-    headers,
-    credentials: 'include',
-  });
-
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const errBody = (await res.json()) as { error?: string };
-      if (errBody?.error) message = errBody.error;
-    } catch {
-      // ignore json parse error
-    }
-    throw new Error(message);
-  }
-
-  return res;
-}
-
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const method = (init.method || 'GET').toUpperCase();
-  const isAuthenticationRequest = path.startsWith('/auth/');
-  const accountId = getActiveApiAccountId();
-
-  if (!accountId || isAuthenticationRequest) {
-    return (await apiRequest(path, init)).json() as Promise<T>;
-  }
-
   if (path.startsWith('/matching/recommendations/')) {
-    const localRecommendations = getLocalMatchingRecommendations(path);
-    if (localRecommendations !== undefined) return localRecommendations as T;
+    const result = getLocalMatchingRecommendations(path);
+    if (!result) throw new Error('Candidate unavailable.');
+    return result as T;
   }
-
-  if (method === 'GET') {
-    const saved = getAccountSnapshot<T>(path);
-    if (saved !== undefined) return saved;
-    let initialSnapshot = await (await apiRequest(path, init)).json() as T;
-    if (path.startsWith('/admin/audit-logs') && initialSnapshot && typeof initialSnapshot === 'object') {
-      const accountName = getActiveApiAccountName();
-      const response = initialSnapshot as { auditLogs?: AuditLogEntry[] };
-      if (accountName && Array.isArray(response.auditLogs)) {
-        initialSnapshot = { ...response, auditLogs: response.auditLogs.filter((entry) => entry.userName === accountName) } as T;
-      }
-    }
-    saveAccountSnapshot(path, initialSnapshot);
-    return getAccountSnapshot<T>(path) ?? initialSnapshot;
-  }
+  if (method === 'GET') return getOrLoadAccountSnapshot<T>(path);
 
   // Check conflicts against this account's own copied schedule, not another login's edits.
   if (path.startsWith('/interviews/validate-slot')) {
@@ -136,15 +89,52 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     return (result.valid ? result : { ...result, conflictType: 'INTERVIEW' }) as T;
   }
 
+  if (path.endsWith('/assign')) {
+    const assignment = JSON.parse(String(init.body));
+    assignment.manualMeetingLink ||= demoRoomLink(assignment.meetingPlatform);
+    return saveLocalApiMutation(path, method, JSON.stringify(assignment)) as T;
+  }
   return saveLocalApiMutation(path, method, init.body) as T;
 }
 
 async function getOrLoadAccountSnapshot<T>(path: string): Promise<T> {
-  const saved = getAccountSnapshot<T>(path);
-  if (saved !== undefined) return saved;
-  const response = await (await apiRequest(path)).json() as T;
-  saveAccountSnapshot(path, response);
-  return getAccountSnapshot<T>(path) ?? response;
+  const [base, query] = path.split('?');
+  const filters = new URLSearchParams(query);
+  const [, collection, id] = base.split('/');
+  if (base === '/evaluators/switch-history/list') return { history: [] } as T;
+  if (base.endsWith('/history')) return { versions: [], actions: [] } as T;
+  const snapshot = getAccountSnapshot<Record<string, Record<string, unknown>[]>>(id ? base : '/' + collection);
+  if (snapshot) {
+    if (collection === 'interviews' || collection === 'transcripts') {
+      snapshot[collection] = snapshot[collection].filter(row => {
+        const q = filters.get('q')?.toLowerCase();
+        return (!q || JSON.stringify(row).toLowerCase().includes(q)) &&
+          ['status', 'clientId', 'platform'].every(key => {
+            const value = filters.get(key);
+            return !value || value === 'All' || row[key === 'platform' ? 'meetingPlatform' : key] === value;
+          });
+      });
+    }
+    if (collection === 'calendar') {
+      const account = demoAccount(getActiveApiAccountId() || '');
+      const evaluatorId = account.evaluatorId || filters.get('evaluatorId');
+      snapshot.events = snapshot.events.filter(event =>
+        (!evaluatorId || event.evaluatorId === evaluatorId) &&
+        ['clientId', 'status', 'availabilityStatus'].every(key => {
+          const value = filters.get(key);
+          return !value || value === 'All' || event[key === 'availabilityStatus' ? 'evaluatorAvailabilityStatus' : key] === value;
+        }) && (!filters.get('date') || String(event.start).startsWith(filters.get('date')!)) &&
+        (!filters.get('skill') || String(event.requiredSkills).toLowerCase().includes(filters.get('skill')!.toLowerCase())));
+      if (account.evaluatorId) return { ...snapshot, scope: 'self', evaluatorId,
+        evaluators: snapshot.evaluators.filter(row => row.id === evaluatorId) } as T;
+    }
+    return snapshot as T;
+  }
+  const list = getAccountSnapshot<Record<string, Record<string, unknown>[]>>('/' + collection);
+  const row = list?.[collection]?.find(item =>
+    (collection === 'transcripts' ? item.interview_id : item.id) === decodeURIComponent(id));
+  if (!row) throw new Error('Record unavailable in this demo.');
+  return { [collection.slice(0, -1)]: row } as T;
 }
 
 function transcriptText(transcript: TranscriptBundleDto): string[] {
@@ -251,21 +241,6 @@ export interface CandidateFileResponse {
   contentType: string;
 }
 
-function getContentDispositionFileName(header: string | null): string {
-  if (!header) return '';
-  const encodedName = header.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1]?.trim();
-  if (encodedName) {
-    try {
-      return decodeURIComponent(encodedName.replace(/^"|"$/g, ''));
-    } catch {
-      return encodedName.replace(/^"|"$/g, '');
-    }
-  }
-  const quotedName = header.match(/filename\s*=\s*"([^"]+)"/i)?.[1];
-  if (quotedName) return quotedName;
-  return header.match(/filename\s*=\s*([^;]+)/i)?.[1]?.trim() || '';
-}
-
 export async function simulateApiCall<T>(payload: T, delayMs = 120): Promise<ApiResponse<T>> {
   await new Promise((resolve) => setTimeout(resolve, delayMs));
   return {
@@ -275,7 +250,9 @@ export async function simulateApiCall<T>(payload: T, delayMs = 120): Promise<Api
   };
 }
 
-export interface SessionUserDto {
+export interface SessionUserDto extends Pick<User,
+  'assignedDepartments' | 'assignedTeams' | 'assignedClients' | 'assignedMarkets' |
+  'lastActive' | 'roleDefinitionId' | 'roleName' | 'roleCode'> {
   id: string;
   name: string;
   email: string;
@@ -287,16 +264,79 @@ export interface SessionUserDto {
   timezone: string;
   mfaEnabled: boolean;
   evaluatorId: string | null;
+  permissions: PermissionMatrixEntry[];
 }
 
 export const authApi = {
-  login: (identifier: string, password: string) =>
-    apiFetch<{ user: SessionUserDto; token: string; requiresMfa: boolean }>('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ identifier, password }),
+  login: async (identifier: string, password: string) => {
+    if (password !== 'demo1234') throw new Error('Use the demo password shown below.');
+    const user = demoAccount(identifier);
+    return { user, token: user.id, requiresMfa: false };
+  },
+  logout: async () => ({ ok: true }),
+  me: async () => ({ user: demoAccount(getStoredToken() || '') }),
+};
+
+export interface RbacUserDto extends User {
+  roleDefinitionId: string;
+  roleCode: string;
+  roleName: string;
+}
+
+export type PermissionOverride = { module: string } & Record<'view' | 'create' | 'edit' | 'approve' | 'exportData', boolean | null>;
+
+export const rbacApi = {
+  roleAudit: (id: string) =>
+    apiFetch<{ entries: Array<{ id: string; userName: string; action: string; timestamp: string }> }>(
+      `/rbac/roles/${encodeURIComponent(id)}/audit`),
+  roles: () => apiFetch<{ roles: RoleDefinition[] }>('/rbac/roles'),
+  users: () => apiFetch<{ users: RbacUserDto[] }>('/rbac/users'),
+  createUser: (user: {
+    name: string;
+    email: string;
+    username: string;
+    roleDefinitionId: string;
+    phone?: string;
+    timezone?: string;
+    assignedDepartments?: string[];
+    assignedTeams?: string[];
+    assignedClients?: string[];
+    assignedMarkets?: string[];
+  }) => apiFetch<{ user: RbacUserDto }>('/rbac/users', { method: 'POST', body: JSON.stringify(user) }),
+  createRole: (role: Omit<RoleDefinition, 'id'>) =>
+    apiFetch<{ role: RoleDefinition }>('/rbac/roles', { method: 'POST', body: JSON.stringify(role) }),
+  updateRole: (id: string, patch: Partial<RoleDefinition>) =>
+    apiFetch<{ role: RoleDefinition }>(`/rbac/roles/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
     }),
-  logout: () => apiFetch<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
-  me: () => apiFetch<{ user: SessionUserDto }>('/auth/me'),
+  setRolePermissions: (id: string, permissions: PermissionMatrixEntry[]) =>
+    apiFetch<{ role: RoleDefinition }>(`/rbac/roles/${encodeURIComponent(id)}/permissions`, {
+      method: 'PUT',
+      body: JSON.stringify({ permissions }),
+    }),
+  deleteRole: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/rbac/roles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  assignRole: (userId: string, roleId: string) =>
+    apiFetch<{ user: RbacUserDto }>(`/rbac/users/${encodeURIComponent(userId)}/role`, {
+      method: 'PUT',
+      body: JSON.stringify({ roleId }),
+    }),
+  overrides: (userId: string) =>
+    apiFetch<{ overrides: PermissionOverride[] }>(`/rbac/users/${encodeURIComponent(userId)}/overrides`),
+  setOverrides: (userId: string, permissions: PermissionOverride[]) =>
+    apiFetch<{ overrides: PermissionOverride[] }>(`/rbac/users/${encodeURIComponent(userId)}/overrides`, {
+      method: 'PUT',
+      body: JSON.stringify({ permissions }),
+    }),
+  updateUser: (id: string, patch: Partial<Pick<User,
+    'name' | 'email' | 'username' | 'phone' | 'timezone' | 'active' | 'mfaEnabled'
+    | 'assignedDepartments' | 'assignedTeams' | 'assignedClients' | 'assignedMarkets'
+  >>) =>
+    apiFetch<{ user: RbacUserDto }>(`/rbac/users/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
 };
 
 export const evaluatorsApi = {
@@ -429,7 +469,7 @@ export const candidatesApi = {
     if (candidate && typeof candidate.resumeText === 'string' && candidate.resumeText) {
       return `data:text/plain;charset=utf-8,${encodeURIComponent(candidate.resumeText)}`;
     }
-    return `${API_CONFIG.baseUrl.replace(/\/+$/, '')}/candidates/${encodeURIComponent(id)}/resume`;
+    return '';
   },
   resume: async (id: string, fallbackFileName = ''): Promise<CandidateFileResponse> => {
     const snapshot = getAccountSnapshot<{ candidates: Array<Record<string, unknown>> }>(`/candidates`);
@@ -447,24 +487,7 @@ export const candidatesApi = {
       const fileName = String(candidate.resumeName || fallbackFileName || 'resume.txt');
       return { blob: new Blob([candidate.resumeText], { type: 'text/plain;charset=utf-8' }), fileName, contentType: 'text/plain' };
     }
-    const response = await apiRequest(`/candidates/${encodeURIComponent(id)}/resume`);
-    const fileName = getContentDispositionFileName(response.headers.get('Content-Disposition')) || fallbackFileName;
-    const responseType = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() || '';
-    const extension = fileName.toLowerCase().split('.').pop();
-    const contentType = responseType && responseType !== 'application/octet-stream'
-      ? responseType
-      : extension === 'pdf'
-        ? 'application/pdf'
-        : extension === 'docx'
-          ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-          : extension === 'doc'
-            ? 'application/msword'
-            : responseType || 'application/octet-stream';
-    const responseBlob = await response.blob();
-    const blob = responseBlob.type === contentType
-      ? responseBlob
-      : new Blob([responseBlob], { type: contentType });
-    return { blob, fileName, contentType };
+    throw new Error('No resume is attached to this demo record.');
   },
   list: () => apiFetch<{ candidates: CandidateDto[] }>('/candidates'),
   get: (id: string) => apiFetch<{ candidate: CandidateDto }>(`/candidates/${encodeURIComponent(id)}`),
@@ -773,6 +796,14 @@ export const clientsApi = {
 };
 
 export const adminApi = {
+  marketConfigs: () => apiFetch<{ configs: MarketBillingConfig[] }>('/admin/market-configs'),
+  updateMarketConfig: (id: string, config: Pick<MarketBillingConfig,
+    'standardRate' | 'seniorRate' | 'slaHours' | 'billingCycleDay' | 'defaultTimezone'>) =>
+    apiFetch<{ config: MarketBillingConfig }>(`/admin/market-configs/${encodeURIComponent(id)}`, {
+      method: 'PUT', body: JSON.stringify(config),
+    }),
+  deleteMarketConfig: (id: string) =>
+    apiFetch<{ config: null }>(`/admin/market-configs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getDashboard: () =>
     apiFetch<{
       evaluatorOverview: Record<string, number>;
@@ -783,22 +814,22 @@ export const adminApi = {
   getConfig: () => apiFetch<{ config: SchedulingConfigDto }>('/admin/config'),
   updateConfig: (payload: Partial<SchedulingConfigDto>) =>
     apiFetch<{ config: SchedulingConfigDto }>('/admin/config', { method: 'PUT', body: JSON.stringify(payload) }),
+  addMeetingApp: (name: string, template: string) =>
+    apiFetch<{ ok: boolean }>('/admin/integrations/apps', {
+      method: 'POST', body: JSON.stringify({ name, template }),
+    }),
+  connectMeetingApp: (name: string, enabled: boolean) =>
+    apiFetch<{ ok: boolean }>('/admin/integrations/apps/' + encodeURIComponent(name), {
+      method: 'PUT', body: JSON.stringify({ enabled }),
+    }),
   getIntegrationsStatus: () =>
     apiFetch<{
       meetingPlatforms: Array<{
         platform: MeetingPlatformType;
+        custom: boolean;
+        disabled: boolean;
         configured: boolean;
-        requiredEnvVars: string[];
-        missingEnvVars: string[];
         requiredScopes: string[];
-        oauthFlow: string;
-      }>;
-      sttProviders: Array<{
-        provider: string;
-        label: string;
-        configured: boolean;
-        requiredEnvVars: string[];
-        missingEnvVars: string[];
       }>;
     }>('/admin/integrations/status'),
   getSkillsMaster: () =>

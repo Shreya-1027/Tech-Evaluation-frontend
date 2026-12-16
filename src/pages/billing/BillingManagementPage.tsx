@@ -51,7 +51,11 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
 
   const filteredRecords = useMemo(() => {
     return billingRecords.filter((b) => {
-      if (marketFilter !== 'All' && b.market !== marketFilter) return false;
+      if (marketFilter === 'US/UK') {
+        if (b.market !== 'US' && b.market !== 'UK') return false;
+      } else if (marketFilter !== 'All' && b.market !== marketFilter) {
+        return false;
+      }
       if (monthFilter !== 'All' && b.billingMonth !== monthFilter) return false;
       if (tab === 2 && !['Pending Verification', 'Returned', 'Verified'].includes(b.billingStatus)) {
         return false;
@@ -296,8 +300,7 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
             >
               <MenuItem value="All">All Markets</MenuItem>
               <MenuItem value="Domestic">Domestic (INR)</MenuItem>
-              <MenuItem value="US">US (USD)</MenuItem>
-              <MenuItem value="UK">UK (GBP)</MenuItem>
+              <MenuItem value="US/UK">US/UK (USD / GBP)</MenuItem>
             </TextField>
             <TextField
               select

@@ -1,8 +1,4 @@
-/**
- * Browser-only data partitioning for the frontend-only account workflow.
- * Each signed-in user receives a private snapshot of API reads and a private
- * mutation log. Mutations are never sent to the shared application API.
- */
+import workspace from '../mock-data/workspace.json';
 
 type StoredMutation = {
   family: string;
@@ -61,6 +57,7 @@ function getAccountData(userId: string): AccountData {
     if (saved) {
       const parsed = JSON.parse(saved) as AccountData;
       if (parsed && typeof parsed === 'object' && parsed.snapshots && Array.isArray(parsed.mutations)) {
+        parsed.snapshots = { ...structuredClone(workspace), ...parsed.snapshots };
         memoryStore.set(userId, parsed);
         return parsed;
       }
@@ -69,7 +66,7 @@ function getAccountData(userId: string): AccountData {
     // Fall back to in-memory operation when browser storage is unavailable.
   }
 
-  const fresh: AccountData = { snapshots: {}, mutations: [] };
+  const fresh: AccountData = { snapshots: structuredClone(workspace), mutations: [] };
   memoryStore.set(userId, fresh);
   return fresh;
 }
@@ -273,14 +270,6 @@ export function getAccountSnapshot<T>(path: string): T | undefined {
   return data.mutations.reduce<unknown>((value, mutation) => applyMutation(value, mutation, getSnapshotPath(path)), clone(snapshot)) as T;
 }
 
-export function saveAccountSnapshot(path: string, snapshot: unknown): void {
-  if (!activeAccountId) return;
-  const data = getAccountData(activeAccountId);
-  data.snapshots[getSnapshotPath(path)] = clone(snapshot);
-  saveAccountData(activeAccountId, data);
-  notifyAccountDataChanged({ family: inferFamily(path), path: getSnapshotPath(path), snapshot: clone(snapshot) });
-}
-
 function inferFamily(path: string): string {
   const root = path.split('?')[0].split('/').filter(Boolean)[0] || '';
   if (root === 'feedback' && path.includes('/sheets/')) return 'sheets';
@@ -318,24 +307,12 @@ function responseEntityKey(family: string, path: string): string {
   return family.replace(/s$/, '');
 }
 
-function findExistingEntity(data: AccountData, family: string, entityId: string): Record<string, unknown> | undefined {
-  const collectionKey = arrayKeyForFamily(family);
-  if (!collectionKey) return undefined;
-  for (const snapshot of Object.values(data.snapshots)) {
-    if (!snapshot || typeof snapshot !== 'object') continue;
-    const rows = (snapshot as Record<string, unknown>)[collectionKey];
-    if (Array.isArray(rows)) {
-      const row = rows.find((item) => item && typeof item === 'object' && (
-        String((item as Record<string, unknown>).id || '') === entityId ||
-        String((item as Record<string, unknown>).interviewId || (item as Record<string, unknown>).interview_id || '') === entityId
-      ));
-      if (row) return clone(row as Record<string, unknown>);
-    }
-  }
-  for (const mutation of data.mutations) {
-    if (mutation.family === family && mutation.entityId === entityId && mutation.entity) return clone(mutation.entity);
-  }
-  return undefined;
+function findExistingEntity(family: string, entityId: string): Record<string, unknown> | undefined {
+  const key = arrayKeyForFamily(family);
+  if (!key) return undefined;
+  const path = family === 'sheets' ? '/feedback/sheets/list' : '/' + family;
+  const rows = getAccountSnapshot<Record<string, Record<string, unknown>[]>>(path)?.[key];
+  return rows?.find(item => item.id === entityId || item.interviewId === entityId || item.interview_id === entityId);
 }
 
 function listAccountEntities(data: AccountData, family: string): Array<Record<string, unknown>> {
@@ -375,7 +352,7 @@ function validateLocalAssignment(data: AccountData, interviewId: string, payload
   if (conflict) throw new Error(`Time conflict with ${String(conflict.candidateName || 'another interview')}.`);
 
   if (payload.allowUnavailableOverride || payload.skipWorkingHoursCheck) return;
-  const evaluator = findExistingEntity(data, 'evaluators', evaluatorId);
+  const evaluator = findExistingEntity('evaluators', evaluatorId);
   if (!evaluator) return;
   if (evaluator.availabilityStatus && evaluator.availabilityStatus !== 'Available') {
     throw new Error('The evaluator is currently unavailable.');
@@ -415,7 +392,7 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
 
   if (cleanPath === '/evaluators/switch-candidate') {
     const interviewId = String(payload.interviewId || '');
-    const interview = findExistingEntity(data, 'interviews', interviewId) || {};
+    const interview = findExistingEntity('interviews', interviewId) || {};
     const replacementId = String(payload.replacementEvaluatorId || '');
     const now = new Date().toISOString();
     const swapRequest = { id: makeId('swap'), reason: payload.reason || '', status: 'Pending', createdAt: now };
@@ -442,7 +419,7 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
         : cleanPath === '/admin/skills-master'
           ? String(payload.id || makeId(family))
           : resourceSegments.find((part) => !['sheets', 'submit', 'list', 'review', 'read', 'read-all', 'active', 'assign', 'start', 'complete', 'incomplete', 'cancel', 'process', 'finalize', 'questions', 'skillsets', 'availability', 'weekly', 'slots', 'preferences', 'switch-permission', 'validate-slot', 'weights', 'config'].includes(part)) || makeId(family);
-  const existing = findExistingEntity(data, family, entityId) || {};
+  const existing = findExistingEntity(family, entityId) || {};
   const now = new Date().toISOString();
   const entity: Record<string, unknown> = {
     ...existing,
@@ -451,6 +428,14 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
     updatedAt: now,
     ...(isCreate ? { createdAt: now } : {}),
   };
+
+  if (family === 'evaluators' && isCreate) {
+    Object.assign(entity, {
+      active: true, profileStatus: 'Active', skillsets: [], weeklyAvailability: [], slots: [],
+      workingDays: [], breakTimes: [], certifications: [], currentLoad: 0, completedCount: 0,
+      rating: 0, availabilityStatus: 'Available', ...payload,
+    });
+  }
 
   if (family === 'candidates' && isCreate) {
     Object.assign(entity, {
@@ -469,7 +454,7 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
   }
 
   if (family === 'interviews' && isCreate) {
-    const candidate = findExistingEntity(data, 'candidates', String(payload.candidateId || '')) || {};
+    const candidate = findExistingEntity('candidates', String(payload.candidateId || '')) || {};
     Object.assign(entity, {
       candidateId: payload.candidateId,
       candidateName: candidate.name || '',
@@ -507,7 +492,7 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
 
   if (family === 'interviews') {
     if (cleanPath.endsWith('/assign')) {
-      const evaluator = findExistingEntity(data, 'evaluators', String(payload.evaluatorId || '')) || {};
+      const evaluator = findExistingEntity('evaluators', String(payload.evaluatorId || '')) || {};
       Object.assign(entity, {
         evaluatorId: payload.evaluatorId,
         evaluatorName: evaluator.name || '',
@@ -598,7 +583,7 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
   if (family === 'interviews') {
     const candidateId = String(mutationEntity.candidateId || existing.candidateId || '');
     if (candidateId) {
-      const candidate = findExistingEntity(data, 'candidates', candidateId) || { id: candidateId };
+      const candidate = findExistingEntity('candidates', candidateId) || { id: candidateId };
       linkedCandidate = { ...candidate, id: candidateId };
       if (isCreate) Object.assign(linkedCandidate, { interviewId: entityId, evaluationStatus: 'Evaluation Requested' });
       if (cleanPath.endsWith('/assign')) Object.assign(linkedCandidate, {
@@ -657,7 +642,7 @@ export function getLocalMatchingRecommendations(path: string): unknown | undefin
   const segments = path.split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
   const candidateId = segments[segments.length - 1];
   const data = getAccountData(activeAccountId);
-  const candidate = findExistingEntity(data, 'candidates', candidateId);
+  const candidate = findExistingEntity('candidates', candidateId);
   if (!candidate) return undefined;
 
   const evaluatorSnapshot = Object.entries(data.snapshots).find(([key]) => key.split('?')[0] === '/evaluators')?.[1] as { evaluators?: Array<Record<string, unknown>> } | undefined;

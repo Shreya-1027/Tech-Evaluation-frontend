@@ -1,3 +1,4 @@
+import { routePermissions, canAccessRoute } from '../routes/routePermissions';
 import React, { useMemo, useState } from 'react';
 import {
   Avatar,
@@ -58,6 +59,7 @@ import { useAppTheme } from '../context/ThemeContext';
 import { ROLE_LABELS, UserRole } from '../types';
 import { NotificationDrawer } from '../components/NotificationDrawer';
 import { GlobalSearchModal } from '../components/GlobalSearchModal';
+import { formatMarketScopes } from '../utils/markets';
 
 interface NavItem {
   label: string;
@@ -73,8 +75,8 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
         { label: 'User Management', path: '/users', icon: <PeopleOutlineIcon fontSize="small" /> },
         { label: 'Candidate Management', path: '/candidates', icon: <BadgeOutlinedIcon fontSize="small" /> },
         { label: 'Evaluator Management', path: '/evaluators', icon: <SupervisorAccountOutlinedIcon fontSize="small" /> },
-        { label: 'Audit Logs', path: '/audit-logs', icon: <HistoryOutlinedIcon fontSize="small" /> },
         { label: 'Settings', path: '/settings', icon: <SettingsOutlinedIcon fontSize="small" /> },
+        { label: 'Audit Logs', path: '/audit-logs', icon: <HistoryOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.RECRUITER:
       return [
@@ -154,7 +156,7 @@ const BREADCRUMB_TITLES: Record<string, string> = {
 };
 
 export const DashboardLayout: React.FC = () => {
-  const { currentUser, logout, triggerSessionExpired } = useAuth();
+  const { currentUser, logout, triggerSessionExpired, hasPermission } = useAuth();
   const { notifications } = useAppState();
   const { showToast } = useToast();
   const { mode, toggleMode, tokens, showNotificationBadge } = useAppTheme();
@@ -171,10 +173,21 @@ export const DashboardLayout: React.FC = () => {
 
   const sidebarWidth = collapsed && !isMobile ? 72 : 248;
 
-  const navItems = useMemo(
-    () => (currentUser ? getNavItemsForRole(currentUser.role) : []),
-    [currentUser]
-  );
+  const navItems = useMemo(() => {
+    if (!currentUser) return [];
+    // Superadmin has broad permissions but a dedicated management menu.
+    const visible = ({ path }: NavItem) => path === '/dashboard' ||
+      canAccessRoute(routePermissions[path] ?? [], hasPermission);
+    if (currentUser.role === UserRole.MAIN_ADMIN) return getNavItemsForRole(currentUser.role).filter(visible);
+    const items = new Map(getNavItemsForRole(currentUser.role).map(item => [item.path, item]));
+    for (const portal of Object.values(UserRole)) {
+      if (portal === UserRole.EVALUATOR) continue;
+      for (const item of getNavItemsForRole(portal)) {
+        if (!items.has(item.path)) items.set(item.path, item);
+      }
+    }
+    return [...items.values()].filter(visible);
+  }, [currentUser, hasPermission]);
 
   const unreadCount = useMemo(() => {
     if (!currentUser) return 0;
@@ -376,7 +389,9 @@ export const DashboardLayout: React.FC = () => {
           }}
         >
           <Typography variant="caption" sx={{ color: tokens.sidebarMuted, display: 'block', fontWeight: 600, fontSize: '0.7rem' }}>
-            Markets: {currentUser.assignedMarkets.join(', ')}
+            Markets: {currentUser.role === UserRole.MAIN_ADMIN || currentUser.role === UserRole.EVALUATOR_ADMIN || currentUser.role === UserRole.FINANCE_AUDITOR
+              ? formatMarketScopes(currentUser.assignedMarkets)
+              : currentUser.assignedMarkets.join(', ')}
           </Typography>
           <Typography variant="caption" sx={{ color: tokens.sidebarText, fontSize: '0.68rem', display: 'block' }} noWrap>
             Timezone: {currentUser.timezone}

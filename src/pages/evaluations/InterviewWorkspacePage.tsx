@@ -1,3 +1,4 @@
+import { useMeetingPlatforms } from '../../services/useMeetingPlatforms';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -42,6 +43,7 @@ export const InterviewWorkspacePage: React.FC = () => {
 };
 
 const AdminInterviewWorkspaceView: React.FC = () => {
+  const meetingApps = useMeetingPlatforms();
   const { currentUser } = useAuth();
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
@@ -214,7 +216,7 @@ const AdminInterviewWorkspaceView: React.FC = () => {
             {isAdmin ? 'Interview Management & Meeting Platforms' : 'Assigned Technical Interviews'}
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Access scheduled Zoom, Microsoft Teams, and Google Meet sessions, candidate resumes, live interview timer, and structured Q&A transcripts
+            Access scheduled meetings, candidate resumes, live interview timer, and structured Q&A transcripts
           </Typography>
         </Box>
         <TextField select size="small" label="Interview Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 180 }}>
@@ -228,9 +230,7 @@ const AdminInterviewWorkspaceView: React.FC = () => {
       <Paper sx={{ mb: 2.5, px: 1, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Tabs value={platformTab} onChange={(_, v) => setPlatformTab(v)} variant="scrollable" scrollButtons="auto">
           <Tab value="All" label="All Platforms" />
-          <Tab value="Zoom" label="Zoom" />
-          <Tab value="Microsoft Teams" label="Microsoft Teams" />
-          <Tab value="Google Meet" label="Google Meet" />
+          {meetingApps.map(name => <Tab key={name} value={name} label={name} />)}
         </Tabs>
       </Paper>
 
@@ -427,7 +427,7 @@ const AdminInterviewWorkspaceView: React.FC = () => {
                         </Typography>
                       ) : (
                         <Typography variant="caption" color="text.secondary">
-                          {activeInterview.meetingErrorMessage || 'Official OAuth meeting link not yet generated. Configure API credentials or enter a manual link.'}
+                          {activeInterview.meetingErrorMessage || 'Enter a meeting link to let participants join.'}
                         </Typography>
                       )}
                     </Box>
@@ -528,7 +528,7 @@ const AdminInterviewWorkspaceView: React.FC = () => {
           <DialogTitle sx={{ fontWeight: 700 }}>Admin Fallback: Enter Official Meeting Link</DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
             <Alert severity="info">
-              Use this fallback when OAuth credentials for Zoom, Microsoft Teams, or Google Meet are unavailable in this environment.
+              Enter a manual link if the meeting app cannot generate one.
             </Alert>
             <TextField
               select
@@ -536,9 +536,7 @@ const AdminInterviewWorkspaceView: React.FC = () => {
               value={manualPlatform}
               onChange={(e) => setManualPlatform(e.target.value as MeetingPlatformType)}
             >
-              <MenuItem value="Zoom">Zoom</MenuItem>
-              <MenuItem value="Microsoft Teams">Microsoft Teams</MenuItem>
-              <MenuItem value="Google Meet">Google Meet</MenuItem>
+              {meetingApps.map(name => <MenuItem key={name} value={name}>{name}</MenuItem>)}
             </TextField>
             <TextField
               label="Meeting Join URL"

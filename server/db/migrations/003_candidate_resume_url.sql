@@ -1,1 +1,0 @@
-ALTER TABLE candidates ADD COLUMN resume_url TEXT NOT NULL DEFAULT '';

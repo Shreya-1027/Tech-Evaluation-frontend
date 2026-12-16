@@ -45,7 +45,9 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
   const visibleShifts = useMemo(() => shifts.filter((shift) => {
     const q = search.trim().toLowerCase();
     return (!q || shift.name.toLowerCase().includes(q) || shift.code.toLowerCase().includes(q) || shift.timezone.toLowerCase().includes(q))
-      && (marketFilter === 'All' || shift.market === marketFilter)
+      && (marketFilter === 'All'
+        || (marketFilter === 'US/UK' && (shift.market === 'US' || shift.market === 'UK'))
+        || shift.market === marketFilter)
       && (statusFilter === 'All' || (statusFilter === 'Active') === shift.active);
   }), [shifts, search, marketFilter, statusFilter]);
 
@@ -136,7 +138,7 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
     <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25, mb: 1.5 }}>
       <TextField size="small" placeholder="Search shifts..." value={search} onChange={(event) => setSearch(event.target.value)} sx={{ minWidth: 190 }} />
       <TextField select size="small" label="Market" value={marketFilter} onChange={(event) => setMarketFilter(event.target.value)} sx={{ minWidth: 145 }}>
-        {['All', 'Domestic', 'US', 'UK'].map((value) => <MenuItem key={value} value={value}>{value === 'All' ? 'All Markets' : value}</MenuItem>)}
+        {['All', 'Domestic', 'US/UK'].map((value) => <MenuItem key={value} value={value}>{value === 'All' ? 'All Markets' : value}</MenuItem>)}
       </TextField>
       <TextField select size="small" label="Status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} sx={{ minWidth: 135 }}>
         {['All', 'Active', 'Inactive'].map((value) => <MenuItem key={value} value={value}>{value === 'All' ? 'All Statuses' : value}</MenuItem>)}

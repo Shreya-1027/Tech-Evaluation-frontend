@@ -1,8 +1,8 @@
+import { useAuth } from '../../../context/AuthContext';
 import React, { useMemo, useState } from 'react';
 import {
   Box,
   Button,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -28,8 +28,12 @@ import SecurityOutlinedIcon from '@mui/icons-material/SecurityOutlined';
 import { Link } from 'react-router-dom';
 import { useAppState } from '../../../context/AppStateContext';
 import { useToast } from '../../../context/ToastContext';
-import { SYSTEM_PERMISSION_MODULES } from '../../../mock-data/seedData';
 import { MarketType, ROLE_LABELS, RoleDefinition, UserRole } from '../../../types';
+import {
+  MARKET_SCOPE_OPTIONS,
+  marketScopeOptionsToMarkets,
+  marketScopesToOptions,
+} from '../../../utils/markets';
 
 export const RolesTab: React.FC = () => {
   const { roles, users, addRole, updateRole, deleteRole } = useAppState();
@@ -58,13 +62,8 @@ export const RolesTab: React.FC = () => {
     );
   }, [roles, search]);
 
-  const userCountByPortalRole = useMemo(() => {
-    const counts: Record<string, number> = {};
-    users.forEach((u) => {
-      counts[u.role] = (counts[u.role] || 0) + 1;
-    });
-    return counts;
-  }, [users]);
+  const { hasPermission } = useAuth();
+  const editable = hasPermission('User Management', 'edit');
 
   const openCreateModal = () => {
     setEditingRole(null);
@@ -90,51 +89,54 @@ export const RolesTab: React.FC = () => {
     setModalOpen(true);
   };
 
-  const handleSaveRole = (e: React.FormEvent) => {
+  const handleSaveRole = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !code.trim()) {
       showToast('Role name and code are required', 'error');
       return;
     }
 
-    if (editingRole) {
-      updateRole(editingRole.id, {
-        name: name.trim(),
-        code: editingRole.isSystem ? editingRole.code : code.trim().toUpperCase().replace(/\s+/g, '_'),
-        description: description.trim(),
-        portalRole: editingRole.isSystem ? editingRole.portalRole : portalRole,
-        defaultMarkets: defaultMarkets.length ? defaultMarkets : ['Domestic'],
-        mfaRequired,
-        active: editingRole.portalRole === UserRole.MAIN_ADMIN ? true : active,
-      });
-      showToast(`Updated role "${name.trim()}"`, 'success');
-    } else {
-      const baseTemplate = roles.find((r) => r.portalRole === portalRole);
-      const permissions = baseTemplate
-        ? baseTemplate.permissions.map((p) => ({ ...p }))
-        : SYSTEM_PERMISSION_MODULES.map((mod) => ({
-            module: mod,
-            view: mod !== 'Settings & Masters' && mod !== 'User Management',
-            create: false,
-            edit: false,
-            approve: false,
-            exportData: false,
-          }));
+    try {
+      if (editingRole) {
+        await updateRole(editingRole.id, {
+          ...(!editingRole.isSystem && { name: name.trim(), portalRole }),
+          description: description.trim(),
+          defaultMarkets: defaultMarkets.length ? defaultMarkets : ['Domestic'],
+          mfaRequired,
+          active: editingRole.portalRole === UserRole.MAIN_ADMIN ? true : active,
+        });
+        showToast(`Updated role "${name.trim()}"`, 'success');
+      } else {
+        const baseTemplate = roles.find((r) => r.isSystem && r.portalRole === portalRole);
+        if (!baseTemplate) throw new Error('Portal role unavailable.');
+        const permissions = baseTemplate.permissions;
 
-      addRole({
-        name: name.trim(),
-        code: code.trim().toUpperCase().replace(/\s+/g, '_'),
-        description: description.trim() || 'Custom enterprise access profile.',
-        isSystem: false,
-        portalRole,
-        defaultMarkets: defaultMarkets.length ? defaultMarkets : ['Domestic'],
-        mfaRequired,
-        active,
-        permissions,
-      });
-      showToast(`Created custom role "${name.trim()}"`, 'success');
+        await addRole({
+          name: name.trim(),
+          code: code.trim().toUpperCase().replace(/\s+/g, '_'),
+          description: description.trim() || 'Custom enterprise access profile.',
+          isSystem: false,
+          portalRole,
+          defaultMarkets: defaultMarkets.length ? defaultMarkets : ['Domestic'],
+          mfaRequired,
+          active,
+          permissions,
+        });
+        showToast(`Created custom role "${name.trim()}"`, 'success');
+      }
+      setModalOpen(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to save role.', 'error');
     }
-    setModalOpen(false);
+  };
+
+  const saveRolePatch = async (roleId: string, patch: Partial<RoleDefinition>, successMessage: string) => {
+    try {
+      await updateRole(roleId, patch);
+      showToast(successMessage, 'info');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to update role.', 'error');
+    }
   };
 
   const systemCount = roles.filter((r) => r.isSystem).length;
@@ -168,11 +170,10 @@ export const RolesTab: React.FC = () => {
             onChange={(e) => setSearch(e.target.value)}
             sx={{ minWidth: 210 }}
           />
-          <Button component={Link} to="/settings?tab=assignments" variant="outlined">Assign Users</Button>
           <Button
             variant="contained"
             startIcon={<AddIcon />}
-            onClick={openCreateModal}
+            disabled={!hasPermission('User Management', 'create')} onClick={openCreateModal}
             sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
           >
             Create Role
@@ -186,49 +187,26 @@ export const RolesTab: React.FC = () => {
           <TableHead>
             <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
               <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Role Name</TableCell>
-              <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Type</TableCell>
               <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Code</TableCell>
-              <TableCell align="center" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Portal Members</TableCell>
-              <TableCell align="center" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>MFA Policy</TableCell>
               <TableCell align="center" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Active</TableCell>
               <TableCell align="right" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {filteredRoles.map((r) => {
-              const memberCount = userCountByPortalRole[r.portalRole] || 0;
               return (
                 <TableRow key={r.id} hover>
                   <TableCell sx={{ minWidth: 170 }}>
                     <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.name}</Typography>
                     <Typography variant="caption" color="text.secondary">{ROLE_LABELS[r.portalRole]}</Typography>
                   </TableCell>
-                  <TableCell>
-                    <Chip size="small" variant="outlined" label={r.isSystem ? 'System' : 'Custom'} />
-                  </TableCell>
                   <TableCell sx={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{r.code}</TableCell>
-                  <TableCell align="center" className="tabular-nums" sx={{ fontWeight: 700 }}>
-                    {memberCount}
-                  </TableCell>
-                  <TableCell align="center">
-                    <Switch
-                      size="small"
-                      checked={r.mfaRequired}
-                      onChange={() => {
-                        updateRole(r.id, { mfaRequired: !r.mfaRequired });
-                        showToast(`${r.name}: MFA ${!r.mfaRequired ? 'required' : 'optional'}`, 'info');
-                      }}
-                    />
-                  </TableCell>
                   <TableCell align="center">
                     <Switch
                       size="small"
                       checked={r.active}
-                      disabled={r.portalRole === UserRole.MAIN_ADMIN}
-                      onChange={() => {
-                        updateRole(r.id, { active: !r.active });
-                        showToast(`${r.name} ${!r.active ? 'activated' : 'deactivated'}`, 'info');
-                      }}
+                      disabled={!editable || r.isSystem}
+                      onChange={() => void saveRolePatch(r.id, { active: !r.active }, `${r.name} ${!r.active ? 'activated' : 'deactivated'}`)}
                     />
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -238,24 +216,25 @@ export const RolesTab: React.FC = () => {
                         variant="outlined"
                         startIcon={<SecurityOutlinedIcon fontSize="small" />}
                         component={Link}
-                        to={`/settings?tab=roles&role=${encodeURIComponent(r.id)}`}
+                        to={`/settings?tab=access&role=${encodeURIComponent(r.id)}`}
                         sx={{ whiteSpace: 'nowrap' }}
                       >
                         Edit Permissions
                       </Button>
                       <Tooltip title="Edit Role">
-                        <IconButton size="small" onClick={() => openEditModal(r)} aria-label={`Edit ${r.name}`}>
+                        <IconButton disabled={!editable || r.code === 'MAIN_ADMIN'} size="small" onClick={() => openEditModal(r)} aria-label={`Edit ${r.name}`}>
                           <EditOutlinedIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       {!r.isSystem && (
                         <Tooltip title="Delete Custom Role">
-                          <IconButton
+                          <IconButton disabled={!editable}
                             size="small"
-                            onClick={() => {
-                              deleteRole(r.id);
+                            onClick={() => void deleteRole(r.id).then(() => {
                               showToast(`Removed custom role "${r.name}"`, 'info');
-                            }}
+                            }).catch((error: unknown) => {
+                              showToast(error instanceof Error ? error.message : 'Unable to delete role.', 'error');
+                            })}
                             sx={{ color: 'var(--color-error)' }}
                             aria-label={`Delete ${r.name}`}
                           >
@@ -270,7 +249,7 @@ export const RolesTab: React.FC = () => {
             })}
             {filteredRoles.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} align="center" sx={{ py: 4 }}>
+                <TableCell colSpan={4} align="center" sx={{ py: 4 }}>
                   <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
                     No roles match your search query.
                   </Typography>
@@ -289,12 +268,12 @@ export const RolesTab: React.FC = () => {
           </DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
-              <TextField label="Role Name" value={name} onChange={(e) => setName(e.target.value)} required />
+              <TextField label="Role Name" value={name} disabled={Boolean(editingRole?.isSystem)} onChange={(e) => setName(e.target.value)} required />
               <TextField
                 label="Role Code"
-                value={code}
+                value={code} disabled={Boolean(editingRole)}
                 onChange={(e) => setCode(e.target.value)}
-                disabled={Boolean(editingRole?.isSystem)}
+
                 placeholder="e.g. REGIONAL_LEAD"
                 required
               />
@@ -314,7 +293,7 @@ export const RolesTab: React.FC = () => {
                 onChange={(e) => setPortalRole(e.target.value as UserRole)}
                 disabled={Boolean(editingRole?.isSystem)}
               >
-                {Object.values(UserRole).map((rv) => (
+                {Object.values(UserRole).filter(rv => rv !== UserRole.MAIN_ADMIN).map((rv) => (
                   <MenuItem key={rv} value={rv}>
                     {ROLE_LABELS[rv]}
                   </MenuItem>
@@ -324,10 +303,10 @@ export const RolesTab: React.FC = () => {
                 select
                 slotProps={{ select: { multiple: true } }}
                 label="Default Market Scopes"
-                value={defaultMarkets}
-                onChange={(e) => setDefaultMarkets(e.target.value as unknown as MarketType[])}
+                value={marketScopesToOptions(defaultMarkets)}
+                onChange={(e) => setDefaultMarkets(marketScopeOptionsToMarkets(e.target.value))}
               >
-                {(['Domestic', 'US', 'UK'] as MarketType[]).map((m) => (
+                {MARKET_SCOPE_OPTIONS.map((m) => (
                   <MenuItem key={m} value={m}>
                     {m}
                   </MenuItem>

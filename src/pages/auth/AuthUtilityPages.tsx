@@ -116,7 +116,7 @@ export const UnauthorizedPage: React.FC = () => {
           Unauthorized Access
         </Typography>
         <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mb: 3, lineHeight: 1.6 }}>
-          Your active role does not have permission to view this module. Contact your Main Admin if you require additional scope.
+          Your active role does not have permission to view this module. Contact your Superadmin if you require additional scope.
         </Typography>
         <Button variant="contained" color="primary" onClick={() => navigate('/dashboard')}>
           Go to My Dashboard

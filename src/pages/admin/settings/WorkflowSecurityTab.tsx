@@ -34,23 +34,7 @@ export const WorkflowSecurityTab: React.FC = () => {
     autoReminderHours: 24,
   });
 
-  const [integrations, setIntegrations] = useState<{
-    meetingPlatforms: Array<{
-      platform: MeetingPlatformType;
-      configured: boolean;
-      requiredEnvVars: string[];
-      missingEnvVars: string[];
-      requiredScopes: string[];
-      oauthFlow: string;
-    }>;
-    sttProviders: Array<{
-      provider: string;
-      label: string;
-      configured: boolean;
-      requiredEnvVars: string[];
-      missingEnvVars: string[];
-    }>;
-  } | null>(null);
+  const [integrations, setIntegrations] = useState<Awaited<ReturnType<typeof adminApi.getIntegrationsStatus>> | null>(null);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -203,36 +187,30 @@ export const WorkflowSecurityTab: React.FC = () => {
         </Box>
       </Paper>
 
-      {/* Official API Credentials & Integration Readiness */}
+      {/* Local meeting app settings */}
       {integrations && (
         <Paper sx={{ p: { xs: 2.25, sm: 3 }, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
-            Official Meeting & Speech-to-Text Integration Readiness
+            Meeting apps
           </Typography>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-            Fake meeting URLs are never generated. When OAuth credentials are absent, admins can supply a manual meeting link fallback per interview.
+            Use manual meeting links for interviews with external providers.
           </Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 2, mb: 2 }}>
             {integrations.meetingPlatforms.map((mp) => (
               <Box key={mp.platform} sx={{ p: 1.75, borderRadius: '8px', border: '1px solid var(--color-border-subtle)', backgroundColor: 'var(--color-bg-subtle)' }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
                   <Typography variant="body2" sx={{ fontWeight: 700 }}>{mp.platform}</Typography>
-                  <Chip size="small" color={mp.configured ? 'success' : 'warning'} label={mp.configured ? 'Connected' : 'Credentials Needed'} />
+                  <Chip size="small" color={mp.configured ? 'success' : 'warning'} label={mp.configured ? 'Enabled locally' : 'Off'} />
                 </Box>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-                  Scopes: {mp.requiredScopes.join(', ')}
+                  {mp.custom ? 'Room link' : 'Manual meeting link'}
                 </Typography>
-                {!mp.configured && (
-                  <Typography variant="caption" color="error" sx={{ display: 'block' }}>
-                    Missing env: {mp.missingEnvVars.join(', ')}
-                  </Typography>
-                )}
               </Box>
             ))}
           </Box>
           <Alert severity="info" sx={{ borderRadius: '8px' }}>
-            STT Providers:{' '}
-            {integrations.sttProviders.map((s) => `${s.label} (${s.configured ? 'Configured' : `needs ${s.missingEnvVars.join(', ')}`})`).join(' · ')}
+            Live transcription is unavailable in the local demo.
           </Alert>
         </Paper>
       )}

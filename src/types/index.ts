@@ -7,7 +7,7 @@ export enum UserRole {
 }
 
 export const ROLE_LABELS: Record<UserRole, string> = {
-  [UserRole.MAIN_ADMIN]: 'Main Admin',
+  [UserRole.MAIN_ADMIN]: 'Superadmin',
   [UserRole.RECRUITER]: 'Recruiter',
   [UserRole.EVALUATOR_ADMIN]: 'Technical Evaluator Admin',
   [UserRole.EVALUATOR]: 'Technical Evaluator',
@@ -15,6 +15,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export type MarketType = 'Domestic' | 'US' | 'UK';
+export type MarketScopeType = MarketType | 'US/UK';
 export type CurrencyType = 'INR' | 'USD' | 'GBP';
 export type ShiftDayName = 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
 export interface ShiftDayTiming { enabled: boolean; start: string; end: string; type: 'Full Day' | 'Half Day' }
@@ -75,6 +76,9 @@ export interface User {
   avatarInitials: string;
   phone: string;
   timezone: string;
+  roleDefinitionId?: string;
+  roleCode?: string;
+  roleName?: string;
   assignedDepartments: string[];
   assignedTeams: string[];
   assignedClients: string[];
@@ -312,7 +316,7 @@ export interface ReportRecord {
   evaluationId?: string;
   candidateName?: string;
   department: string;
-  market: MarketType | 'All';
+  market: MarketScopeType | 'All';
   clientName: string;
   evaluatorName?: string;
   generatedBy: string;
@@ -491,7 +495,7 @@ export const WORKFLOW_STAGES = [
 
 export type ExpertiseLevel = 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
 export type EvaluatorAvailabilityStatus = 'Available' | 'Unavailable' | 'Busy';
-export type MeetingPlatformType = 'Zoom' | 'Microsoft Teams' | 'Google Meet';
+export type MeetingPlatformType = string;
 
 export interface EvaluatorSkillsetDto {
   id: string;
@@ -564,7 +568,7 @@ export interface EvaluatorProfileDto {
   department: string;
   team: string;
   market: MarketType;
-  employmentType: 'Full-Time' | 'Freelance';
+  employmentType: string;
   workingShift: string;
   candidateSwitchPermission?: boolean;
   highestQualification: string;
@@ -574,6 +578,7 @@ export interface EvaluatorProfileDto {
   profileStatus: 'Active' | 'Inactive';
   timezone: string;
   overallExperienceYears: number;
+  relevantExperienceYears: number;
   expertiseLevel: ExpertiseLevel;
   workingDays: string[];
   workingHoursStart: string;

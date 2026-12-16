@@ -251,14 +251,14 @@ const DocumentUploadSection: React.FC<DocumentUploadSectionProps> = ({
 };
 
 export const CandidatesPage: React.FC = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
   const navigate = useNavigate();
   const routerLocation = useRouterLocation();
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const { showToast } = useToast();
-  const canRegisterCandidates = currentUser?.role === UserRole.MAIN_ADMIN ||
-    currentUser?.role === UserRole.RECRUITER;
+  const canRegisterCandidates = currentUser?.role !== UserRole.MAIN_ADMIN && (hasPermission('Candidates', 'create') || hasPermission('Evaluations', 'create'));
+  const canEditCandidates = hasPermission('Candidates', 'edit') || hasPermission('Evaluations', 'edit');
 
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
   const [clients, setClients] = useState<ClientDto[]>([]);
@@ -350,8 +350,8 @@ export const CandidatesPage: React.FC = () => {
     return candidates.filter((c) => {
       if (clientFilter !== 'All' && c.clientId !== clientFilter) return false;
       if (!isAdmin && statusFilter !== 'All' && c.evaluationStatus !== statusFilter) return false;
-      if (appliedFromDate && c.createdDate.slice(0, 10) < appliedFromDate) return false;
-      if (appliedToDate && c.createdDate.slice(0, 10) > appliedToDate) return false;
+      if (!isAdmin && appliedFromDate && c.createdDate.slice(0, 10) < appliedFromDate) return false;
+      if (!isAdmin && appliedToDate && c.createdDate.slice(0, 10) > appliedToDate) return false;
       return true;
     });
   }, [candidates, clientFilter, isAdmin, statusFilter, appliedFromDate, appliedToDate]);
@@ -715,7 +715,17 @@ export const CandidatesPage: React.FC = () => {
       minWidth: 195,
       render: (r) => (
         <Box>
-          <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.name}</Typography>
+          {isAdmin ? (
+            <Button
+              size="small"
+              onClick={() => navigate(`/candidates/${encodeURIComponent(r.id)}/profile`)}
+              sx={{ p: 0, minWidth: 0, fontWeight: 700, textTransform: 'none', justifyContent: 'flex-start' }}
+            >
+              {r.name}
+            </Button>
+          ) : (
+            <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.name}</Typography>
+          )}
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{r.id} · {r.appliedPosition}</Typography>
           <Typography variant="caption" color="text.secondary">{r.department} · {r.market}</Typography>
         </Box>
@@ -849,7 +859,7 @@ export const CandidatesPage: React.FC = () => {
       align: 'right',
       render: (r) => (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 0.75 }} onClick={(e) => e.stopPropagation()}>
-          <Tooltip title="View candidate profile">
+          {hasPermission('Candidates', 'edit') && <Tooltip title="View candidate profile">
             <IconButton
               size="small"
               aria-label={`View profile for ${r.name}`}
@@ -857,18 +867,13 @@ export const CandidatesPage: React.FC = () => {
             >
               <VisibilityOutlinedIcon fontSize="small" />
             </IconButton>
-          </Tooltip>
+          </Tooltip>}
           <Tooltip title="Edit candidate">
-            <IconButton size="small" onClick={() => openEditDialog(r)}>
+            <IconButton size="small" disabled={!canEditCandidates} onClick={() => openEditDialog(r)}>
               <EditOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          {isAdmin && r.interviewId && ['Evaluation Requested', 'Pending Assignment', 'Assigned', 'Scheduled'].includes(r.evaluationStatus) && (
-            <Button size="small" variant="contained" startIcon={<AutoAwesomeOutlinedIcon fontSize="small" />} onClick={() => navigate(`/matching?candidateId=${encodeURIComponent(r.id)}`)}>
-              Match
-            </Button>
-          )}
-{!isAdmin && !isRecruiter && (
+{hasPermission('Evaluations', 'approve') && (
   <>
     {r.submissionHeld ? (
       <Button
@@ -912,7 +917,7 @@ export const CandidatesPage: React.FC = () => {
     .filter(({ id }) => isRecruiter
       ? ['name', 'client', 'candidateExperience', 'resume', 'jd', 'requestedSchedule', 'evaluator', 'status', 'actions'].includes(id)
       : isAdmin
-        ? id !== 'evaluator' && id !== 'candidateExperience'
+        ? !['evaluator', 'candidateExperience', 'skills', 'exp', 'requestedSchedule', 'status', 'actions'].includes(id)
         : id !== 'location' && id !== 'recruiter' && id !== 'jd' && id !== 'candidateExperience')
     .map((column) => isRecruiter && column.id === 'jd' ? { ...column, label: 'JD' } : column);
 
@@ -928,7 +933,7 @@ export const CandidatesPage: React.FC = () => {
           </Typography>
         </Box>
 
-{canRegisterCandidates && currentUser?.role !== UserRole.MAIN_ADMIN && (
+{canRegisterCandidates && (
   <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
     Add Candidate
   </Button>
@@ -963,19 +968,21 @@ export const CandidatesPage: React.FC = () => {
           ))}
         </TextField>
       )}
-      <DateRangeFilter
-        label={isRecruiter ? '' : 'Registration Date'}
-        appliedFrom={appliedFromDate}
-        appliedTo={appliedToDate}
-        onApply={(from, to) => {
-          setAppliedFromDate(from);
-          setAppliedToDate(to);
-        }}
-        onClear={() => {
-          setAppliedFromDate('');
-          setAppliedToDate('');
-        }}
-      />
+      {!isAdmin && (
+        <DateRangeFilter
+          label="Registration Date"
+          appliedFrom={appliedFromDate}
+          appliedTo={appliedToDate}
+          onApply={(from, to) => {
+            setAppliedFromDate(from);
+            setAppliedToDate(to);
+          }}
+          onClear={() => {
+            setAppliedFromDate('');
+            setAppliedToDate('');
+          }}
+        />
+      )}
     </Box>
   }
 />

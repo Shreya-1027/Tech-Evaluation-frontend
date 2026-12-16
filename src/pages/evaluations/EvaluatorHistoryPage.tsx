@@ -82,7 +82,7 @@ export const EvaluatorHistoryPage: React.FC = () => {
       setBackendInterviews(intRes.interviews);
       if (evRes?.evaluator) setProfile(evRes.evaluator);
     } catch {
-      // Keep AppState evaluation history available even if API call fails
+      // Keep AppState evaluation history available if local interview records are unavailable
     }
   }, [evaluatorId]);
 
@@ -95,7 +95,7 @@ export const EvaluatorHistoryPage: React.FC = () => {
     [evaluators, currentUser?.id, evaluatorId]
   );
 
-  // Merge backend DB interviews + historical evaluation records for total history
+  // Combine local interviews with historical evaluations.
   const allHistory = useMemo<NormalizedHistoryItem[]>(() => {
     const map = new Map<string, NormalizedHistoryItem>();
 

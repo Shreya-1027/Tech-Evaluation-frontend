@@ -1,6 +1,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -26,8 +27,8 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { PageTransition } from '../../components/PageTransition';
 import { evaluatorsApi } from '../../services/apiClient';
@@ -45,6 +46,7 @@ import {
 import { ALL_TIMEZONES } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { useShiftMasterStore } from '../../services/shiftMasterStorage';
+import { useEmployeeTypeStore } from '../../services/employeeTypeStorage';
 import { ShiftDayName, ShiftMasterRecord } from '../../types';
 
 const SHIFT_DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -95,11 +97,13 @@ const format12h = (hhmm: string): string => {
 };
 
 export const EvaluatorsPage: React.FC = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
   const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const { showToast } = useToast();
   const [shiftMaster] = useShiftMasterStore();
+  const [employeeTypes] = useEmployeeTypeStore();
   const navigate = useNavigate();
+  const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
 
   // Evaluator states
   const [evaluators, setEvaluators] = useState<EvaluatorProfileDto[]>([]);
@@ -126,12 +130,10 @@ export const EvaluatorsPage: React.FC = () => {
   const [market, setMarket] = useState<MarketType>('Domestic');
   const [timezone, setTimezone] = useState('Asia/Kolkata');
 
-  const [overallExp, setOverallExp] = useState(6);
+  const [totalExp, setTotalExp] = useState(6);
+  const [relevantExp, setRelevantExp] = useState(0);
   const [expertiseLevel, setExpertiseLevel] =
     useState<ExpertiseLevel>('Advanced');
-
-  const [primarySkillName, setPrimarySkillName] = useState('Python');
-  const [primarySkillExp, setPrimarySkillExp] = useState(5);
 
   // Admin-decided Shift, Breaks & Payroll
   const [shiftId, setShiftId] = useState<string>('SHF-DAY');
@@ -145,8 +147,7 @@ export const EvaluatorsPage: React.FC = () => {
   const [ratePerEvaluation, setRatePerEvaluation] = useState<number>(3200);
   const [monthlySalary, setMonthlySalary] = useState<number>(0);
 
-  const [employmentType, setEmploymentType] =
-    useState<'Full-Time' | 'Freelance'>('Full-Time');
+  const [employmentType, setEmploymentType] = useState('Full-Time');
   const [highestQualification, setHighestQualification] = useState('');
   const [specialization, setSpecialization] = useState('');
   const [certifications, setCertifications] = useState('');
@@ -154,6 +155,7 @@ export const EvaluatorsPage: React.FC = () => {
   const [profileStatus, setProfileStatus] =
     useState<'Active' | 'Inactive'>('Active');
   const activeShifts = shiftMaster.filter((shift) => shift.active);
+  const activeEmployeeTypes = employeeTypes.filter((type) => type.active);
   const selectedShift = shiftMaster.find((shift) => shift.id === shiftId);
   const selectedApiShift = shifts.find((shift) => shift.id === shiftId);
   const assignedShift = (evaluator: EvaluatorProfileDto) => shiftMaster.find((shift) =>
@@ -171,23 +173,40 @@ export const EvaluatorsPage: React.FC = () => {
     useState<ExpertiseLevel>('Advanced');
   const [skillPrimary, setSkillPrimary] = useState(true);
 
-  // Load evaluators
+  const [directoryError, setDirectoryError] = useState('');
+  const [directoryLoading, setDirectoryLoading] = useState(true);
+  const canViewShifts = hasPermission('Scheduling', 'view');
   const loadEvaluators = useCallback(async () => {
+    setDirectoryLoading(true);
+    setDirectoryError('');
     try {
-      const [res, shiftRes] = await Promise.all([evaluatorsApi.list(), evaluatorsApi.listShifts()]);
+      const res = await evaluatorsApi.list();
       setEvaluators(res.evaluators);
-      setShifts(shiftRes.shifts);
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Failed to load evaluators',
-        'error'
-      );
+      setEvaluators([]);
+      setDirectoryError(err instanceof Error ? err.message : 'Failed to load evaluators');
+    } finally {
+      setDirectoryLoading(false);
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
     void loadEvaluators();
   }, [loadEvaluators]);
+
+  useEffect(() => {
+    if (!canViewShifts) {
+      setShifts([]);
+      return;
+    }
+    let active = true;
+    evaluatorsApi.listShifts().then(result => {
+      if (active) setShifts(result.shifts);
+    }).catch(() => {
+      if (active) showToast('Unable to load shift presets.', 'warning');
+    });
+    return () => { active = false; };
+  }, [canViewShifts, showToast]);
 
   const applyShiftPreset = (selectedId: string) => {
     setShiftId(selectedId);
@@ -235,11 +254,11 @@ export const EvaluatorsPage: React.FC = () => {
     () =>
       evaluators.filter(
         (ev) =>
-          (statusFilter === 'All' || ev.availabilityStatus === statusFilter) &&
+          (isAdmin || statusFilter === 'All' || ev.availabilityStatus === statusFilter) &&
           (!appliedFromDate || !ev.createdAt || ev.createdAt.slice(0, 10) >= appliedFromDate) &&
           (!appliedToDate || !ev.createdAt || ev.createdAt.slice(0, 10) <= appliedToDate)
       ),
-    [evaluators, statusFilter, appliedFromDate, appliedToDate]
+    [evaluators, isAdmin, statusFilter, appliedFromDate, appliedToDate]
   );
 
   // Open Add/Edit form
@@ -254,18 +273,19 @@ export const EvaluatorsPage: React.FC = () => {
     setDepartment(evaluator?.department ?? 'Backend Engineering');
     setMarket(evaluator?.market ?? 'Domestic');
     const storedShift = evaluator ? shiftMaster.find((shift) => shift.id === evaluator.shiftId || shift.id === evaluator.workingShift || shift.name === evaluator.workingShift || shift.name === evaluator.shiftName) : undefined;
-    const defaultShift = shifts.find((shift) => shift.id === evaluator?.shiftId) || shifts[0];
-    const preferredMasterShift = activeShifts.find((shift) => shift.market === (evaluator?.market ?? 'Domestic'));
+    const defaultShift = evaluator
+      ? shifts.find((shift) => shift.id === evaluator.shiftId) || shifts[0]
+      : undefined;
+    const preferredMasterShift = activeShifts.find((shift) => shift.market === (evaluator?.market ?? 'Domestic'))
+      || (!evaluator ? activeShifts[0] : undefined);
     const selectedMasterForForm = storedShift || (!evaluator ? preferredMasterShift : undefined);
     const initialShiftId = selectedMasterForForm?.id || evaluator?.shiftId || defaultShift?.id || 'CUSTOM';
     setTimezone(selectedMasterForForm?.timezone ?? evaluator?.timezone ?? defaultShift?.timezone ?? 'Asia/Kolkata');
     if (selectedMasterForForm) setMarket(selectedMasterForForm.market);
 
-    setOverallExp(evaluator?.overallExperienceYears ?? 6);
+    setTotalExp(evaluator?.overallExperienceYears ?? 6);
+    setRelevantExp(evaluator?.relevantExperienceYears ?? 0);
     setExpertiseLevel(evaluator?.expertiseLevel ?? 'Advanced');
-
-    setPrimarySkillName('Python');
-    setPrimarySkillExp(5);
 
     setShiftId(initialShiftId);
     setShiftName(selectedMasterForForm?.name || evaluator?.shiftName || defaultShift?.name || 'Custom Shift');
@@ -282,7 +302,7 @@ export const EvaluatorsPage: React.FC = () => {
     setRatePerEvaluation(evaluator?.ratePerEvaluation ?? 3200);
     setMonthlySalary(evaluator?.monthlySalary ?? 0);
 
-    setEmploymentType(evaluator?.employmentType ?? 'Full-Time');
+    setEmploymentType(evaluator?.employmentType ?? activeEmployeeTypes[0]?.name ?? 'Full-Time');
     setHighestQualification(evaluator?.highestQualification ?? '');
     setSpecialization(evaluator?.specialization ?? '');
     setCertifications(evaluator?.certifications?.join(', ') ?? '');
@@ -308,8 +328,16 @@ export const EvaluatorsPage: React.FC = () => {
       showToast('Valid name and email are required', 'error');
       return;
     }
+    if (totalExp < 0 || relevantExp < 0 || relevantExp > totalExp) {
+      showToast('Relevant experience must be between 0 and total experience.', 'error');
+      return;
+    }
+    if (!activeEmployeeTypes.some((type) => type.name === employmentType) && editing?.employmentType !== employmentType) {
+      showToast('Select an active employee type from Employee Type Master.', 'error');
+      return;
+    }
     const unchangedInactiveShift = Boolean(editing && editing.shiftId === shiftId && shiftMaster.some((shift) => shift.id === shiftId && !shift.active));
-    const shiftIsValid = shiftId === 'CUSTOM' || activeShifts.some((shift) => shift.id === shiftId) || shifts.some((shift) => shift.id === shiftId) || unchangedInactiveShift || Boolean(editing?.shiftId === shiftId);
+    const shiftIsValid = shiftId === 'CUSTOM' || activeShifts.some((shift) => shift.id === shiftId) || unchangedInactiveShift || Boolean(editing?.shiftId === shiftId);
     if (!shiftIsValid) {
       showToast('Select an active Shift Master record', 'error');
       return;
@@ -320,7 +348,9 @@ export const EvaluatorsPage: React.FC = () => {
       contactNumber: contactNumber.trim(),
       department,
       timezone,
-      overallExperienceYears: Number(overallExp),
+      workingShift: shiftName.trim() || selectedShift?.name || selectedApiShift?.name || 'Custom Shift',
+      overallExperienceYears: Number(totalExp),
+      relevantExperienceYears: Number(relevantExp),
       expertiseLevel,
     };
 
@@ -383,17 +413,6 @@ export const EvaluatorsPage: React.FC = () => {
           .filter(Boolean),
         maxInterviewsPerDay: Number(maxInterviewsPerDay),
         profileStatus,
-        skillsets: primarySkillName.trim()
-          ? [
-              {
-                skillName: primarySkillName.trim(),
-                experienceYears: Number(primarySkillExp),
-                expertiseLevel,
-                isPrimary: true,
-                preferenceRank: 1,
-              },
-            ]
-          : [],
       });
 
       showToast(`Added evaluator ${name.trim()}`, 'success');
@@ -632,7 +651,7 @@ export const EvaluatorsPage: React.FC = () => {
               size="small"
               variant={s.preferenceRank === 1 ? 'filled' : 'outlined'}
               color={s.preferenceRank === 1 ? 'primary' : 'default'}
-              label={`#${s.preferenceRank} ${s.skillName} (${s.experienceYears}y)`}
+              label={`${s.preferenceRank} ${s.skillName} (${s.experienceYears}y)`}
             />
           ))}
 
@@ -781,49 +800,62 @@ export const EvaluatorsPage: React.FC = () => {
           </Typography>
         </Box>
 
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={() => openForm(null)}
-        >
-          Add Evaluator
-        </Button>
-      </Box>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1.5, ml: 'auto' }}>
+          {!isAdmin && (
+            <Box
+              role="group"
+              aria-label="Filter by evaluator availability"
+              sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}
+            >
+              <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)', mr: 0.5 }}>
+                Availability
+              </Typography>
+              {['All', 'Available', 'Busy', 'Unavailable'].map((status) => (
+                <Chip
+                  key={status}
+                  label={status}
+                  clickable
+                  color={statusFilter === status ? 'primary' : 'default'}
+                  variant={statusFilter === status ? 'filled' : 'outlined'}
+                  onClick={() => setStatusFilter(status)}
+                />
+              ))}
+            </Box>
+          )}
 
-      {/* Status Filter */}
-      <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
-        {['All', 'Available', 'Busy', 'Unavailable'].map((status) => (
-          <Chip
-            key={status}
-            label={status}
-            clickable
-            color={statusFilter === status ? 'primary' : 'default'}
-            variant={statusFilter === status ? 'filled' : 'outlined'}
-            onClick={() => setStatusFilter(status)}
+          <DateRangeFilter
+            label=""
+            appliedFrom={appliedFromDate}
+            appliedTo={appliedToDate}
+            onApply={(from, to) => {
+              setAppliedFromDate(from);
+              setAppliedToDate(to);
+            }}
+            onClear={() => {
+              setAppliedFromDate('');
+              setAppliedToDate('');
+            }}
           />
-        ))}
+
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            disabled={!hasPermission('Evaluations', 'create')} onClick={() => openForm(null)}
+          >
+            Add Evaluator
+          </Button>
+        </Box>
       </Box>
 
-      <Box sx={{ mb: 2 }}>
-        <DateRangeFilter
-          label="Joining / Creation Date"
-          appliedFrom={appliedFromDate}
-          appliedTo={appliedToDate}
-          onApply={(from, to) => {
-            setAppliedFromDate(from);
-            setAppliedToDate(to);
-          }}
-          onClear={() => {
-            setAppliedFromDate('');
-            setAppliedToDate('');
-          }}
-        />
-      </Box>
-
-      {/* Evaluator Table */}
+      {directoryError ? (
+        <Alert severity="error" action={<Button onClick={loadEvaluators}>Retry</Button>}>
+          Unable to load evaluators. {directoryError}
+        </Alert>
+      ) : (
       <DataTable
+        loading={directoryLoading}
         rows={filtered}
-        columns={columns}
+        columns={columns.filter(({ id }) => !isAdmin || !['candidateSwitch', 'payroll'].includes(id))}
         getRowId={(r) => r.id}
         searchPlaceholder="Search evaluator name, employee ID, or skillset..."
         searchFilter={(r, q) =>
@@ -834,6 +866,7 @@ export const EvaluatorsPage: React.FC = () => {
           )
         }
       />
+      )}
 
       {/* Add / Edit Evaluator Dialog */}
       <Dialog
@@ -944,65 +977,38 @@ export const EvaluatorsPage: React.FC = () => {
               </TextField>
 
               <TextField
-                label="Overall Experience (Yrs)"
-                type="number"
-                slotProps={{ htmlInput: { min: 0, max: 50 } }}
-                value={overallExp}
-                onChange={(e) => setOverallExp(Number(e.target.value))}
-              />
-
-              <TextField
                 select
-                label="Expertise Level"
-                value={expertiseLevel}
-                onChange={(e) =>
-                  setExpertiseLevel(e.target.value as ExpertiseLevel)
-                }
+                label="Employment Type"
+                value={employmentType}
+                onChange={(e) => setEmploymentType(e.target.value)}
               >
-                {['Beginner', 'Intermediate', 'Advanced', 'Expert'].map(
-                  (lvl) => (
-                    <MenuItem key={lvl} value={lvl}>
-                      {lvl}
-                    </MenuItem>
-                  )
+                {editing && !activeEmployeeTypes.some((type) => type.name === editing.employmentType) && (
+                  <MenuItem value={editing.employmentType} disabled>
+                    {editing.employmentType} (inactive)
+                  </MenuItem>
                 )}
+                {activeEmployeeTypes.map((type) => (
+                  <MenuItem key={type.id} value={type.name}>{type.name}</MenuItem>
+                ))}
               </TextField>
+
+              <Box sx={{ gridColumn: { sm: '1 / -1' }, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
+                <TextField
+                  label="Total Experience (Yrs)"
+                  type="number"
+                  slotProps={{ htmlInput: { min: 0, max: 50 } }}
+                  value={totalExp}
+                  onChange={(e) => setTotalExp(Number(e.target.value))}
+                />
+                <TextField
+                  label="Relevant Experience (Yrs)"
+                  type="number"
+                  slotProps={{ htmlInput: { min: 0, max: 50 } }}
+                  value={relevantExp}
+                  onChange={(e) => setRelevantExp(Number(e.target.value))}
+                />
+              </Box>
             </Box>
-
-            {!editing && (
-              <>
-                <Divider />
-
-                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                  Initial Primary Skill
-                </Typography>
-
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                    gap: 1.5,
-                  }}
-                >
-                  <TextField
-                    label="Initial #1 Skillset"
-                    value={primarySkillName}
-                    onChange={(e) =>
-                      setPrimarySkillName(e.target.value)
-                    }
-                  />
-
-                  <TextField
-                    label="Skill Experience (Yrs)"
-                    type="number"
-                    value={primarySkillExp}
-                    onChange={(e) =>
-                      setPrimarySkillExp(Number(e.target.value))
-                    }
-                  />
-                </Box>
-              </>
-            )}
 
             <Divider sx={{ my: 0.5 }} />
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
@@ -1048,6 +1054,11 @@ export const EvaluatorsPage: React.FC = () => {
                     {selectedShift.name} ({selectedShift.code}) — Inactive (currently assigned)
                   </MenuItem>
                 )}
+                {editing && selectedApiShift && !activeShifts.some((shift) => shift.id === selectedApiShift.id) && (
+                  <MenuItem value={selectedApiShift.id} disabled sx={{ whiteSpace: 'normal' }}>
+                    {selectedApiShift.name} ({selectedApiShift.id}) — Currently assigned
+                  </MenuItem>
+                )}
                 {activeShifts.map((shift) => (
                   <MenuItem key={shift.id} value={shift.id} sx={{ py: 1.25, px: 1.5, alignItems: 'flex-start', borderBottom: '1px solid var(--color-border-subtle)', '&:last-of-type': { borderBottom: 0 } }}>
                     <Box sx={{ width: '100%', minWidth: 0 }}>
@@ -1060,19 +1071,10 @@ export const EvaluatorsPage: React.FC = () => {
                     </Box>
                   </MenuItem>
                 ))}
-                {shifts.filter((shift) => !activeShifts.some((masterShift) => masterShift.id === shift.id)).map((shift) => (
-                  <MenuItem key={shift.id} value={shift.id} sx={{ py: 1.25, px: 1.5, alignItems: 'flex-start', borderBottom: '1px solid var(--color-border-subtle)' }}>
-                    <Box sx={{ width: '100%', minWidth: 0 }}>
-                      <Typography variant="body2" sx={{ fontWeight: 700 }}>{shift.name} ({shift.id})</Typography>
-                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{market} | {shift.timezone} | {shift.workingDays.map((day) => SHIFT_DAY_SHORT[day as ShiftDayName] || day.slice(0, 3)).join(', ')}</Typography>
-                      <Typography variant="caption" sx={{ display: 'block', fontWeight: 600 }}>{format12h(shift.startTime)} – {format12h(shift.endTime)}</Typography>
-                    </Box>
-                  </MenuItem>
-                ))}
                 <MenuItem value="CUSTOM">Custom Shift</MenuItem>
               </TextField>
               {selectedShift ? (
-                <Box sx={{ gridColumn: '1 / -1', px: 0.5, minWidth: 0 }}>
+                <Box sx={{ gridColumn: { xs: '1 / -1', sm: 'span 2' }, alignSelf: 'center', px: 0.5, minWidth: 0 }}>
                   <Typography variant="caption" sx={{ display: 'block', fontWeight: 700 }}>{selectedShift.market} | {selectedShift.timezone} | {shiftDaysSummary(selectedShift)}</Typography>
                   {shiftTimingGroups(selectedShift).map((group) => <Typography key={`${group.days}-${group.timing}`} variant="caption" color="text.secondary" sx={{ display: 'block' }}>{group.days}: {group.timing}</Typography>)}
                   {selectedShift.breaks.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Breaks: {shiftBreakSummary(selectedShift)}</Typography>}
@@ -1195,154 +1197,8 @@ export const EvaluatorsPage: React.FC = () => {
                 </Box>
               )}
             </Box>}
-
-            <Divider sx={{ my: 0.5 }} />
-            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              Evaluator Payroll Setup
-            </Typography>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' }, gap: 1.25 }}>
-              <TextField
-                select
-                size="small"
-                label="Payroll Type"
-                value={payrollType}
-                onChange={(e) => setPayrollType(e.target.value as EvaluatorPayrollType)}
-              >
-                <MenuItem value="Per Evaluation">Per Evaluation</MenuItem>
-                <MenuItem value="Monthly Fixed">Monthly Fixed</MenuItem>
-                <MenuItem value="Hybrid">Hybrid (Salary + Per Eval)</MenuItem>
-              </TextField>
-              <TextField
-                select
-                size="small"
-                label="Currency"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value as CurrencyType)}
-              >
-                <MenuItem value="INR">INR</MenuItem>
-                <MenuItem value="USD">USD</MenuItem>
-                <MenuItem value="GBP">GBP</MenuItem>
-              </TextField>
-              {payrollType !== 'Monthly Fixed' && (
-                <TextField
-                  size="small"
-                  type="number"
-                  label="Rate per Evaluation"
-                  value={ratePerEvaluation}
-                  onChange={(e) => setRatePerEvaluation(Number(e.target.value))}
-                />
-              )}
-              {payrollType !== 'Per Evaluation' && (
-                <TextField
-                  size="small"
-                  type="number"
-                  label="Monthly Salary"
-                  value={monthlySalary}
-                  onChange={(e) => setMonthlySalary(Number(e.target.value))}
-                />
-              )}
-            </Box>
             </>
             )}
-
-            {!isMainAdmin && (
-              <>
-                <Divider sx={{ my: 0.5 }} />
-                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                  Evaluator Payroll Setup (Managed by Main Admin)
-                </Typography>
-                <Box sx={{ p: 1.5, borderRadius: '8px', bgcolor: 'var(--color-bg-subtle)', border: '1px solid var(--color-border-subtle)' }}>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                    {payrollType} ·{' '}
-                    {payrollType === 'Monthly Fixed'
-                      ? `${currency} ${Number(monthlySalary || 0).toLocaleString()} / month`
-                      : payrollType === 'Hybrid'
-                      ? `${currency} ${Number(monthlySalary || 0).toLocaleString()} / month + ${currency} ${Number(ratePerEvaluation || 0).toLocaleString()} / evaluation`
-                      : `${currency} ${Number(ratePerEvaluation || 0).toLocaleString()} / evaluation`}
-                  </Typography>
-                </Box>
-              </>
-            )}
-
-            <Divider />
-
-            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              Employment & Availability Details
-            </Typography>
-
-            <Box
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                gap: 1.5,
-              }}
-            >
-              <TextField
-                select
-                size="small"
-                label="Employment Type"
-                value={employmentType}
-                onChange={(e) =>
-                  setEmploymentType(
-                    e.target.value as 'Full-Time' | 'Freelance'
-                  )
-                }
-              >
-                <MenuItem value="Full-Time">Full-Time</MenuItem>
-                <MenuItem value="Freelance">Freelance</MenuItem>
-              </TextField>
-
-              <TextField
-                size="small"
-                label="Highest Qualification"
-                value={highestQualification}
-                onChange={(e) =>
-                  setHighestQualification(e.target.value)
-                }
-              />
-
-              <TextField
-                size="small"
-                label="Specialization"
-                value={specialization}
-                onChange={(e) => setSpecialization(e.target.value)}
-              />
-
-              <TextField
-                size="small"
-                label="Certifications (comma-separated)"
-                value={certifications}
-                onChange={(e) => setCertifications(e.target.value)}
-              />
-
-              <TextField
-                size="small"
-                label="Maximum Interviews / Day"
-                type="number"
-                slotProps={{
-                  htmlInput: { min: 1, max: 20 },
-                }}
-                value={maxInterviewsPerDay}
-                onChange={(e) =>
-                  setMaxInterviewsPerDay(Number(e.target.value))
-                }
-              />
-
-              <TextField
-                select
-                size="small"
-                label="Profile Status"
-                value={profileStatus}
-                onChange={(e) =>
-                  setProfileStatus(
-                    e.target.value as 'Active' | 'Inactive'
-                  )
-                }
-              >
-                <MenuItem value="Active">Active</MenuItem>
-                <MenuItem value="Inactive">Inactive</MenuItem>
-              </TextField>
-            </Box>
           </DialogContent>
 
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
@@ -1439,7 +1295,8 @@ export const EvaluatorsPage: React.FC = () => {
                 ['Shift Time Zone', assignedShift(selectedEvaluator)?.timezone || selectedEvaluator.timezone],
                 ['Break Timings', assignedShift(selectedEvaluator) ? (shiftBreakSummary(assignedShift(selectedEvaluator)!) || 'No breaks configured') : '—'],
                 ['Profile Status', selectedEvaluator.profileStatus || 'Active'],
-                ['Overall Experience', `${selectedEvaluator.overallExperienceYears} years`],
+                ['Total Experience', `${selectedEvaluator.overallExperienceYears} years`],
+                ['Relevant Experience', `${selectedEvaluator.relevantExperienceYears} years`],
                 ['Max Interviews / Day', String(selectedEvaluator.maxInterviewsPerDay || 4)],
                 ['Qualification', selectedEvaluator.highestQualification || '—'],
                 ['Specialization', selectedEvaluator.specialization || '—'],

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import { adminApi } from '../../../services/apiClient';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -30,6 +31,10 @@ import { ALL_TIMEZONES } from '../../../utils/formatters';
 import { ShiftMasterTab } from './ShiftMasterTab';
 import { useShiftMasterStore } from '../../../services/shiftMasterStorage';
 import {
+  EmployeeTypeMasterRecord,
+  useEmployeeTypeStore,
+} from '../../../services/employeeTypeStorage';
+import {
   ClientOrg,
   Department,
   EvaluationRoundMaster,
@@ -39,7 +44,7 @@ import {
   SkillMasterItem,
 } from '../../../types';
 
-type MasterCatalog = 'departments' | 'clients' | 'skills' | 'rounds' | 'markets' | 'shifts';
+type MasterCatalog = 'departments' | 'clients' | 'skills' | 'rounds' | 'markets' | 'shifts' | 'employee-types';
 
 const SKILL_CATEGORIES: SkillCategory[] = [
   'Backend',
@@ -56,7 +61,6 @@ export const MastersTab: React.FC = () => {
     clients,
     skillsMaster,
     roundsMaster,
-    marketConfigs,
     addDepartment,
     updateDepartment,
     deleteDepartment,
@@ -69,13 +73,13 @@ export const MastersTab: React.FC = () => {
     addRoundMaster,
     updateRoundMaster,
     deleteRoundMaster,
-    updateMarketConfig,
   } = useAppState();
   const { showToast } = useToast();
 
   const [catalog, setCatalog] = useState<MasterCatalog>('departments');
   const [search, setSearch] = useState('');
   const [shifts, setShifts] = useShiftMasterStore();
+  const [employeeTypes, setEmployeeTypes] = useEmployeeTypeStore();
 
   // Department Modal state
   const [deptModal, setDeptModal] = useState(false);
@@ -115,12 +119,53 @@ export const MastersTab: React.FC = () => {
   const [wKnow, setWKnow] = useState(15);
 
   // Market Edit Modal state
+  const [marketConfigs, setMarketConfigs] = useState<MarketBillingConfig[]>([]);
+  const [marketStatus, setMarketStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [busy, setBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    label: string;
+    description?: string;
+    remove: () => void | Promise<void>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (marketStatus !== 'loading') return;
+    let active = true;
+    adminApi.marketConfigs().then(({ configs }) => {
+      if (!active) return;
+      setMarketConfigs(configs);
+      setMarketStatus('ready');
+    }).catch(() => {
+      if (active) setMarketStatus('error');
+    });
+    return () => { active = false; };
+  }, [marketStatus]);
+
+  const confirmDelete = async () => {
+    if (!pendingDelete || busy) return;
+    setBusy(true);
+    try {
+      await pendingDelete.remove();
+      setPendingDelete(null);
+      showToast('Deleted ' + pendingDelete.label, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to delete the record.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const [marketModal, setMarketModal] = useState<MarketBillingConfig | null>(null);
   const [mktStdRate, setMktStdRate] = useState(0);
   const [mktSnrRate, setMktSnrRate] = useState(0);
   const [mktSla, setMktSla] = useState(24);
   const [mktCycleDay, setMktCycleDay] = useState(28);
   const [mktTz, setMktTz] = useState('Asia/Kolkata');
+
+  const [employeeTypeModal, setEmployeeTypeModal] = useState(false);
+  const [editingEmployeeType, setEditingEmployeeType] = useState<EmployeeTypeMasterRecord | null>(null);
+  const [employeeTypeName, setEmployeeTypeName] = useState('');
+  const [employeeTypeActive, setEmployeeTypeActive] = useState(true);
 
   const q = search.trim().toLowerCase();
 
@@ -165,6 +210,11 @@ export const MastersTab: React.FC = () => {
     [roundsMaster, q]
   );
 
+  const filteredEmployeeTypes = useMemo(
+    () => employeeTypes.filter((type) => !q || type.name.toLowerCase().includes(q)),
+    [employeeTypes, q]
+  );
+
   const openAddCurrent = () => {
     if (catalog === 'departments') {
       setEditingDept(null);
@@ -199,6 +249,11 @@ export const MastersTab: React.FC = () => {
       setWExp(15);
       setWKnow(15);
       setRoundModal(true);
+    } else if (catalog === 'employee-types') {
+      setEditingEmployeeType(null);
+      setEmployeeTypeName('');
+      setEmployeeTypeActive(true);
+      setEmployeeTypeModal(true);
     }
   };
 
@@ -313,27 +368,77 @@ export const MastersTab: React.FC = () => {
     setMktTz(m.defaultTimezone);
   };
 
-  const handleSaveMarket = (e: React.FormEvent) => {
+  const handleSaveMarket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!marketModal) return;
-    updateMarketConfig(marketModal.id, {
-      standardRate: mktStdRate,
-      seniorRate: mktSnrRate,
-      slaHours: mktSla,
-      billingCycleDay: mktCycleDay,
-      defaultTimezone: mktTz,
-    });
-    showToast(`Updated ${marketModal.market} market rates & SLA`, 'success');
-    setMarketModal(null);
+    if (!marketModal || busy) return;
+    setBusy(true);
+    try {
+      const { config } = await adminApi.updateMarketConfig(marketModal.id, {
+        standardRate: mktStdRate,
+        seniorRate: mktSnrRate,
+        slaHours: mktSla,
+        billingCycleDay: mktCycleDay,
+        defaultTimezone: mktTz,
+      });
+      setMarketConfigs(previous => previous.map(item => item.id === config.id ? config : item));
+      showToast(`Updated ${config.market} market rates & SLA`, 'success');
+      setMarketModal(null);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to update the market.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveEmployeeType = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = employeeTypeName.trim();
+    if (!name) {
+      showToast('Employee type name is required', 'error');
+      return;
+    }
+    if (employeeTypes.some((type) => type.name.toLowerCase() === name.toLowerCase() && type.id !== editingEmployeeType?.id)) {
+      showToast('Employee type already exists', 'error');
+      return;
+    }
+    if (editingEmployeeType?.active && !employeeTypeActive && employeeTypes.filter((type) => type.active).length <= 1) {
+      showToast('At least one employee type must remain active', 'error');
+      return;
+    }
+    if (editingEmployeeType) {
+      setEmployeeTypes((previous) => previous.map((type) =>
+        type.id === editingEmployeeType.id
+          ? { ...type, name, active: employeeTypeActive }
+          : type
+      ));
+      showToast(`Updated employee type "${name}"`, 'success');
+    } else {
+      setEmployeeTypes((previous) => [
+        ...previous,
+        { id: `EMP-TYPE-${Date.now()}`, name, active: employeeTypeActive },
+      ]);
+      showToast(`Added employee type "${name}"`, 'success');
+    }
+    setEmployeeTypeModal(false);
+  };
+
+  const updateEmployeeTypeStatus = (type: EmployeeTypeMasterRecord) => {
+    if (type.active && employeeTypes.filter((item) => item.active).length <= 1) {
+      showToast('At least one employee type must remain active', 'error');
+      return;
+    }
+    setEmployeeTypes((previous) => previous.map((item) =>
+      item.id === type.id ? { ...item, active: !item.active } : item
+    ));
   };
 
   const catalogOptions: { id: MasterCatalog; label: string; count: number }[] = [
     { id: 'departments', label: 'Departments & Teams', count: departments.length },
-    { id: 'clients', label: 'Clients & Markets', count: clients.length },
-    { id: 'skills', label: 'Skills & Tech Stacks', count: skillsMaster.length },
+    { id: 'clients', label: 'Clients', count: clients.length },
     { id: 'rounds', label: 'Rounds & Rubrics', count: roundsMaster.length },
-    { id: 'markets', label: 'Market Rates & SLA', count: marketConfigs.length },
+    { id: 'markets', label: 'Markets', count: marketConfigs.length },
     { id: 'shifts', label: 'Shift Master', count: shifts.length },
+    { id: 'employee-types', label: 'Employee Types', count: employeeTypes.length },
   ];
 
   return (
@@ -352,7 +457,7 @@ export const MastersTab: React.FC = () => {
             System Masters & Reference Catalogs
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>
-            Centralized master tables governing departments, client markets, skill taxonomies, evaluation rubrics, and currency-isolated rates.
+            Centralized master tables for departments, clients, markets, evaluation rubrics, employee types, and shift schedules.
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25 }}>
@@ -377,6 +482,8 @@ export const MastersTab: React.FC = () => {
                   ? 'Add Client'
                   : catalog === 'skills'
                   ? 'Add Skill'
+                  : catalog === 'employee-types'
+                  ? 'Add Employee Type'
                   : 'Add Round'}
               </Button>
             </>
@@ -477,8 +584,7 @@ export const MastersTab: React.FC = () => {
                         size="small"
                         sx={{ color: 'var(--color-error)' }}
                         onClick={() => {
-                          deleteDepartment(d.id);
-                          showToast(`Removed department "${d.name}"`, 'info');
+                          setPendingDelete({ label: 'department ' + d.name, remove: () => deleteDepartment(d.id) });
                         }}
                       >
                         <DeleteOutlineOutlinedIcon fontSize="small" />
@@ -542,8 +648,7 @@ export const MastersTab: React.FC = () => {
                         size="small"
                         sx={{ color: 'var(--color-error)' }}
                         onClick={() => {
-                          deleteClient(c.id);
-                          showToast(`Removed client "${c.name}"`, 'info');
+                          setPendingDelete({ label: 'client ' + c.name, remove: () => deleteClient(c.id) });
                         }}
                       >
                         <DeleteOutlineOutlinedIcon fontSize="small" />
@@ -614,8 +719,7 @@ export const MastersTab: React.FC = () => {
                         size="small"
                         sx={{ color: 'var(--color-error)' }}
                         onClick={() => {
-                          deleteSkillMaster(s.id);
-                          showToast(`Removed skill "${s.name}"`, 'info');
+                          setPendingDelete({ label: 'skill ' + s.name, remove: () => deleteSkillMaster(s.id) });
                         }}
                       >
                         <DeleteOutlineOutlinedIcon fontSize="small" />
@@ -700,8 +804,7 @@ export const MastersTab: React.FC = () => {
                         size="small"
                         sx={{ color: 'var(--color-error)' }}
                         onClick={() => {
-                          deleteRoundMaster(r.id);
-                          showToast(`Removed round "${r.name}"`, 'info');
+                          setPendingDelete({ label: 'round ' + r.name, remove: () => deleteRoundMaster(r.id) });
                         }}
                       >
                         <DeleteOutlineOutlinedIcon fontSize="small" />
@@ -715,7 +818,75 @@ export const MastersTab: React.FC = () => {
         </TableContainer>
       )}
 
-      {/* 5. Market Rates, Currencies & SLA Master */}
+      {catalog === 'employee-types' && (
+        <TableContainer sx={{ border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
+          <Table size="small">
+            <TableHead>
+              <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
+                <TableCell sx={{ fontWeight: 700 }}>Employee Type</TableCell>
+                <TableCell align="center" sx={{ fontWeight: 700 }}>Active</TableCell>
+                <TableCell align="right" sx={{ fontWeight: 700 }}>Actions</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {filteredEmployeeTypes.map((type) => (
+                <TableRow key={type.id} hover>
+                  <TableCell sx={{ fontWeight: 700 }}>{type.name}</TableCell>
+                  <TableCell align="center">
+                    <Switch
+                      size="small"
+                      checked={type.active}
+                      onChange={() => updateEmployeeTypeStatus(type)}
+                    />
+                  </TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <Tooltip title="Edit Employee Type">
+                      <IconButton
+                        size="small"
+                        onClick={() => {
+                          setEditingEmployeeType(type);
+                          setEmployeeTypeName(type.name);
+                          setEmployeeTypeActive(type.active);
+                          setEmployeeTypeModal(true);
+                        }}
+                      >
+                        <EditOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title="Delete Employee Type">
+                      <IconButton
+                        size="small"
+                        sx={{ color: 'var(--color-error)' }}
+                        onClick={() => {
+                          if (type.active && employeeTypes.filter((item) => item.active).length <= 1) {
+                            showToast('At least one employee type must remain active', 'error');
+                            return;
+                          }
+                          setPendingDelete({
+                            label: 'employee type ' + type.name,
+                            remove: () => setEmployeeTypes(previous => previous.filter(item => item.id !== type.id)),
+                          });
+                        }}
+                      >
+                        <DeleteOutlineOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {filteredEmployeeTypes.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={3} align="center" sx={{ py: 3, color: 'text.secondary' }}>
+                    No employee types found.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+
+      {/* Market Rates, Currencies & SLA Master */}
       {catalog === 'markets' && (
         <TableContainer sx={{ border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
           <Table size="small">
@@ -732,6 +903,15 @@ export const MastersTab: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
+              {!marketConfigs.length && (
+                <TableRow>
+                  <TableCell colSpan={8} align="center" sx={{ py: 3 }}>
+                    {marketStatus === 'loading' ? 'Loading markets...' : marketStatus === 'error'
+                      ? <>Unable to load markets. <Button onClick={() => setMarketStatus('loading')}>Retry</Button></>
+                      : 'No market configurations remaining.'}
+                  </TableCell>
+                </TableRow>
+              )}
               {marketConfigs.map((m) => (
                 <TableRow key={m.id} hover>
                   <TableCell sx={{ fontWeight: 700 }}>{m.market}</TableCell>
@@ -752,9 +932,22 @@ export const MastersTab: React.FC = () => {
                     Day {m.billingCycleDay}
                   </TableCell>
                   <TableCell align="right">
-                    <Button size="small" variant="outlined" onClick={() => openMarketEdit(m)}>
+                    <Button size="small" variant="outlined" disabled={busy} onClick={() => openMarketEdit(m)}>
                       Configure
                     </Button>
+                    <Tooltip title="Delete market configuration">
+                      <IconButton size="small" color="error" sx={{ ml: 1 }} aria-label={'Delete ' + m.market + ' market configuration'}
+                        onClick={() => setPendingDelete({
+                          label: m.market + ' market configuration',
+                          description: 'This removes the rates, timezone, SLA and billing cutoff for this market. Existing clients, candidates and billing records will stay unchanged.',
+                          remove: async () => {
+                            await adminApi.deleteMarketConfig(m.id);
+                            setMarketConfigs(previous => previous.filter(item => item.id !== m.id));
+                          },
+                        })}>
+                        <DeleteOutlineOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
                   </TableCell>
                 </TableRow>
               ))}
@@ -883,7 +1076,18 @@ export const MastersTab: React.FC = () => {
       </Dialog>
 
       {/* Market Config Dialog */}
-      <Dialog open={Boolean(marketModal)} onClose={() => setMarketModal(null)} maxWidth="xs" fullWidth>
+      <Dialog open={Boolean(pendingDelete)} onClose={() => !busy && setPendingDelete(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Delete {pendingDelete?.label}?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">{pendingDelete?.description} This action cannot be undone.</Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button disabled={busy} onClick={() => setPendingDelete(null)}>Cancel</Button>
+          <Button disabled={busy} color="error" variant="contained" onClick={confirmDelete}>Delete</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(marketModal)} onClose={() => !busy && setMarketModal(null)} maxWidth="xs" fullWidth>
         {marketModal && (
           <form onSubmit={handleSaveMarket}>
             <DialogTitle sx={{ fontWeight: 700 }}>
@@ -933,13 +1137,40 @@ export const MastersTab: React.FC = () => {
               </Box>
             </DialogContent>
             <DialogActions sx={{ px: 3, pb: 2.5 }}>
-              <Button onClick={() => setMarketModal(null)}>Cancel</Button>
-              <Button type="submit" variant="contained" startIcon={<SaveOutlinedIcon fontSize="small" />}>
+              <Button disabled={busy} onClick={() => setMarketModal(null)}>Cancel</Button>
+              <Button disabled={busy} type="submit" variant="contained" startIcon={<SaveOutlinedIcon fontSize="small" />}>
                 Update Market
               </Button>
             </DialogActions>
           </form>
         )}
+      </Dialog>
+      <Dialog open={employeeTypeModal} onClose={() => setEmployeeTypeModal(false)} maxWidth="xs" fullWidth>
+        <form onSubmit={handleSaveEmployeeType}>
+          <DialogTitle sx={{ fontWeight: 700 }}>
+            {editingEmployeeType ? 'Edit Employee Type' : 'Add Employee Type'}
+          </DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+            <TextField
+              label="Employee Type"
+              value={employeeTypeName}
+              onChange={(e) => setEmployeeTypeName(e.target.value)}
+              required
+              autoFocus
+            />
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>Active</Typography>
+              <Switch
+                checked={employeeTypeActive}
+                onChange={(e) => setEmployeeTypeActive(e.target.checked)}
+              />
+            </Box>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+            <Button onClick={() => setEmployeeTypeModal(false)}>Cancel</Button>
+            <Button type="submit" variant="contained">Save</Button>
+          </DialogActions>
+        </form>
       </Dialog>
       {catalog === 'shifts' && <ShiftMasterTab shifts={shifts} setShifts={setShifts} />}
     </Paper>

@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type { PermissionOverride } from '../services/apiClient';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   AppNotification,
   AuditLogEntry,
@@ -18,8 +19,8 @@ import {
   FeedbackRecord,
   FeedbackVersion,
   InterviewDto,
-  MarketBillingConfig,
   MarketType,
+  MarketScopeType,
   PaymentStatus,
   PermissionMatrixEntry,
   ReportRecord,
@@ -43,27 +44,24 @@ import {
   SEED_EVALUATIONS,
   SEED_EVALUATORS,
   SEED_FEEDBACK,
-  SEED_MARKET_CONFIGS,
   SEED_NOTIFICATIONS,
   SEED_REPORTS,
-  SEED_ROLES,
   SEED_ROUNDS_MASTER,
   SEED_SKILLS_MASTER,
-  SEED_USERS,
   SEED_WORKFLOW_CONFIG,
 } from '../mock-data/seedData';
 import { useAuth } from './AuthContext';
-import { getUserWithSavedProfile } from '../services/profileStorage';
+import { rbacApi } from '../services/apiClient';
 import { isEvaluationSheetComplete } from '../utils/evaluationSheet';
 
 interface AppStateContextValue {
   users: User[];
   roles: RoleDefinition[];
+  rbacLoadError: string | null;
   departments: Department[];
   clients: ClientOrg[];
   skillsMaster: SkillMasterItem[];
   roundsMaster: EvaluationRoundMaster[];
-  marketConfigs: MarketBillingConfig[];
   workflowConfig: SystemWorkflowConfig;
   candidates: Candidate[];
   evaluators: Evaluator[];
@@ -127,7 +125,7 @@ interface AppStateContextValue {
     evaluationId?: string;
     candidateName?: string;
     department: string;
-    market: MarketType | 'All';
+    market: MarketScopeType | 'All';
     clientName: string;
     evaluatorName?: string;
     simulateFail?: boolean;
@@ -141,14 +139,14 @@ interface AppStateContextValue {
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   // Admin User/Org/RBAC/Masters management & Audit
-  addUser: (user: Omit<User, 'id' | 'lastActive'>) => void;
-  updateUser: (id: string, patch: Partial<User>) => void;
-  updateUserPermissions: (userId: string, permissions: PermissionMatrixEntry[]) => void;
-  addRole: (role: Omit<RoleDefinition, 'id'>) => RoleDefinition;
-  updateRole: (id: string, patch: Partial<RoleDefinition>) => void;
-  deleteRole: (id: string) => void;
-  updateRolePermissions: (roleId: string, permissions: PermissionMatrixEntry[]) => void;
-  applyRolePermissionsToUsers: (roleId: string, permissions?: PermissionMatrixEntry[]) => number;
+  addUser: (user: Omit<User, 'id' | 'lastActive'>) => Promise<void>;
+  updateUser: (id: string, patch: Partial<User>) => Promise<void>;
+  assignUserRole: (userId: string, roleId: string) => Promise<void>;
+  updateUserPermissions: (userId: string, permissions: PermissionOverride[]) => Promise<void>;
+  addRole: (role: Omit<RoleDefinition, 'id'>) => Promise<RoleDefinition>;
+  updateRole: (id: string, patch: Partial<RoleDefinition>) => Promise<void>;
+  deleteRole: (id: string) => Promise<void>;
+  updateRolePermissions: (roleId: string, permissions: PermissionMatrixEntry[]) => Promise<void>;
   addDepartment: (dept: Omit<Department, 'id'>) => void;
   updateDepartment: (id: string, patch: Partial<Department>) => void;
   deleteDepartment: (id: string) => void;
@@ -161,7 +159,6 @@ interface AppStateContextValue {
   addRoundMaster: (round: Omit<EvaluationRoundMaster, 'id'>) => void;
   updateRoundMaster: (id: string, patch: Partial<EvaluationRoundMaster>) => void;
   deleteRoundMaster: (id: string) => void;
-  updateMarketConfig: (id: string, patch: Partial<MarketBillingConfig>) => void;
   updateWorkflowConfig: (patch: Partial<SystemWorkflowConfig>) => void;
   addAuditLog: (entry: Omit<AuditLogEntry, 'id' | 'timestamp' | 'ipAddress' | 'userName' | 'userRole'>) => void;
 }
@@ -170,13 +167,10 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 const APP_STATE_STORAGE_PREFIX = 'sylvaeval_account_state_v1_';
 
 type AppStateSnapshot = {
-  users: User[];
-  roles: RoleDefinition[];
   departments: Department[];
   clients: ClientOrg[];
   skillsMaster: SkillMasterItem[];
   roundsMaster: EvaluationRoundMaster[];
-  marketConfigs: MarketBillingConfig[];
   workflowConfig: SystemWorkflowConfig;
   candidates: Candidate[];
   evaluators: Evaluator[];
@@ -216,34 +210,63 @@ function loadAccountState(userId: string | undefined): Partial<AppStateSnapshot>
 }
 
 const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser } = useAuth();
-  const [accountState] = useState(() => loadAccountState(currentUser?.id));
-  const [users, setUsers] = useState<User[]>(() => accountState.users || SEED_USERS.map(getUserWithSavedProfile));
-  const [roles, setRoles] = useState<RoleDefinition[]>(() => accountState.roles || SEED_ROLES);
-  const [departments, setDepartments] = useState<Department[]>(() => accountState.departments || SEED_DEPARTMENTS);
-  const [clients, setClients] = useState<ClientOrg[]>(() => accountState.clients || SEED_CLIENTS);
-  const [skillsMaster, setSkillsMaster] = useState<SkillMasterItem[]>(() => accountState.skillsMaster || SEED_SKILLS_MASTER);
-  const [roundsMaster, setRoundsMaster] = useState<EvaluationRoundMaster[]>(() => accountState.roundsMaster || SEED_ROUNDS_MASTER);
-  const [marketConfigs, setMarketConfigs] = useState<MarketBillingConfig[]>(() => accountState.marketConfigs || SEED_MARKET_CONFIGS);
-  const [workflowConfig, setWorkflowConfig] = useState<SystemWorkflowConfig>(() => accountState.workflowConfig || SEED_WORKFLOW_CONFIG);
-  const [candidates, setCandidates] = useState<Candidate[]>(() => accountState.candidates || SEED_CANDIDATES);
-  const [evaluators, setEvaluators] = useState<Evaluator[]>(() => accountState.evaluators || SEED_EVALUATORS);
-  const [evaluations, setEvaluations] = useState<EvaluationRecord[]>(() => accountState.evaluations || SEED_EVALUATIONS);
-  const [availabilitySlots, setAvailabilitySlots] = useState<EvaluatorAvailabilitySlot[]>(() => accountState.availabilitySlots || SEED_AVAILABILITY_SLOTS);
-  const [feedbacks, setFeedbacks] = useState<FeedbackRecord[]>(() => accountState.feedbacks || SEED_FEEDBACK);
-  const [techEvaluationSheets, setTechEvaluationSheets] = useState<TechEvaluationSheetRecord[]>(() => accountState.techEvaluationSheets || []);
-  const [reports, setReports] = useState<ReportRecord[]>(() => accountState.reports || SEED_REPORTS);
-  const [billingRecords, setBillingRecords] = useState<BillingRecord[]>(() => accountState.billingRecords || SEED_BILLING);
-  const [notifications, setNotifications] = useState<AppNotification[]>(() => accountState.notifications || SEED_NOTIFICATIONS);
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() => accountState.auditLogs || SEED_AUDIT_LOGS);
+  const { currentUser, hasPermission } = useAuth();
+  const [saved] = useState(() => loadAccountState(currentUser?.id));
+  const [users, setUsers] = useState<User[]>([]);
+  const [roles, setRoles] = useState<RoleDefinition[]>([]);
+  const [rbacLoadError, setRbacLoadError] = useState<string | null>(null);
+  const [departments, setDepartments] = useState<Department[]>(saved.departments ?? SEED_DEPARTMENTS);
+  const [clients, setClients] = useState<ClientOrg[]>(saved.clients ?? SEED_CLIENTS);
+  const [skillsMaster, setSkillsMaster] = useState<SkillMasterItem[]>(saved.skillsMaster ?? SEED_SKILLS_MASTER);
+  const [roundsMaster, setRoundsMaster] = useState<EvaluationRoundMaster[]>(saved.roundsMaster ?? SEED_ROUNDS_MASTER);
+  const [workflowConfig, setWorkflowConfig] = useState<SystemWorkflowConfig>(saved.workflowConfig ?? SEED_WORKFLOW_CONFIG);
+  const [candidates, setCandidates] = useState<Candidate[]>(saved.candidates ?? SEED_CANDIDATES);
+  const [evaluators, setEvaluators] = useState<Evaluator[]>(saved.evaluators ?? SEED_EVALUATORS);
+  const [evaluations, setEvaluations] = useState<EvaluationRecord[]>(saved.evaluations ?? SEED_EVALUATIONS);
+  const [availabilitySlots, setAvailabilitySlots] = useState<EvaluatorAvailabilitySlot[]>(saved.availabilitySlots ?? SEED_AVAILABILITY_SLOTS);
+  const [feedbacks, setFeedbacks] = useState<FeedbackRecord[]>(saved.feedbacks ?? SEED_FEEDBACK);
+  const [techEvaluationSheets, setTechEvaluationSheets] = useState<TechEvaluationSheetRecord[]>(saved.techEvaluationSheets ?? []);
+  const [reports, setReports] = useState<ReportRecord[]>(saved.reports ?? SEED_REPORTS);
+  const [billingRecords, setBillingRecords] = useState<BillingRecord[]>(saved.billingRecords ?? SEED_BILLING);
+  const [notifications, setNotifications] = useState<AppNotification[]>(saved.notifications ?? SEED_NOTIFICATIONS);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(saved.auditLogs ?? SEED_AUDIT_LOGS);
 
   const actorName = currentUser?.name || 'System User';
   const actorRole = currentUser?.role || UserRole.MAIN_ADMIN;
 
+  const rbacRequest = useRef(0);
+  const refreshRbacState = useCallback(async (changed = false) => {
+    const request = ++rbacRequest.current;
+    if (changed) window.dispatchEvent(new Event('rbac-changed'));
+    const [roleData, userData] = await Promise.all([rbacApi.roles(), rbacApi.users()]);
+    if (request !== rbacRequest.current) return;
+    setRoles(roleData.roles);
+    setUsers(userData.users);
+    setRbacLoadError(null);
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser || !hasPermission('User Management', 'view')) {
+      ++rbacRequest.current;
+      setUsers([]);
+      setRoles([]);
+      return;
+    }
+    let active = true;
+    void refreshRbacState().catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : 'Unable to load persisted access control data.';
+      if (active) setRbacLoadError(message);
+      console.error('Failed to load persisted RBAC data:', error);
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, hasPermission, refreshRbacState]);
+
   useEffect(() => {
     if (!currentUser?.id) return;
     const snapshot: AppStateSnapshot = {
-      users, roles, departments, clients, skillsMaster, roundsMaster, marketConfigs, workflowConfig,
+      departments, clients, skillsMaster, roundsMaster, workflowConfig,
       candidates, evaluators, evaluations, availabilitySlots, feedbacks, techEvaluationSheets,
       reports, billingRecords, notifications, auditLogs,
     };
@@ -252,7 +275,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       // Keep the in-memory flow available if browser storage is unavailable.
     }
-  }, [currentUser?.id, users, roles, departments, clients, skillsMaster, roundsMaster, marketConfigs, workflowConfig,
+  }, [currentUser?.id, departments, clients, skillsMaster, roundsMaster, workflowConfig,
     candidates, evaluators, evaluations, availabilitySlots, feedbacks, techEvaluationSheets, reports, billingRecords, notifications, auditLogs]);
 
   const pushAudit = useCallback(
@@ -1251,7 +1274,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       evaluationId?: string;
       candidateName?: string;
       department: string;
-      market: MarketType | 'All';
+      market: MarketScopeType | 'All';
       clientName: string;
       evaluatorName?: string;
       simulateFail?: boolean;
@@ -1490,110 +1513,85 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }, []);
 
-  const addUser = useCallback(
-    (payload: Omit<User, 'id' | 'lastActive'>) => {
-      const newUser: User = {
-        ...payload,
-        id: `USR-${String(users.length + 1).padStart(2, '0')}`,
-        lastActive: new Date().toISOString(),
-      };
-      setUsers((prev) => [newUser, ...prev]);
-      pushAudit('User Created', 'User Management', newUser.id, '—', `${newUser.name} (${newUser.role})`, `Created user ${newUser.email}`);
-    },
-    [users.length, pushAudit]
-  );
+  const addUser = useCallback(async (payload: Omit<User, 'id' | 'lastActive'>) => {
+    const roleDefinitionId = payload.roleDefinitionId ||
+      roles.find((role) => role.isSystem && role.portalRole === payload.role)?.id;
+    if (!roleDefinitionId) throw new Error('Choose a persisted role before creating a user.');
+    await rbacApi.createUser({
+      name: payload.name,
+      email: payload.email,
+      username: payload.username,
+      roleDefinitionId,
+      phone: payload.phone,
+      timezone: payload.timezone,
+      assignedDepartments: payload.assignedDepartments,
+      assignedTeams: payload.assignedTeams,
+      assignedClients: payload.assignedClients,
+      assignedMarkets: payload.assignedMarkets,
+    });
+    await refreshRbacState(true);
+  }, [refreshRbacState, roles]);
 
-  const updateUser = useCallback(
-    (id: string, patch: Partial<User>) => {
-      setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, ...patch } : u)));
-      pushAudit('User Updated', 'User Management', id, 'Modified', JSON.stringify(patch), `Updated user ${id}`);
-    },
-    [pushAudit]
-  );
+  const updateUser = useCallback(async (id: string, patch: Partial<User>) => {
+    const { role, permissions, ...userPatch } = patch;
+    const persistedFields = [
+      'name', 'email', 'username', 'phone', 'timezone', 'active', 'mfaEnabled',
+      'assignedDepartments', 'assignedTeams', 'assignedClients', 'assignedMarkets',
+    ] as const;
+    const accessPatch = Object.fromEntries(
+      persistedFields.filter((field) => userPatch[field] !== undefined).map((field) => [field, userPatch[field]])
+    );
+    if (role !== undefined || permissions !== undefined || patch.roleDefinitionId !== undefined) throw new Error('Use Roles & Access to change permissions or assignments.');
+    if (Object.keys(accessPatch).length) {
+      await rbacApi.updateUser(id, accessPatch);
+    }
+    const localOnlyPatch = Object.fromEntries(
+      Object.entries(userPatch).filter(([key]) => !persistedFields.includes(key as typeof persistedFields[number]))
+    );
+    if (Object.keys(localOnlyPatch).length) {
+      setUsers((prev) => prev.map((user) => (user.id === id ? { ...user, ...localOnlyPatch } : user)));
+      pushAudit('User Profile Updated', 'User Management', id, 'Modified', JSON.stringify(localOnlyPatch), `Updated user ${id}`);
+    }
+    if (Object.keys(accessPatch).length) {
+      await refreshRbacState(true);
+    }
+  }, [pushAudit, refreshRbacState]);
 
-  const updateUserPermissions = useCallback(
-    (userId: string, permissions: PermissionMatrixEntry[]) => {
-      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, permissions } : u)));
-      pushAudit('Permission Matrix Updated', 'User Management', userId, 'Previous Matrix', 'Updated Matrix', `Modified module permissions for ${userId}`);
-    },
-    [pushAudit]
-  );
+  const assignUserRole = useCallback(async (userId: string, roleId: string) => {
+    await rbacApi.assignRole(userId, roleId);
+    await refreshRbacState(true);
+  }, [refreshRbacState]);
 
-  const addRole = useCallback(
-    (payload: Omit<RoleDefinition, 'id'>) => {
-      const created: RoleDefinition = {
-        ...payload,
-        id: `ROLE-${String(roles.length + 1).padStart(2, '0')}`,
-      };
-      setRoles((prev) => [...prev, created]);
-      pushAudit('Role Created', 'Settings & RBAC', created.id, '—', `${created.name} (${created.code})`, `Created role ${created.name}`);
-      return created;
-    },
-    [roles.length, pushAudit]
-  );
+  const updateUserPermissions = useCallback(async (userId: string, permissions: PermissionOverride[]) => {
+    await rbacApi.setOverrides(userId, permissions);
+    if (userId === currentUser?.id) {
+      // Refresh the session first. The updated permissions may no longer allow listing users.
+      window.dispatchEvent(new Event('rbac-changed'));
+      return;
+    }
+    await refreshRbacState();
+  }, [currentUser?.id, refreshRbacState]);
 
-  const updateRole = useCallback(
-    (id: string, patch: Partial<RoleDefinition>) => {
-      setRoles((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-      pushAudit('Role Updated', 'Settings & RBAC', id, 'Modified', Object.keys(patch).join(', '), `Updated role definition ${id}`);
-    },
-    [pushAudit]
-  );
+  const addRole = useCallback(async (payload: Omit<RoleDefinition, 'id'>) => {
+    const { role } = await rbacApi.createRole(payload);
+    await refreshRbacState(true);
+    return role;
+  }, [refreshRbacState]);
 
-  const deleteRole = useCallback(
-    (id: string) => {
-      const target = roles.find((r) => r.id === id);
-      if (!target || target.isSystem) return;
-      setRoles((prev) => prev.filter((r) => r.id !== id));
-      pushAudit('Role Deleted', 'Settings & RBAC', id, target.name, 'Removed', `Deleted custom role ${target.name}`);
-    },
-    [roles, pushAudit]
-  );
+  const updateRole = useCallback(async (id: string, patch: Partial<RoleDefinition>) => {
+    await rbacApi.updateRole(id, patch);
+    await refreshRbacState(true);
+  }, [refreshRbacState]);
 
-  const updateRolePermissions = useCallback(
-    (roleId: string, permissions: PermissionMatrixEntry[]) => {
-      const target = roles.find((r) => r.id === roleId);
-      setRoles((prev) => prev.map((r) => (r.id === roleId ? { ...r, permissions } : r)));
-      pushAudit(
-        'Role Permissions Updated',
-        'Settings & RBAC',
-        roleId,
-        target ? target.name : roleId,
-        'Matrix Updated',
-        `Updated module permission matrix for role ${target?.name || roleId}`
-      );
-    },
-    [roles, pushAudit]
-  );
+  const deleteRole = useCallback(async (id: string) => {
+    await rbacApi.deleteRole(id);
+    await refreshRbacState(true);
+  }, [refreshRbacState]);
 
-  const applyRolePermissionsToUsers = useCallback(
-    (roleId: string, permissions?: PermissionMatrixEntry[]) => {
-      const targetRole = roles.find((r) => r.id === roleId);
-      if (!targetRole) return 0;
-      const count = users.filter((u) => u.role === targetRole.portalRole).length;
-      setUsers((prev) =>
-        prev.map((u) => {
-          if (u.role === targetRole.portalRole) {
-            return {
-              ...u,
-              permissions: (permissions ?? targetRole.permissions).map((p) => ({ ...p })),
-            };
-          }
-          return u;
-        })
-      );
-      pushAudit(
-        'RBAC Policy Synced to Users',
-        'Settings & RBAC',
-        roleId,
-        targetRole.name,
-        `Synced ${count} user(s)`,
-        `Propagated ${targetRole.name} permission template to matching portal users`
-      );
-      return count;
-    },
-    [roles, users, pushAudit]
-  );
+  const updateRolePermissions = useCallback(async (roleId: string, permissions: PermissionMatrixEntry[]) => {
+    await rbacApi.setRolePermissions(roleId, permissions);
+    await refreshRbacState(true);
+  }, [refreshRbacState]);
 
   const addDepartment = useCallback(
     (dept: Omit<Department, 'id'>) => {
@@ -1711,14 +1709,6 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [roundsMaster, pushAudit]
   );
 
-  const updateMarketConfig = useCallback(
-    (id: string, patch: Partial<MarketBillingConfig>) => {
-      setMarketConfigs((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
-      pushAudit('Market Config Updated', 'Masters', id, 'Previous Rates/SLA', 'Updated Config', `Updated market billing & SLA master ${id}`);
-    },
-    [pushAudit]
-  );
-
   const updateWorkflowConfig = useCallback(
     (patch: Partial<SystemWorkflowConfig>) => {
       setWorkflowConfig((prev) => ({ ...prev, ...patch }));
@@ -1739,11 +1729,11 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       value={{
         users,
         roles,
+        rbacLoadError,
         departments,
         clients,
         skillsMaster,
         roundsMaster,
-        marketConfigs,
         workflowConfig,
         candidates,
         evaluators,
@@ -1783,12 +1773,12 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         markAllNotificationsRead,
         addUser,
         updateUser,
+        assignUserRole,
         updateUserPermissions,
         addRole,
         updateRole,
         deleteRole,
         updateRolePermissions,
-        applyRolePermissionsToUsers,
         addDepartment,
         updateDepartment,
         deleteDepartment,
@@ -1801,7 +1791,6 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addRoundMaster,
         updateRoundMaster,
         deleteRoundMaster,
-        updateMarketConfig,
         updateWorkflowConfig,
         addAuditLog,
       }}

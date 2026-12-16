@@ -1,7 +1,8 @@
+import { useAuth } from '../../context/AuthContext';
+import { canAccessRoute, routePermissions } from '../../routes/routePermissions';
 import React, { useMemo, useState } from 'react';
 import {
   Box,
-  Button,
   Divider,
   MenuItem,
   Paper,
@@ -28,11 +29,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAppTheme } from '../../context/ThemeContext';
 import { StatCard } from '../../components/StatCard';
-import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { CurrencyType, UserRole } from '../../types';
 
@@ -46,6 +46,7 @@ export const MainAdminDashboard: React.FC = () => {
   } = useAppState();
   const { tokens } = useAppTheme();
   const navigate = useNavigate();
+  const { hasPermission } = useAuth();
   const [billingCurrencyView, setBillingCurrencyView] = useState<CurrencyType>('INR');
 
   const tooltipStyle = {
@@ -97,9 +98,10 @@ export const MainAdminDashboard: React.FC = () => {
   }, [evaluations]);
 
   const marketData = useMemo(() => {
-    const map: Record<string, number> = { Domestic: 0, US: 0, UK: 0 };
+    const map: Record<string, number> = { Domestic: 0, 'US/UK': 0 };
     evaluations.forEach((ev) => {
-      map[ev.market] = (map[ev.market] || 0) + 1;
+      const market = ev.market === 'US' || ev.market === 'UK' ? 'US/UK' : 'Domestic';
+      map[market] += 1;
     });
     return Object.entries(map).map(([market, count]) => ({ market, count }));
   }, [evaluations]);
@@ -132,10 +134,6 @@ export const MainAdminDashboard: React.FC = () => {
       .map(([month, amount]) => ({ month, amount }));
   }, [billingCurrencyView, billingRecords]);
 
-  const requests = evaluations.filter(
-    ({ status }) => status === 'Evaluation Requested' || status === 'Pending Assignment',
-  );
-
   return (
     <PageTransition>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
@@ -144,7 +142,7 @@ export const MainAdminDashboard: React.FC = () => {
             Executive Operations Dashboard
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Evaluation activity, evaluator capacity, and billing across Domestic, US, and UK markets
+            Evaluation activity, evaluator capacity, and billing across Domestic and US/UK markets
           </Typography>
         </Box>
       </Box>
@@ -171,7 +169,7 @@ export const MainAdminDashboard: React.FC = () => {
         <StatCard
           label="Total Recruiters"
           value={recruiterCount}
-          helper="Domestic, US & UK"
+          helper="Domestic & US/UK"
           icon={<PeopleOutlineIcon fontSize="small" />}
           onClick={() => navigate('/users')}
         />
@@ -180,7 +178,7 @@ export const MainAdminDashboard: React.FC = () => {
           value={evaluators.length}
           helper={`${availableEvaluators} available today`}
           icon={<SupervisorAccountOutlinedIcon fontSize="small" />}
-          onClick={() => navigate('/evaluators')}
+          onClick={canAccessRoute(routePermissions['/evaluators'], hasPermission) ? () => navigate('/evaluators') : undefined}
         />
         <StatCard
           label="Available Evaluators"
@@ -365,39 +363,6 @@ export const MainAdminDashboard: React.FC = () => {
         </Paper>
       </Box>
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 1.5 }}>
-        <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
-          Evaluation Requests
-        </Typography>
-        <Button component={Link} to="/assignments" variant="outlined">
-          Manage Assignments
-        </Button>
-      </Box>
-      <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        {requests.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            No evaluation requests are awaiting assignment.
-          </Typography>
-        ) : (
-          <Box component="ul" sx={{ display: 'grid', gap: 1.5, listStyle: 'none', m: 0, p: 0 }}>
-            {requests.map((request) => (
-              <Box
-                component="li"
-                key={request.id}
-                sx={{ p: 1.5, borderRadius: '8px', border: '1px solid var(--color-border-subtle)' }}
-              >
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 0.5 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{request.candidateName}</Typography>
-                  <StatusBadge status={request.status} />
-                </Box>
-                <Typography variant="caption" color="text.secondary">
-                  {request.department} &middot; {request.market} &middot; {request.clientName}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
-        )}
-      </Paper>
     </PageTransition>
   );
 };

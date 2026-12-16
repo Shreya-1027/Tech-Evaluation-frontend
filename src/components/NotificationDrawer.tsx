@@ -35,7 +35,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ open, on
       const res = await adminApi.getNotifications();
       setApiNotifications(res.notifications);
     } catch {
-      // ignore if backend unavailable
+      // Keep the current notifications if the local update fails.
     }
   }, [currentUser]);
 

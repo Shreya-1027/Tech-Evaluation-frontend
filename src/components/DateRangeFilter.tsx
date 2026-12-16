@@ -50,7 +50,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   };
 
   return (
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1 }}>
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
       {label && (
         <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
           {label}

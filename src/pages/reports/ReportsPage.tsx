@@ -24,10 +24,11 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { ReportPreviewModal } from '../../components/ReportPreviewModal';
 import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { PageTransition } from '../../components/PageTransition';
-import { MarketType, ReportRecord, UserRole } from '../../types';
+import { MarketScopeType, ReportRecord, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { reportApi } from '../../services/apiClient';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
+import { useEmployeeTypeStore } from '../../services/employeeTypeStorage';
 
 const REPORT_TYPES: ReportRecord['reportType'][] = [
   'Client-wise Evaluation Report',
@@ -48,9 +49,16 @@ const REPORT_TYPES: ReportRecord['reportType'][] = [
 ];
 
 export const ReportsPage: React.FC = () => {
-  const { currentUser } = useAuth();
   const { reports, departments, clients, evaluators, generateReport, retryReportJob } = useAppState();
+  const { currentUser } = useAuth();
+  const [employeeTypes] = useEmployeeTypeStore();
   const { showToast } = useToast();
+  const showCombinedMarketOption = currentUser?.role === UserRole.MAIN_ADMIN
+    || currentUser?.role === UserRole.EVALUATOR_ADMIN
+    || currentUser?.role === UserRole.FINANCE_AUDITOR;
+  const employmentTypeOptions = showCombinedMarketOption
+    ? employeeTypes.map((type) => type.name)
+    : ['Full-Time', 'Freelance'];
 
   const [typeFilter, setTypeFilter] = useState('All');
   const [marketFilter, setMarketFilter] = useState('All');
@@ -68,7 +76,7 @@ export const ReportsPage: React.FC = () => {
   const [reportType, setReportType] = useState<ReportRecord['reportType']>('Candidate Evaluation Report');
   const [title, setTitle] = useState('');
   const [dept, setDept] = useState('All Departments');
-  const [market, setMarket] = useState<MarketType | 'All'>('All');
+  const [market, setMarket] = useState<MarketScopeType | 'All'>('All');
   const [clientName, setClientName] = useState('All Clients');
   const [evaluatorName, setEvaluatorName] = useState('');
   const [simulateFail, setSimulateFail] = useState(false);
@@ -76,7 +84,11 @@ export const ReportsPage: React.FC = () => {
   const filteredReports = useMemo(() => {
     return reports.filter((r) => {
       if (typeFilter !== 'All' && r.reportType !== typeFilter) return false;
-      if (marketFilter !== 'All' && r.market !== marketFilter) return false;
+      if (marketFilter === 'US/UK') {
+        if (!['US', 'UK', 'US/UK'].includes(r.market)) return false;
+      } else if (marketFilter !== 'All' && r.market !== marketFilter) {
+        return false;
+      }
       if (deptFilter !== 'All' && r.department !== deptFilter) return false;
       if (periodFilter === 'Custom') {
         const date = r.generatedAt.slice(0, 10);
@@ -283,8 +295,14 @@ export const ReportsPage: React.FC = () => {
             >
               <MenuItem value="All">All</MenuItem>
               <MenuItem value="Domestic">Domestic</MenuItem>
-              <MenuItem value="US">US</MenuItem>
-              <MenuItem value="UK">UK</MenuItem>
+              {showCombinedMarketOption ? (
+                <MenuItem value="US/UK">US/UK</MenuItem>
+              ) : (
+                <>
+                  <MenuItem value="US">US</MenuItem>
+                  <MenuItem value="UK">UK</MenuItem>
+                </>
+              )}
             </TextField>
             <TextField
               select
@@ -328,8 +346,9 @@ export const ReportsPage: React.FC = () => {
               sx={{ minWidth: 145 }}
             >
               <MenuItem value="All">All Types</MenuItem>
-              <MenuItem value="Full-Time">Full-Time</MenuItem>
-              <MenuItem value="Freelance">Freelance</MenuItem>
+              {employmentTypeOptions.map((type) => (
+                <MenuItem key={type} value={type}>{type}</MenuItem>
+              ))}
             </TextField>
             <TextField
               select
@@ -406,12 +425,18 @@ export const ReportsPage: React.FC = () => {
                 select
                 label="Market"
                 value={market}
-                onChange={(e) => setMarket(e.target.value as MarketType | 'All')}
+                onChange={(e) => setMarket(e.target.value as MarketScopeType | 'All')}
               >
                 <MenuItem value="All">All Markets</MenuItem>
                 <MenuItem value="Domestic">Domestic</MenuItem>
-                <MenuItem value="US">US</MenuItem>
-                <MenuItem value="UK">UK</MenuItem>
+                {showCombinedMarketOption ? (
+                  <MenuItem value="US/UK">US/UK</MenuItem>
+                ) : (
+                  <>
+                    <MenuItem value="US">US</MenuItem>
+                    <MenuItem value="UK">UK</MenuItem>
+                  </>
+                )}
               </TextField>
               <TextField
                 select

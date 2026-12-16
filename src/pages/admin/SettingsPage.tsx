@@ -1,42 +1,67 @@
+import { useAuth } from '../../context/AuthContext';
 ﻿import React from 'react';
-import { Box, Button, ButtonBase, Paper, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Paper, Tab, Tabs, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PageTransition } from '../../components/PageTransition';
-import { AppearanceGeneralTab } from './settings/AppearanceGeneralTab';
 import { RolesTab } from './settings/RolesTab';
 import { RbacPermissionsTab } from './settings/RbacPermissionsTab';
 import { MastersTab } from './settings/MastersTab';
-import { WorkflowSecurityTab } from './settings/WorkflowSecurityTab';
+import { AppIntegrationsTab } from './settings/AppIntegrationsTab';
 import { PermissionReference, RoleAssignments, RolePermissionDetail } from './settings/AccessSettings';
+import { useAppState } from '../../context/AppStateContext';
 
 const groups = [
   { title: 'Organization', cards: [
-    { id: 'masters', title: 'Master Management', detail: 'Departments, clients, skillsets, and master catalogs' },
-    { id: 'general', title: 'General & Localization', detail: 'Organization defaults and regional settings' },
+    { id: 'masters', title: 'Master Management', detail: 'Departments, clients, markets, employee types, and shift schedules' },
   ] },
   { title: 'Operations', cards: [
-    { id: 'workflow', title: 'Workflow & Security', detail: 'Scheduling, integrations, and security policies' },
+    { id: 'integrations', title: 'App Integrations', detail: 'Connect meeting providers and add room link apps for scheduling' },
   ] },
   { title: 'Access Management', cards: [
-    { id: 'roles', title: 'Roles', detail: 'Manage role templates and edit their permissions' },
-    { id: 'permissions', title: 'Permission Reference', detail: 'Search and browse permissions by module' },
-    { id: 'assignments', title: 'Role Assignments', detail: 'Review and change users’ portal roles' },
-    { id: 'rbac', title: 'Permission Overrides', detail: 'Manage individual access and scope' },
+    { id: 'access', title: 'Roles & Access', detail: 'Manage roles, assignments, permissions, and individual overrides' },
   ] },
 ];
 
+const AccessControlFlow: React.FC = () => {
+  const [params, setParams] = useSearchParams();
+  const { rbacLoadError } = useAppState();
+  const view = params.get('view') || 'roles';
+  const selectView = (_event: React.SyntheticEvent, nextView: string) => {
+    setParams({ tab: 'access', view: nextView });
+  };
+
+  return (
+    <Box>
+      {rbacLoadError && <Alert severity="error" sx={{ mb: 2 }}>{rbacLoadError}</Alert>}
+      <Tabs value={view} onChange={selectView} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
+        <Tab value="roles" label="Roles" />
+        <Tab value="assignments" label="Role Assignments" />
+        <Tab value="permissions" label="Permission Overrides" />
+        <Tab value="reference" label="Permission Reference" />
+      </Tabs>
+      {view === 'roles' && <RolesTab />}
+      {view === 'assignments' && <RoleAssignments />}
+      {view === 'permissions' && <RbacPermissionsTab />}
+      {view === 'reference' && <PermissionReference />}
+    </Box>
+  );
+};
+
 export const SettingsPage: React.FC = () => {
   const [params] = useSearchParams();
-  const section = groups.flatMap(({ cards }) => cards).find(({ id }) => id === params.get('tab'));
-  const roleId = section?.id === 'roles' ? params.get('role') : null;
+  const { hasPermission } = useAuth();
+  const visibleGroups = groups.filter(({ cards }) => cards.some(card => card.id === 'access'
+    ? hasPermission('User Management') : hasPermission('Settings & Masters', 'edit')));
+  const section = visibleGroups.flatMap(({ cards }) => cards).find(({ id }) => id === params.get('tab'));
+  const roleId = section?.id === 'access' ? params.get('role') : null;
 
   return (
     <PageTransition>
       {section && (
-        <Button component={Link} to={roleId ? '/settings?tab=roles' : '/settings'} startIcon={<ArrowBackIcon />} sx={{ mb: 2 }}>
-          {roleId ? 'Back to Roles' : 'All Settings'}
+        <Button component={Link} to={roleId ? '/settings?tab=access' : '/settings'} startIcon={<ArrowBackIcon />} sx={{ mb: 2 }}>
+          {roleId ? 'Back to Roles & Access' : 'All Settings'}
         </Button>
       )}
       {!roleId && (
@@ -45,7 +70,7 @@ export const SettingsPage: React.FC = () => {
           {section && <Typography variant="body2" color="text.secondary">{section.detail}</Typography>}
         </Box>
       )}
-      {!section && groups.map(({ title, cards }) => (
+      {!section && visibleGroups.map(({ title, cards }) => (
         <Box component="section" key={title} sx={{ mb: 2.5 }}>
           <Typography variant="subtitle1" component="h2" sx={{ mb: 0.75, fontWeight: 700 }}>{title}</Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', maxWidth: 1040, gap: 1 }}>
@@ -65,13 +90,9 @@ export const SettingsPage: React.FC = () => {
           </Box>
         </Box>
       ))}
-      {section?.id === 'general' && <AppearanceGeneralTab />}
       {section?.id === 'masters' && <MastersTab />}
-      {section?.id === 'workflow' && <WorkflowSecurityTab />}
-      {section?.id === 'roles' && (roleId ? <RolePermissionDetail key={roleId} roleId={roleId} /> : <RolesTab />)}
-      {section?.id === 'permissions' && <PermissionReference />}
-      {section?.id === 'assignments' && <RoleAssignments />}
-      {section?.id === 'rbac' && <RbacPermissionsTab initialMode="user-overrides" />}
+      {section?.id === 'integrations' && <AppIntegrationsTab />}
+      {section?.id === 'access' && (roleId ? <RolePermissionDetail key={roleId} roleId={roleId} /> : <AccessControlFlow />)}
     </PageTransition>
   );
 };

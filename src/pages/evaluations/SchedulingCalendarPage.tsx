@@ -1,3 +1,4 @@
+import { useMeetingPlatforms } from '../../services/useMeetingPlatforms';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -534,6 +535,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
 };
 
 export const SchedulingCalendarPage: React.FC = () => {
+  const meetingApps = useMeetingPlatforms();
   const { currentUser, evaluatorId } = useAuth();
   const { feedbacks, techEvaluationSheets } = useAppState();
   const { tokens } = useAppTheme();
@@ -1610,9 +1612,7 @@ export const SchedulingCalendarPage: React.FC = () => {
                     <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
                       <TextField label="Date" type="date" size="small" slotProps={{ inputLabel: { shrink: true } }} value={newDate} onChange={(e) => setNewDate(e.target.value)} />
                       <TextField select label="Platform" size="small" value={newPlatform} onChange={(e) => setNewPlatform(e.target.value as MeetingPlatformType)}>
-                        <MenuItem value="Zoom">Zoom</MenuItem>
-                        <MenuItem value="Microsoft Teams">Microsoft Teams</MenuItem>
-                        <MenuItem value="Google Meet">Google Meet</MenuItem>
+                        {meetingApps.map(name => <MenuItem key={name} value={name}>{name}</MenuItem>)}
                       </TextField>
                       <TextField label="Start (UTC)" type="time" size="small" value={newStart} onChange={(e) => setNewStart(e.target.value)} />
                       <TextField label="End (UTC)" type="time" size="small" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} />

@@ -246,7 +246,7 @@ export const FeedbackSubmitPage: React.FC = () => {
       navigate('/my-evaluations');
     } catch (err) {
       setConfirmOpen(false);
-      showToast(err instanceof Error ? err.message : 'Failed to submit feedback to backend', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed to submit feedback', 'error');
     } finally {
       setSubmitting(false);
     }
