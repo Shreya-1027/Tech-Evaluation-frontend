@@ -353,9 +353,7 @@ export const ProfilePage: React.FC = () => {
             {pageTitle}
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            {isEvaluator
-              ? 'Manage your evaluator profile, timezone, availability status, technical skillsets, and view your assigned working shift.'
-              : 'Manage your profile, timezone, and personal preferences.'}
+            {pageSubtitle}
           </Typography>
         </Box>
       </Box>

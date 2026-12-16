@@ -1,5 +1,6 @@
 import { routePermissions, canAccessRoute, type Requirement } from './routePermissions';
 import React from 'react';
+import { Box, CircularProgress } from '@mui/material';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
@@ -31,6 +32,7 @@ import { NotificationsPage } from '../pages/admin/NotificationsPage';
 import { ClientsManagementPage } from '../pages/admin/ClientsManagementPage';
 import { ProfilePage } from '../pages/ProfilePage';
 import { AppearancePage } from '../pages/AppearancePage';
+import { HelpSupportPage } from '../pages/HelpSupportPage';
 
 const AvailabilityOrCalendarRedirect: React.FC = () => {
   const { currentUser } = useAuth();
@@ -87,8 +89,15 @@ const ProtectedRoute: React.FC<{
   requiredPermissions?: Requirement[];
   children: React.ReactNode;
 }> = ({ allowedRoles, requiredPermissions, children }) => {
-  const { isAuthenticated, currentUser, sessionExpired, hasPermission } = useAuth();
+  const { isAuthenticated, currentUser, sessionExpired, isInitializing, hasPermission } = useAuth();
 
+  if (isInitializing) {
+    return (
+      <Box sx={{ minHeight: '40vh', display: 'grid', placeItems: 'center' }} role="status" aria-label="Restoring session">
+        <CircularProgress size={28} />
+      </Box>
+    );
+  }
   if (sessionExpired) {
     return <Navigate to="/session-expired" replace />;
   }
@@ -357,6 +366,7 @@ export const AppRoutes: React.FC = () => {
         />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="appearance" element={<AppearancePage />} />
+        <Route path="help-support" element={<HelpSupportPage />} />
         <Route
           path="notifications"
           element={

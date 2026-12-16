@@ -512,6 +512,8 @@ export const EvaluatorInterviewsView: React.FC = () => {
           <DateRangeFilter
             autoApply
             label="Interview Date"
+            clearIcon={isEvaluatorAdmin ? undefined : <SyncOutlinedIcon fontSize="small" />}
+            clearTooltip="Reset Date Filter"
             appliedFrom={appliedFromDate}
             appliedTo={appliedToDate}
             onApply={(from, to) => {

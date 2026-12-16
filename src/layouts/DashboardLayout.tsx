@@ -34,7 +34,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import MenuIcon from '@mui/icons-material/Menu';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlineOutlined';
-import TimerOffOutlinedIcon from '@mui/icons-material/TimerOffOutlined';
+import HelpOutlineOutlinedIcon from '@mui/icons-material/HelpOutlineOutlined';
 import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
@@ -42,17 +42,14 @@ import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
-import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined';
 import { SidebarNav, SidebarNavItem } from '../components/SidebarNav';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useAppState } from '../context/AppStateContext';
-import { useToast } from '../context/ToastContext';
 import { useAppTheme } from '../context/ThemeContext';
 import { ROLE_LABELS, UserRole } from '../types';
 import { NotificationDrawer } from '../components/NotificationDrawer';
 import { GlobalSearchModal } from '../components/GlobalSearchModal';
-import { formatMarketScopes } from '../utils/markets';
 
 function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
   switch (role) {
@@ -132,6 +129,7 @@ const BREADCRUMB_TITLES: Record<string, string> = {
   'evaluation-history': 'Evaluation History',
   profile: 'My Profile & Preferences',
   appearance: 'Preferences',
+  'help-support': 'Help & Support',
   reports: 'Reports & Analytics',
   billing: 'Finance & Billing',
   monthly: 'Monthly Billing',
@@ -143,9 +141,8 @@ const BREADCRUMB_TITLES: Record<string, string> = {
 };
 
 export const DashboardLayout: React.FC = () => {
-  const { currentUser, logout, triggerSessionExpired, hasPermission } = useAuth();
+  const { currentUser, logout, hasPermission } = useAuth();
   const { notifications } = useAppState();
-  const { showToast } = useToast();
   const { mode, toggleMode, tokens, showNotificationBadge } = useAppTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -167,8 +164,9 @@ export const DashboardLayout: React.FC = () => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [profileAnchor, setProfileAnchor] = useState<null | HTMLElement>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  const sidebarWidth = 260;
+  const sidebarWidth = sidebarCollapsed ? 80 : 260;
 
   const navItems = useMemo(() => {
     if (!currentUser) return [];
@@ -215,21 +213,22 @@ export const DashboardLayout: React.FC = () => {
       items={navItems}
       pathname={location.pathname}
       mobile={isMobile}
+      collapsed={sidebarCollapsed}
       user={currentUser ? {
+        name: currentUser.name,
         avatarInitials: currentUser.avatarInitials,
         roleLabel: ROLE_LABELS[currentUser.role],
-        assignedMarkets: currentUser.assignedMarkets,
-        timezone: currentUser.timezone,
       } : null}
+      onToggleCollapse={() => setSidebarCollapsed((collapsed) => !collapsed)}
+      onLogout={() => {
+        logout();
+        navigate('/login');
+        if (isMobile) setMobileOpen(false);
+      }}
       onNavigate={(path) => {
         navigate(path);
         if (isMobile) setMobileOpen(false);
       }}
-      onProfile={() => {
-        navigate('/profile');
-        if (isMobile) setMobileOpen(false);
-      }}
-      onHelp={() => showToast('For assistance, contact your system administrator.', 'info')}
     />
   );
 
@@ -270,7 +269,7 @@ export const DashboardLayout: React.FC = () => {
           slotProps={{
             paper: {
               sx: {
-                width: 248,
+                width: sidebarCollapsed ? 80 : 248,
                 border: 'none',
                 background: 'transparent',
                 backdropFilter: 'none',
@@ -512,13 +511,7 @@ export const DashboardLayout: React.FC = () => {
                 <ListItemIcon>
                   <PersonOutlineIcon fontSize="small" />
                 </ListItemIcon>
-                <Typography variant="body2">
-                  {currentUser?.role === UserRole.EVALUATOR
-                    ? 'Profile'
-                    : currentUser?.role === UserRole.RECRUITER
-                      ? 'My Profile'
-                      : 'My Profile & Preferences'}
-                </Typography>
+                <Typography variant="body2">My Profile</Typography>
               </MenuItem>
               <MenuItem
                 onClick={() => {
@@ -534,14 +527,13 @@ export const DashboardLayout: React.FC = () => {
               <MenuItem
                 onClick={() => {
                   setProfileAnchor(null);
-                  triggerSessionExpired();
-                  navigate('/session-expired');
+                  navigate('/help-support');
                 }}
               >
                 <ListItemIcon>
-                  <TimerOffOutlinedIcon fontSize="small" />
+                  <HelpOutlineOutlinedIcon fontSize="small" />
                 </ListItemIcon>
-                <Typography variant="body2">Simulate Session Timeout</Typography>
+                <Typography variant="body2">Help and Support</Typography>
               </MenuItem>
               <Divider />
               <MenuItem

@@ -7,6 +7,7 @@ import { getRememberedApiAccountId, setActiveApiAccount } from '../services/acco
 interface AuthContextValue {
   currentUser: User | null;
   evaluatorId: string | null;
+  isInitializing: boolean;
   isAuthenticated: boolean;
   sessionExpired: boolean;
   pendingMfaUser: User | null;
@@ -42,36 +43,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [pendingMfaUser, setPendingMfaUser] = useState<User | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(true);
 
   // Restore the selected demo account
   useEffect(() => {
     let active = true;
     const syncSession = async () => {
-      const token = getStoredToken();
-      if (token) {
-        try {
-          const { user } = await authApi.me();
-          if (!active) return;
-          setActiveApiAccount(user.id, user.name);
-          setCurrentUser(mapSessionUser(user));
-          setEvaluatorId(user.evaluatorId);
-        } catch {
-          if (!active) return;
-          setStoredToken(null, true, getRememberedApiAccountId());
+      try {
+        const token = getStoredToken();
+        if (token) {
+          try {
+            const { user } = await authApi.me();
+            if (!active) return;
+            setActiveApiAccount(user.id, user.name);
+            setCurrentUser(mapSessionUser(user));
+            setEvaluatorId(user.evaluatorId);
+          } catch {
+            if (!active) return;
+            setStoredToken(null, true, getRememberedApiAccountId());
+            setActiveApiAccount(null);
+            setCurrentUser(null);
+            setEvaluatorId(null);
+            try {
+              localStorage.removeItem('sylvaeval_user_id');
+              localStorage.removeItem('sylvaeval_evaluator_id');
+            } catch {
+              // ignore storage errors
+            }
+          }
+        } else {
           setActiveApiAccount(null);
           setCurrentUser(null);
           setEvaluatorId(null);
-          try {
-            localStorage.removeItem('sylvaeval_user_id');
-            localStorage.removeItem('sylvaeval_evaluator_id');
-          } catch {
-            // ignore storage errors
-          }
         }
-      } else {
-        setActiveApiAccount(null);
-        setCurrentUser(null);
-        setEvaluatorId(null);
+      } finally {
+        if (active) setIsInitializing(false);
       }
     };
     void syncSession();
@@ -217,6 +223,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         currentUser,
         evaluatorId,
+        isInitializing,
         isAuthenticated: Boolean(currentUser),
         sessionExpired,
         pendingMfaUser,

@@ -2,12 +2,16 @@ import React from 'react';
 import {
   Avatar,
   Box,
+  IconButton,
   List,
   ListItemButton,
   ListItemIcon,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import HelpOutlineOutlinedIcon from '@mui/icons-material/HelpOutlineOutlined';
+import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
+import MenuIcon from '@mui/icons-material/Menu';
 
 export interface SidebarNavItem {
   label: string;
@@ -19,30 +23,31 @@ interface SidebarNavProps {
   items: SidebarNavItem[];
   pathname: string;
   mobile?: boolean;
+  collapsed?: boolean;
   user: {
+    name: string;
     avatarInitials: string;
     roleLabel: string;
-    assignedMarkets: string[];
-    timezone: string;
   } | null;
   onNavigate: (path: string) => void;
-  onProfile: () => void;
-  onHelp: () => void;
+  onToggleCollapse: () => void;
+  onLogout: () => void;
 }
 
 export const SidebarNav: React.FC<SidebarNavProps> = ({
   items,
   pathname,
   mobile = false,
+  collapsed = false,
   user,
   onNavigate,
-  onProfile,
-  onHelp,
+  onToggleCollapse,
+  onLogout,
 }) => (
   <Box
     className={`app-sidebar${mobile ? ' app-sidebar-mobile' : ''}`}
     sx={{
-      width: mobile ? 248 : 260,
+      width: collapsed ? 80 : mobile ? 248 : 260,
       height: '100%',
       minHeight: '100vh',
       background: mobile ? 'var(--color-bg-app-mesh)' : 'var(--color-sidebar-gloss)',
@@ -68,11 +73,11 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       }}
       sx={{
         minHeight: 80,
-        px: 2,
+        px: collapsed ? 1 : 2,
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'flex-start',
+        justifyContent: collapsed ? 'center' : 'flex-start',
         gap: 1.5,
         borderBottom: '1px solid var(--color-border-subtle)',
         cursor: 'pointer',
@@ -95,16 +100,18 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       >
         SE
       </Box>
-      <Box sx={{ minWidth: 0 }}>
-        <Typography sx={{ fontSize: '0.95rem', fontWeight: 800, lineHeight: 1.15 }}>
-          SylvaEval
-        </Typography>
-        {mobile && user && (
-          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mt: 0.25 }}>
-            {user.roleLabel}
+      {!collapsed && (
+        <Box sx={{ minWidth: 0 }}>
+          <Typography sx={{ fontSize: '0.95rem', fontWeight: 800, lineHeight: 1.15 }}>
+            SylvaEval
           </Typography>
-        )}
-      </Box>
+          {mobile && user && (
+            <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mt: 0.25 }}>
+              {user.roleLabel}
+            </Typography>
+          )}
+        </Box>
+      )}
     </Box>
 
     <List
@@ -115,7 +122,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         flex: '1 1 auto',
         minHeight: 0,
         overflowY: 'auto',
-        px: 1.5,
+        px: collapsed ? 1 : 1.5,
         py: 1.5,
         display: 'flex',
         flexDirection: 'column',
@@ -136,7 +143,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             sx={{
               flex: '0 0 auto',
               minHeight: 48,
-              px: 1.5,
+              px: collapsed ? 1 : 1.5,
               py: 0.75,
               borderRadius: '10px',
               border: isActive ? '1px solid var(--color-primary-soft-border)' : '1px solid transparent',
@@ -145,7 +152,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
               display: 'flex',
               flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'flex-start',
+              justifyContent: collapsed ? 'center' : 'flex-start',
               gap: 1,
               transition: 'background-color 160ms ease, border-color 160ms ease',
               '&:hover': {
@@ -159,94 +166,136 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 minWidth: 36,
                 width: 36,
                 color: isActive ? 'var(--color-primary)' : 'var(--color-sidebar-muted)',
+                justifyContent: 'center',
                 '& svg': { fontSize: '20px' },
               }}
             >
               {item.icon}
             </ListItemIcon>
-            <Typography
-              component="span"
-              sx={{
-                minWidth: 0,
-                fontSize: '0.86rem',
-                lineHeight: 1.25,
-                fontWeight: isActive ? 700 : 550,
-                overflowWrap: 'anywhere',
-              }}
-            >
-              {item.label}
-            </Typography>
+            {!collapsed && (
+              <Typography
+                component="span"
+                sx={{
+                  minWidth: 0,
+                  fontSize: '0.86rem',
+                  lineHeight: 1.25,
+                  fontWeight: isActive ? 700 : 550,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {item.label}
+              </Typography>
+            )}
           </ListItemButton>
         );
       })}
     </List>
 
-    <Box className="app-sidebar-footer" sx={{ px: 1.5, pt: 0.75, pb: 1.5 }}>
-      <ListItemButton
-        onClick={onProfile}
-        aria-label="Open profile"
-        sx={{
-          minHeight: 48,
-          px: 1.5,
-          borderRadius: '10px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 1,
-          '&:hover': { backgroundColor: 'var(--color-sidebar-hover)' },
-        }}
-      >
-        <Avatar
+    <Box className="app-sidebar-footer" sx={{ borderTop: '1px solid var(--color-border)', flexShrink: 0 }}>
+      <Tooltip title={collapsed ? 'Expand sidebar' : ''} placement="right">
+        <ListItemButton
+          onClick={onToggleCollapse}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           sx={{
-            width: 30,
-            height: 30,
-            bgcolor: 'var(--color-primary-solid)',
-            color: '#FFFFFF',
-            fontSize: '0.68rem',
-            fontWeight: 700,
+            minHeight: 52,
+            px: collapsed ? 1 : 2,
+            borderRadius: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: collapsed ? 'center' : 'flex-start',
+            gap: 1.5,
+            borderBottom: '1px solid var(--color-border-subtle)',
+            '&:hover': { backgroundColor: 'var(--color-sidebar-hover)' },
           }}
         >
-          {user?.avatarInitials || 'U'}
-        </Avatar>
-        <Typography component="span" sx={{ fontSize: '0.86rem', fontWeight: 600 }}>
-          Profile
-        </Typography>
-      </ListItemButton>
-      <ListItemButton
-        onClick={onHelp}
-        aria-label="Help"
+          <ListItemIcon sx={{ minWidth: collapsed ? 36 : 20, color: 'var(--color-sidebar-muted)', justifyContent: 'center' }}>
+            <MenuIcon sx={{ fontSize: 19 }} />
+          </ListItemIcon>
+          {!collapsed && (
+            <Typography component="span" sx={{ fontSize: '0.84rem', fontWeight: 600 }}>
+              Collapse
+            </Typography>
+          )}
+        </ListItemButton>
+      </Tooltip>
+      <Box
         sx={{
-          minHeight: 48,
-          px: 1.5,
-          borderRadius: '10px',
+          minHeight: 68,
+          px: collapsed ? 1 : 2,
+          py: 1.25,
           display: 'flex',
           alignItems: 'center',
+          justifyContent: collapsed ? 'center' : 'space-between',
           gap: 1,
-          '&:hover': { backgroundColor: 'var(--color-sidebar-hover)' },
         }}
       >
-        <ListItemIcon sx={{ minWidth: 36, color: 'var(--color-primary)' }}>
-          <HelpOutlineOutlinedIcon sx={{ fontSize: '20px' }} />
-        </ListItemIcon>
-        <Typography component="span" sx={{ fontSize: '0.86rem', fontWeight: 600 }}>
-          Help
-        </Typography>
-      </ListItemButton>
-      {user && (
-        <Typography
-          variant="caption"
+        {user && (
+          <Box sx={{ minWidth: 0, flex: collapsed ? '0 0 auto' : 1 }}>
+            {collapsed ? (
+              <Tooltip title={`${user.name} · ${user.roleLabel}`} placement="right">
+                <Avatar
+                  sx={{
+                    width: 32,
+                    height: 32,
+                    bgcolor: 'var(--color-primary-solid)',
+                    color: '#FFFFFF',
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {user.avatarInitials || 'U'}
+                </Avatar>
+              </Tooltip>
+            ) : (
+              <>
+                <Typography
+                  component="div"
+                  title={user.name}
+                  sx={{
+                    fontSize: '0.8rem',
+                    lineHeight: 1.25,
+                    fontWeight: 700,
+                    color: 'var(--color-text-primary)',
+                    overflowWrap: 'anywhere',
+                  }}
+                >
+                  {user.name}
+                </Typography>
+                <Typography
+                  component="div"
+                  title={user.roleLabel}
+                  sx={{
+                    mt: 0.25,
+                    fontSize: '0.72rem',
+                    lineHeight: 1.25,
+                    color: 'var(--color-text-secondary)',
+                    overflowWrap: 'anywhere',
+                  }}
+                >
+                  {user.roleLabel}
+                </Typography>
+              </>
+            )}
+          </Box>
+        )}
+        <IconButton
+          onClick={onLogout}
+          aria-label="Sign out"
+          size="small"
           sx={{
-            color: 'var(--color-sidebar-muted)',
-            display: 'block',
-            fontSize: '0.65rem',
-            lineHeight: 1.35,
-            mt: 0.75,
-            px: 1.5,
-            overflowWrap: 'anywhere',
+            width: 38,
+            height: 38,
+            flexShrink: 0,
+            borderRadius: '50%',
+            color: 'var(--color-primary)',
+            border: '1px solid var(--color-primary-soft-border)',
+            backgroundColor: 'var(--color-primary-soft-bg)',
+            '&:hover': { backgroundColor: 'var(--color-sidebar-hover)' },
           }}
         >
-          {user.assignedMarkets.join(', ')} · {user.timezone}
-        </Typography>
-      )}
+          <LogoutOutlinedIcon sx={{ fontSize: 18 }} />
+        </IconButton>
+      </Box>
     </Box>
   </Box>
 );
