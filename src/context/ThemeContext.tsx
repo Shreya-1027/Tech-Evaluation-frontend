@@ -13,7 +13,7 @@ import {
 
 const MODE_STORAGE_KEY = 'sylvaeval_theme_mode';
 const PRESET_STORAGE_KEY = 'sylvaeval_theme_preset';
-const ROSEWOOD_GLASS_INIT_KEY = 'sylvaeval_non_pbo_glass_v2';
+const BLUE_TWILIGHT_INIT_KEY = 'sylvaeval_blue_twilight_init_v2';
 
 type DisplayDensity = 'comfortable' | 'compact';
 const BADGE_STORAGE_KEY = 'sylvaeval_notification_badge';
@@ -113,8 +113,13 @@ function applyCssVariables(tokens: ThemePaletteTokens, mode: ThemeMode, presetId
     '--fc-classic-event': tokens.primarySolid,
     '--fc-classic-event-contrast': '#FFFFFF',
     '--fc-classic-background-event': tokens.secondary,
+    '--fc-classic-highlight': mode === 'dark' ? 'rgba(120, 192, 224, 0.14)' : 'rgba(120, 192, 224, 0.22)',
+    '--fc-classic-today': mode === 'dark' ? 'rgba(120, 192, 224, 0.12)' : 'rgba(120, 192, 224, 0.18)',
     '--fc-classic-now': tokens.error,
     '--fc-classic-background': 'transparent',
+    '--fc-classic-faint': mode === 'dark' ? 'rgba(120, 192, 224, 0.04)' : 'rgba(25, 43, 194, 0.03)',
+    '--fc-classic-muted': mode === 'dark' ? 'rgba(120, 192, 224, 0.07)' : 'rgba(25, 43, 194, 0.06)',
+    '--fc-classic-strong': mode === 'dark' ? 'rgba(120, 192, 224, 0.12)' : 'rgba(25, 43, 194, 0.12)',
     '--fc-classic-foreground': tokens.textPrimary,
     '--fc-classic-faint-foreground': tokens.textSecondary,
     '--fc-classic-muted-foreground': tokens.textMuted,
@@ -131,8 +136,8 @@ function applyCssVariables(tokens: ThemePaletteTokens, mode: ThemeMode, presetId
     '--fc-event-bg-color': tokens.primarySolid,
     '--fc-event-border-color': tokens.primaryDark,
     '--fc-event-text-color': '#FFFFFF',
-    '--fc-today-bg-color': mode === 'dark' ? 'rgba(255, 255, 255, 0.04)' : 'rgba(184, 159, 130, 0.14)',
-    '--fc-highlight-color': mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(122, 30, 52, 0.10)',
+    '--fc-today-bg-color': mode === 'dark' ? 'rgba(255, 255, 255, 0.04)' : 'rgba(120, 192, 224, 0.18)',
+    '--fc-highlight-color': mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(25, 43, 194, 0.10)',
     '--fc-now-indicator-color': tokens.primary,
     '--fc-page-bg-color': 'transparent',
     '--fc-neutral-bg-color': tokens.subtleBg,
@@ -160,13 +165,13 @@ export const AppThemeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
 
   const [presetId, setPresetIdState] = useState<ThemePresetId>(() => {
-    if (!localStorage.getItem(ROSEWOOD_GLASS_INIT_KEY)) {
-      localStorage.setItem(ROSEWOOD_GLASS_INIT_KEY, '1');
-      localStorage.setItem(PRESET_STORAGE_KEY, 'rosewood-champagne');
-      return 'rosewood-champagne';
+    if (!localStorage.getItem(BLUE_TWILIGHT_INIT_KEY)) {
+      // Apply this requested app-wide theme once on existing installs too.
+      localStorage.setItem(PRESET_STORAGE_KEY, 'blue-twilight');
+      localStorage.setItem(BLUE_TWILIGHT_INIT_KEY, '1');
     }
     const saved = localStorage.getItem(PRESET_STORAGE_KEY);
-    return isValidPreset(saved) ? saved : 'rosewood-champagne';
+    return isValidPreset(saved) ? saved : 'blue-twilight';
   });
 
   const preset = useMemo(() => getPresetById(presetId), [presetId]);

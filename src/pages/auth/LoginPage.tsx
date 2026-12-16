@@ -266,40 +266,6 @@ export const LoginPage: React.FC = () => {
                 Manage technical evaluations, streamline workflows and simplify collaboration.
               </Typography>
 
-              <Typography variant="subtitle2" sx={{ color: 'var(--color-text-primary)', fontWeight: 700, mb: 1 }}>
-                Choose an account
-              </Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1, mb: 2.5 }}>
-                {ROLE_LOGIN_ACCOUNTS.map(({ role, username }) => (
-                  <Button
-                    key={role}
-                    type="button"
-                    variant={selectedRole === role ? 'contained' : 'outlined'}
-                    onClick={() => selectRoleAccount(role, username)}
-                    sx={{
-                      justifyContent: 'flex-start',
-                      textAlign: 'left',
-                      px: 1.5,
-                      py: 1,
-                      minHeight: 46,
-                      borderColor: selectedRole === role ? 'var(--color-primary)' : 'var(--color-border)',
-                    }}
-                  >
-                    <Box>
-                      <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, lineHeight: 1.3 }}>
-                        {ROLE_LABELS[role]}
-                      </Typography>
-                      <Typography variant="caption" sx={{ display: 'block', opacity: 0.8, lineHeight: 1.3 }}>
-                        {username}
-                      </Typography>
-                    </Box>
-                  </Button>
-                ))}
-              </Box>
-              <Typography variant="caption" sx={{ display: 'block', color: 'var(--color-text-secondary)', mb: 2 }}>
-                Frontend-only mock data (no backend). Select an account to fill the form. Password: demo1234
-              </Typography>
-
               {infoMessage && (
                 <Alert
                   severity="success"
@@ -409,6 +375,42 @@ export const LoginPage: React.FC = () => {
                 >
                   {submitting ? 'Signing In...' : 'Sign In'}
                 </Button>
+              </Box>
+
+              <Box sx={{ mt: 3, pt: 2.5, borderTop: '1px solid var(--color-border-subtle)' }}>
+                <Typography variant="subtitle2" sx={{ color: 'var(--color-text-primary)', fontWeight: 700, mb: 1 }}>
+                  Choose an account
+                </Typography>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1, mb: 1.25 }}>
+                  {ROLE_LOGIN_ACCOUNTS.map(({ role, username }) => (
+                    <Button
+                      key={role}
+                      type="button"
+                      variant={selectedRole === role ? 'contained' : 'outlined'}
+                      onClick={() => selectRoleAccount(role, username)}
+                      sx={{
+                        justifyContent: 'flex-start',
+                        textAlign: 'left',
+                        px: 1.5,
+                        py: 1,
+                        minHeight: 46,
+                        borderColor: selectedRole === role ? 'var(--color-primary)' : 'var(--color-border)',
+                      }}
+                    >
+                      <Box>
+                        <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, lineHeight: 1.3 }}>
+                          {ROLE_LABELS[role]}
+                        </Typography>
+                        <Typography variant="caption" sx={{ display: 'block', opacity: 0.8, lineHeight: 1.3 }}>
+                          {username}
+                        </Typography>
+                      </Box>
+                    </Button>
+                  ))}
+                </Box>
+                <Typography variant="caption" sx={{ display: 'block', color: 'var(--color-text-secondary)' }}>
+                  Frontend-only mock data (no backend). Select an account to fill the form. Password: demo1234
+                </Typography>
               </Box>
 
             </form>

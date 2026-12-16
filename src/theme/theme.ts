@@ -3,6 +3,7 @@ import { createTheme, alpha, Theme } from '@mui/material/styles';
 export type ThemeMode = 'light' | 'dark';
 
 export type ThemePresetId =
+  | 'blue-twilight'
   | 'rosewood-champagne'
   | 'crimson-gold'
   | 'obsidian-pearl'
@@ -75,7 +76,87 @@ export interface ThemePresetDefinition {
   dark: ThemePaletteTokens;
 }
 
+const blueTwilightPalette = (mode: ThemeMode): ThemePaletteTokens => {
+  const dark = mode === 'dark';
+  return {
+    primary: dark ? '#78c0e0' : '#192bc2',
+    primarySolid: dark ? '#192bc2' : '#150578',
+    primaryDark: dark ? '#0e0e52' : '#0e0e52',
+    primaryGloss: dark
+      ? 'linear-gradient(135deg, rgba(25, 43, 194, 0.96) 0%, rgba(14, 14, 82, 0.98) 100%)'
+      : 'linear-gradient(135deg, rgba(25, 43, 194, 0.96) 0%, rgba(21, 5, 120, 0.98) 100%)',
+    primaryGlossHover: 'linear-gradient(135deg, rgba(68, 157, 209, 0.98) 0%, rgba(14, 14, 82, 1) 100%)',
+    primarySoftBg: dark
+      ? 'linear-gradient(135deg, rgba(25, 43, 194, 0.24) 0%, rgba(14, 14, 82, 0.34) 100%)'
+      : 'linear-gradient(135deg, rgba(120, 192, 224, 0.22) 0%, rgba(68, 157, 209, 0.14) 100%)',
+    primarySoftBorder: dark ? 'rgba(120, 192, 224, 0.28)' : 'rgba(25, 43, 194, 0.22)',
+    secondary: dark ? '#78c0e0' : '#449dd1',
+    secondaryDark: dark ? '#449dd1' : '#192bc2',
+    secondarySoft: dark ? 'rgba(68, 157, 209, 0.16)' : 'rgba(120, 192, 224, 0.2)',
+    sidebarBg: dark ? 'rgba(8, 12, 35, 0.82)' : 'rgba(255, 255, 255, 0.62)',
+    sidebarGloss: dark
+      ? 'linear-gradient(180deg, rgba(18, 25, 62, 0.88) 0%, rgba(8, 12, 35, 0.94) 100%)'
+      : 'linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(240, 247, 253, 0.68) 100%)',
+    sidebarHover: dark ? 'rgba(120, 192, 224, 0.1)' : 'rgba(25, 43, 194, 0.07)',
+    sidebarActive: 'linear-gradient(135deg, rgba(25, 43, 194, 0.96) 0%, rgba(14, 14, 82, 0.98) 100%)',
+    sidebarActiveText: '#FFFFFF',
+    sidebarBorder: dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(21, 5, 120, 0.12)',
+    sidebarText: dark ? '#E8F1FF' : '#15214A',
+    sidebarMuted: dark ? '#A9C6E8' : '#506487',
+    sidebarFooterBg: dark ? 'rgba(255, 255, 255, 0.035)' : 'rgba(255, 255, 255, 0.42)',
+    appBg: dark ? '#080B1D' : '#F1F6FC',
+    appMeshBg: dark
+      ? 'radial-gradient(at 10% 8%, rgba(25, 43, 194, 0.28) 0px, transparent 48%), radial-gradient(at 88% 12%, rgba(68, 157, 209, 0.2) 0px, transparent 48%), radial-gradient(at 80% 85%, rgba(14, 14, 82, 0.28) 0px, transparent 50%), radial-gradient(at 18% 82%, rgba(120, 192, 224, 0.12) 0px, transparent 48%), #080B1D'
+      : 'radial-gradient(at 10% 8%, rgba(120, 192, 224, 0.24) 0px, transparent 48%), radial-gradient(at 88% 12%, rgba(68, 157, 209, 0.16) 0px, transparent 48%), radial-gradient(at 80% 85%, rgba(25, 43, 194, 0.09) 0px, transparent 50%), radial-gradient(at 18% 82%, rgba(21, 5, 120, 0.06) 0px, transparent 48%), #F1F6FC',
+    cardBg: dark ? 'rgba(17, 24, 57, 0.72)' : 'rgba(255, 255, 255, 0.7)',
+    cardGloss: dark
+      ? 'linear-gradient(145deg, rgba(27, 39, 82, 0.76) 0%, rgba(13, 18, 46, 0.72) 100%)'
+      : 'linear-gradient(145deg, rgba(255, 255, 255, 0.9) 0%, rgba(239, 247, 253, 0.72) 100%)',
+    cardInset: dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.92)',
+    glassHeaderBg: dark ? 'rgba(10, 15, 39, 0.74)' : 'rgba(250, 253, 255, 0.78)',
+    glassOverlayBg: dark ? 'rgba(12, 18, 45, 0.94)' : 'rgba(250, 253, 255, 0.94)',
+    glassBorder: dark ? 'rgba(187, 215, 255, 0.14)' : 'rgba(255, 255, 255, 0.86)',
+    glassShadow: dark
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 32px rgba(0, 0, 0, 0.34)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 8px 28px rgba(21, 45, 100, 0.08)',
+    subtleBg: dark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.56)',
+    hoverBg: dark ? 'rgba(120, 192, 224, 0.1)' : 'rgba(255, 255, 255, 0.82)',
+    illustrationBg: dark ? 'rgba(25, 37, 77, 0.64)' : 'rgba(223, 239, 250, 0.66)',
+    illustrationGrad: dark ? 'transparent' : 'linear-gradient(135deg, rgba(120, 192, 224, 0.1), transparent)',
+    textPrimary: dark ? '#F2F6FF' : '#111B3A',
+    textSecondary: dark ? '#B8C6E2' : '#465878',
+    textMuted: dark ? '#D0DCF2' : '#3E506F',
+    border: dark ? 'rgba(187, 215, 255, 0.16)' : 'rgba(21, 5, 120, 0.14)',
+    borderSubtle: dark ? 'rgba(187, 215, 255, 0.09)' : 'rgba(21, 5, 120, 0.08)',
+    success: dark ? '#58C894' : '#16804A',
+    successText: dark ? '#8FE0B5' : '#145B37',
+    successSoft: dark ? 'rgba(31, 145, 91, 0.22)' : 'rgba(224, 244, 233, 0.84)',
+    successBorder: dark ? 'rgba(88, 200, 148, 0.32)' : 'rgba(22, 128, 74, 0.24)',
+    pending: dark ? '#E5B94C' : '#A87508',
+    pendingText: dark ? '#F2D17B' : '#694A08',
+    pendingSoft: dark ? 'rgba(184, 137, 31, 0.22)' : 'rgba(250, 242, 218, 0.86)',
+    pendingBorder: dark ? 'rgba(229, 185, 76, 0.32)' : 'rgba(168, 117, 8, 0.26)',
+    error: dark ? '#EF7777' : '#B8333B',
+    errorText: dark ? '#F4A5A5' : '#85232A',
+    errorSoft: dark ? 'rgba(184, 51, 59, 0.24)' : 'rgba(251, 232, 233, 0.86)',
+    errorBorder: dark ? 'rgba(239, 119, 119, 0.32)' : 'rgba(184, 51, 59, 0.24)',
+    neutralSoft: dark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(229, 237, 247, 0.78)',
+    neutralBorder: dark ? 'rgba(187, 215, 255, 0.16)' : 'rgba(21, 5, 120, 0.14)',
+    scrollbarTrack: dark ? 'rgba(8, 11, 29, 0.6)' : 'rgba(225, 236, 248, 0.7)',
+    scrollbarThumb: dark ? 'rgba(120, 192, 224, 0.42)' : 'rgba(68, 157, 209, 0.4)',
+    chartPalette: ['#78c0e0', '#449dd1', '#192bc2', '#150578', '#0e0e52', '#58C894', '#E5B94C', '#EF7777'],
+  };
+};
+
 export const THEME_PRESETS: ThemePresetDefinition[] = [
+  {
+    id: 'blue-twilight',
+    name: 'Blue Twilight',
+    subtitle: 'Sky blue, bell blue, Persian blue, navy, and deep twilight',
+    swatches: ['#78c0e0', '#449dd1', '#192bc2'],
+    light: blueTwilightPalette('light'),
+    dark: blueTwilightPalette('dark'),
+  },
   {
     id: 'rosewood-champagne',
     name: 'Rosewood & Champagne',
@@ -1045,4 +1126,4 @@ export function buildAppTheme(presetId: ThemePresetId, mode: ThemeMode): Theme {
   });
 }
 
-export const appTheme = buildAppTheme('rosewood-champagne', 'light');
+export const appTheme = buildAppTheme('blue-twilight', 'light');

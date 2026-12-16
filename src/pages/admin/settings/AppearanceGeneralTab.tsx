@@ -78,16 +78,16 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ them
             {
               id: 'light' as ThemeMode,
               title: 'Light Glass Mode',
-              desc: 'Crisp translucent alabaster glass with luminous highlights',
+              desc: 'Crisp translucent glass with cool blue highlights',
               icon: <LightModeOutlinedIcon fontSize="small" />,
-              previewBg: 'linear-gradient(135deg, #FFFFFF 0%, #F2ECEA 100%)',
+              previewBg: 'linear-gradient(135deg, #FFFFFF 0%, #EAF4FC 100%)',
             },
             {
               id: 'dark' as ThemeMode,
               title: 'Dark Glass Mode',
-              desc: 'Smoked obsidian frosted glass with jewel-toned contrast',
+              desc: 'Deep twilight glass with luminous sky blue contrast',
               icon: <DarkModeOutlinedIcon fontSize="small" />,
-              previewBg: 'linear-gradient(135deg, #211B1F 0%, #120F12 100%)',
+              previewBg: 'linear-gradient(135deg, #111A42 0%, #080B1D 100%)',
             },
           ].map((opt) => {
             const selected = mode === opt.id;
@@ -127,7 +127,7 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ them
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: opt.id === 'dark' ? '#F4EFF1' : '#241E22',
+                      color: opt.id === 'dark' ? '#F2F6FF' : '#111B3A',
                       flexShrink: 0,
                     }}
                   >
