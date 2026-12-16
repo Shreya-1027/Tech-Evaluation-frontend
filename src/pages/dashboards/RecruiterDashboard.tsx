@@ -1,47 +1,133 @@
-import React from 'react';
-import { Box, Button, Typography } from '@mui/material';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Divider,
+  Paper,
+  Typography,
+} from '@mui/material';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import HourglassTopOutlinedIcon from '@mui/icons-material/HourglassTopOutlined';
-import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
-import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
+import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import { useNavigate } from 'react-router-dom';
-import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { StatCard } from '../../components/StatCard';
+import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
+import { candidatesApi, feedbackApi, interviewsApi } from '../../services/apiClient';
+import { CandidateDto, InterviewDto } from '../../types';
+import { formatDateOnly } from '../../utils/formatters';
+
+const REQUEST_GRID_COLUMNS = 'minmax(280px, 2fr) minmax(180px, 1.15fr) 170px 240px';
+const REQUEST_TABLE_MIN_WIDTH = 950;
 
 export const RecruiterDashboard: React.FC = () => {
   const { currentUser } = useAuth();
-  const { candidates, evaluations, reports } = useAppState();
   const navigate = useNavigate();
+  const [candidates, setCandidates] = useState<CandidateDto[]>([]);
+  const [evaluations, setEvaluations] = useState<InterviewDto[]>([]);
+  const [feedbackRecords, setFeedbackRecords] = useState<Array<Record<string, unknown>>>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(true);
+  const [feedbackLoadError, setFeedbackLoadError] = useState<string | null>(null);
 
-  const myCandidates = candidates.filter(
-    (c) => !currentUser || c.recruiterId === currentUser.id || currentUser.assignedMarkets.includes(c.market)
-  );
-  const awaitingEval = myCandidates.filter((c) =>
-    ['Draft', 'Evaluation Requested', 'Pending Assignment', 'Assigned'].includes(c.evaluationStatus)
-  );
-  const upcomingEvals = evaluations.filter((e) => e.status === 'Scheduled');
-  const completedEvals = myCandidates.filter((c) =>
-    ['Approved', 'Report Generated', 'Completed'].includes(c.evaluationStatus)
-  );
-  const pendingReports = myCandidates.filter((c) => c.evaluationStatus === 'Approved').length +
-    reports.filter((r) => r.status === 'Processing' || r.status === 'Queued').length;
+  useEffect(() => {
+    let active = true;
+    setCandidates([]);
+    setEvaluations([]);
+    setFeedbackRecords([]);
+    setLoading(true);
+    setLoadError(null);
+    setFeedbackLoading(true);
+    setFeedbackLoadError(null);
+    Promise.all([candidatesApi.list(), interviewsApi.list()])
+      .then(([candidateResult, interviewResult]) => {
+        if (!active) return;
+        setCandidates(candidateResult.candidates);
+        setEvaluations(interviewResult.interviews);
+        setLoadError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setLoadError(error instanceof Error ? error.message : 'Unable to load recruiter dashboard data.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    feedbackApi.list()
+      .then((result) => {
+        if (active) setFeedbackRecords(result.feedback);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setFeedbackLoadError(error instanceof Error ? error.message : 'Unable to load recruiter-visible feedback.');
+      })
+      .finally(() => {
+        if (active) setFeedbackLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id]);
+
+  const recruiterCandidates = useMemo(() => {
+    const recruiterName = currentUser?.name.trim().toLocaleLowerCase();
+    if (!recruiterName) return [];
+    return candidates.filter((candidate) =>
+      typeof candidate.recruiterName === 'string' &&
+      candidate.recruiterName.trim().toLocaleLowerCase() === recruiterName
+    );
+  }, [candidates, currentUser?.name]);
+
+  const recruiterEvaluations = useMemo(() => {
+    const candidateIds = new Set(recruiterCandidates.map((candidate) => candidate.id));
+    return evaluations.filter((evaluation) => candidateIds.has(evaluation.candidateId));
+  }, [evaluations, recruiterCandidates]);
+
+  const recentRequests = useMemo(() => {
+    return recruiterEvaluations
+      .filter((evaluation) => Number.isFinite(Date.parse(evaluation.requestedAt)))
+      .sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt))
+      .slice(0, 5);
+  }, [recruiterEvaluations]);
+
+  const pendingRequests = recruiterEvaluations.filter((evaluation) =>
+    evaluation.status === 'Evaluation Requested' || evaluation.status === 'Pending Assignment'
+  ).length;
+  const completedEvaluations = recruiterEvaluations.filter((evaluation) =>
+    evaluation.status === 'Completed'
+  ).length;
+  const feedbackReceived = useMemo(() => {
+    const candidateIds = new Set(recruiterCandidates.map((candidate) => candidate.id));
+    return feedbackRecords.filter((record) =>
+      record.status === 'Approved' &&
+      typeof record.submittedAt === 'string' &&
+      Number.isFinite(Date.parse(record.submittedAt)) &&
+      typeof record.candidateId === 'string' &&
+      candidateIds.has(record.candidateId)
+    ).length;
+  }, [feedbackRecords, recruiterCandidates]);
+
+  const metricValue = (value: number) => loading || loadError ? '—' : value;
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
             Recruiter Dashboard
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Track candidate evaluation progress, request interviews, and download approved client reports
+            Track recruiter-owned candidate requests and evaluation progress
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 1.25 }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
           <Button variant="outlined" onClick={() => navigate('/availability')}>
             Check Evaluator Availability
           </Button>
@@ -51,52 +137,177 @@ export const RecruiterDashboard: React.FC = () => {
         </Box>
       </Box>
 
+      {loadError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Dashboard data could not be loaded: {loadError}
+        </Alert>
+      )}
+      {feedbackLoadError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Feedback received could not be loaded: {feedbackLoadError}
+        </Alert>
+      )}
+
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(5, 1fr)' },
-          gap: 2,
-          mb: 3,
+          gridTemplateColumns: {
+            xs: '1fr',
+            sm: 'repeat(2, minmax(0, 1fr))',
+            lg: 'repeat(4, minmax(0, 1fr))',
+          },
+          gap: 1.5,
+          mb: 2.5,
         }}
       >
         <StatCard
-          label="Total Assigned Candidates"
-          value={myCandidates.length}
-          helper="Active recruitment pipeline"
+          label="Total Candidates"
+          value={metricValue(recruiterCandidates.length)}
+          helper="Assigned to you"
           icon={<BadgeOutlinedIcon fontSize="small" />}
           onClick={() => navigate('/candidates')}
         />
         <StatCard
-          label="Awaiting Evaluation"
-          value={awaitingEval.length}
-          helper="Requested or pending schedule"
+          label="Pending Evaluation Requests"
+          value={metricValue(pendingRequests)}
+          helper="Awaiting evaluator assignment"
           icon={<HourglassTopOutlinedIcon fontSize="small" />}
           accentTone="pending"
           onClick={() => navigate('/evaluation-requests')}
         />
         <StatCard
-          label="Upcoming Evaluations"
-          value={upcomingEvals.length}
-          helper="Scheduled sessions"
-          icon={<CalendarMonthOutlinedIcon fontSize="small" />}
-          onClick={() => navigate('/calendar')}
-        />
-        <StatCard
           label="Completed Evaluations"
-          value={completedEvals.length}
-          helper="Feedback approved"
+          value={metricValue(completedEvaluations)}
+          helper="Status: Completed"
           icon={<CheckCircleOutlineIcon fontSize="small" />}
           accentTone="success"
         />
         <StatCard
-          label="Pending Reports"
-          value={pendingReports}
-          helper="Awaiting final PDF output"
-          icon={<AssessmentOutlinedIcon fontSize="small" />}
-          onClick={() => navigate('/reports')}
+          label="Feedback Received"
+          value={loading || loadError || feedbackLoading || feedbackLoadError ? '—' : feedbackReceived}
+          helper="Shared by evaluator or admin"
+          icon={<RateReviewOutlinedIcon fontSize="small" />}
+          accentTone="success"
         />
       </Box>
 
+      <Paper
+        sx={{
+          border: '1px solid var(--color-glass-border)',
+          borderRadius: '12px',
+          background: 'var(--color-bg-card-gloss)',
+          boxShadow: 'var(--color-glass-shadow)',
+          overflow: 'hidden',
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', p: 2 }}>
+          <Box>
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>Recent Candidate Requests</Typography>
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+              Latest requests submitted for your candidates
+            </Typography>
+          </Box>
+          <Button size="small" onClick={() => navigate('/evaluation-requests')}>
+            View All
+          </Button>
+        </Box>
+        <Divider sx={{ borderColor: 'var(--color-border)' }} />
+        {loading ? (
+          <Typography variant="body2" sx={{ p: 2.5, color: 'var(--color-text-secondary)' }}>
+            Loading recent candidate requests…
+          </Typography>
+        ) : loadError ? (
+          <Typography variant="body2" sx={{ p: 2.5, color: 'var(--color-text-secondary)' }}>
+            Recent candidate requests are unavailable until dashboard data loads.
+          </Typography>
+        ) : recentRequests.length === 0 ? (
+          <Box sx={{ py: 3, px: 2, textAlign: 'center' }}>
+            <Typography variant="body2" sx={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>
+              No recent candidate requests
+            </Typography>
+            <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
+              Evaluation requests for your candidates will appear here.
+            </Typography>
+          </Box>
+        ) : (
+          <Box sx={{ width: '100%', overflowX: 'auto' }}>
+            <Box
+              role="table"
+              aria-label="Recent Candidate Requests"
+              sx={{ width: '100%', minWidth: `${REQUEST_TABLE_MIN_WIDTH}px` }}
+            >
+              <Box role="rowgroup">
+                <Box
+                  role="row"
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: REQUEST_GRID_COLUMNS,
+                    alignItems: 'center',
+                    gap: 2,
+                    px: 2,
+                    py: 1.25,
+                    backgroundColor: 'var(--color-bg-subtle)',
+                  }}
+                >
+                  {['Candidate / Position', 'Client', 'Requested On', 'Request Status'].map((heading) => (
+                    <Typography
+                      key={heading}
+                      role="columnheader"
+                      variant="caption"
+                      sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}
+                    >
+                      {heading}
+                    </Typography>
+                  ))}
+                </Box>
+              </Box>
+              <Box role="rowgroup">
+                {recentRequests.map((evaluation, index) => (
+                  <Box
+                    key={evaluation.id}
+                    role="row"
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: REQUEST_GRID_COLUMNS,
+                      alignItems: 'center',
+                      gap: 2,
+                      px: 2,
+                      py: 2,
+                      borderBottom: index < recentRequests.length - 1 ? '1px solid var(--color-border)' : 'none',
+                    }}
+                  >
+                    <Box
+                      role="cell"
+                      aria-label={`Candidate / Position: ${evaluation.candidateName}, ${evaluation.appliedPosition}`}
+                      sx={{ minWidth: 0 }}
+                    >
+                      <Typography variant="body2" sx={{ fontWeight: 700, color: 'var(--color-text-primary)', overflowWrap: 'anywhere' }}>
+                        {evaluation.candidateName}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', overflowWrap: 'anywhere' }}>
+                        {evaluation.appliedPosition}
+                      </Typography>
+                    </Box>
+                    <Box role="cell" aria-label={`Client: ${evaluation.clientName || '—'}`} sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                        {evaluation.clientName || '—'}
+                      </Typography>
+                    </Box>
+                    <Box role="cell" aria-label={`Requested On: ${formatDateOnly(evaluation.requestedAt)}`}>
+                      <Typography variant="body2" className="font-mono-tabular" sx={{ whiteSpace: 'nowrap' }}>
+                        {formatDateOnly(evaluation.requestedAt)}
+                      </Typography>
+                    </Box>
+                    <Box role="cell" aria-label={`Request Status: ${evaluation.status}`}>
+                      <StatusBadge status={evaluation.status} />
+                    </Box>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          </Box>
+        )}
+      </Paper>
     </PageTransition>
   );
 };

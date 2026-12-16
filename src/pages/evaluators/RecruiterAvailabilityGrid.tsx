@@ -26,6 +26,7 @@ interface Props {
   shifts: ShiftMasterRecord[];
   fromDate: string;
   toDate: string;
+  showShiftMetadata?: boolean;
   onSelectAvailableSlot?: (slot: { evaluatorId: string; evaluatorName: string; date: string; startTime: string; endTime: string; timezone: string; startIso: string; endIso: string }) => void;
 }
 interface SlotRow { start: number; end: number; key: string }
@@ -104,7 +105,7 @@ const STATUS_STYLE: Record<AvailabilityState, { bg: string; color: string; borde
   'Not Applicable': { bg: 'var(--color-bg-subtle)', color: 'var(--color-text-muted)', border: 'var(--color-border-subtle)' },
 };
 
-export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, interviews, shifts, fromDate, toDate, onSelectAvailableSlot }) => {
+export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, interviews, shifts, fromDate, toDate, showShiftMetadata = true, onSelectAvailableSlot }) => {
   const { tokens } = useAppTheme();
   const [view, setView] = useState<ViewMode>('day');
   const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()));
@@ -270,9 +271,11 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
                 const assignedShift = shifts.find((shift) => shift.id === evaluator.shiftId || shift.id === evaluator.workingShift || shift.name === evaluator.shiftName || shift.name === evaluator.workingShift);
                 return <TableCell key={evaluator.id} align="center" sx={{ minWidth: 150, fontWeight: 700, whiteSpace: 'nowrap' }}>
                   <Typography variant="body2" sx={{ fontWeight: 700 }}>Slot {index + 1}</Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', whiteSpace: 'normal' }}>
-                    {assignedShift ? `${assignedShift.name} (${assignedShift.code}) · ${assignedShift.market} · ${zone}${assignedShift.active ? '' : ' · Inactive'}` : `Profile schedule · ${zone}`}
-                  </Typography>
+                  {showShiftMetadata && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', whiteSpace: 'normal' }}>
+                      {assignedShift ? `${assignedShift.name} (${assignedShift.code}) · ${assignedShift.market} · ${zone}${assignedShift.active ? '' : ' · Inactive'}` : `Profile schedule · ${zone}`}
+                    </Typography>
+                  )}
                 </TableCell>;
               })}
             </TableRow>

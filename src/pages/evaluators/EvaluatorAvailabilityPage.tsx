@@ -455,6 +455,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             shifts={recruiterShifts}
             fromDate={appliedFromDate}
             toDate={appliedToDate}
+            showShiftMetadata={false}
             onSelectAvailableSlot={(selectedAvailability) => navigate('/evaluation-requests', { state: { selectedAvailability } })}
           />
         )}
