@@ -5,6 +5,7 @@ import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurned
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -56,8 +57,16 @@ export const EvaluatorDashboard: React.FC = () => {
     });
   }, [interviews, appliedFromDate, appliedToDate, evalTz]);
 
-  const upcomingCount = filteredInterviews.filter((i) => ['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(i.status)).length;
-  const completedCount = filteredInterviews.filter((i) => i.status === 'Completed').length;
+  const upcomingInterviews = useMemo(
+    () => filteredInterviews.filter((i) => ['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(i.status)),
+    [filteredInterviews]
+  );
+
+  const completedInterviews = useMemo(
+    () => filteredInterviews.filter((i) => i.status === 'Completed'),
+    [filteredInterviews]
+  );
+
   const openSlotsCount =
     profile?.slots.filter((s) => {
       if (s.slotType !== 'available') return false;
@@ -74,16 +83,20 @@ export const EvaluatorDashboard: React.FC = () => {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            Evaluator Portal — {profile?.name || currentUser?.name}
+            Evaluator Dashboard
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            {profile ? `${profile.employeeId} · ${profile.department} · ${profile.timezone} · Status: ${profile.availabilityStatus}` : 'Manage your profile, availability, and interviews'}
+            {profile
+              ? `${profile.name} · ${profile.employeeId} · ${profile.department} · ${profile.timezone} · Status: ${profile.availabilityStatus}`
+              : 'Manage your profile, availability, and interviews'}
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1.5 }}>
           <DateRangeFilter
             autoApply
             label="Interview Date"
+            clearIcon={<SyncOutlinedIcon fontSize="small" />}
+            clearTooltip="Reset Date Filter"
             appliedFrom={appliedFromDate}
             appliedTo={appliedToDate}
             onApply={(from, to) => {
@@ -95,17 +108,36 @@ export const EvaluatorDashboard: React.FC = () => {
               setAppliedToDate('');
             }}
           />
-          <Button variant="contained" onClick={() => navigate('/calendar')}>
-            Calendar & Availability
-          </Button>
         </Box>
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 2, mb: 3 }}>
-        <StatCard label="Assigned Interviews" value={filteredInterviews.length} icon={<AssignmentTurnedInOutlinedIcon fontSize="small" />} onClick={() => navigate('/my-evaluations')} />
-        <StatCard label="Upcoming / Active" value={upcomingCount} icon={<CalendarMonthOutlinedIcon fontSize="small" />} accentTone="pending" onClick={() => navigate('/calendar')} />
-        <StatCard label="Completed" value={completedCount} icon={<CheckCircleOutlineIcon fontSize="small" />} accentTone="success" />
-        <StatCard label="Open Slots" value={openSlotsCount} icon={<EventAvailableOutlinedIcon fontSize="small" />} onClick={() => navigate('/calendar')} />
+        <StatCard
+          label="Total Interviews"
+          value={filteredInterviews.length}
+          icon={<AssignmentTurnedInOutlinedIcon fontSize="small" />}
+          onClick={() => navigate('/my-evaluations')}
+        />
+        <StatCard
+          label="Pending Interviews"
+          value={upcomingInterviews.length}
+          icon={<CalendarMonthOutlinedIcon fontSize="small" />}
+          accentTone="pending"
+          onClick={() => navigate('/my-evaluations?tab=pending')}
+        />
+        <StatCard
+          label="Completed Interviews"
+          value={completedInterviews.length}
+          icon={<CheckCircleOutlineIcon fontSize="small" />}
+          accentTone="success"
+          onClick={() => navigate('/my-evaluations?tab=completed')}
+        />
+        <StatCard
+          label="Open Slots"
+          value={openSlotsCount}
+          icon={<EventAvailableOutlinedIcon fontSize="small" />}
+          onClick={() => navigate('/calendar')}
+        />
       </Box>
 
       <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
@@ -114,7 +146,9 @@ export const EvaluatorDashboard: React.FC = () => {
         </Typography>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
           {filteredInterviews.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">No interviews assigned in the selected date range.</Typography>
+            <Typography variant="body2" color="text.secondary">
+              No interviews assigned in the selected date range.
+            </Typography>
           ) : (
             filteredInterviews.map((ev) => (
               <Box

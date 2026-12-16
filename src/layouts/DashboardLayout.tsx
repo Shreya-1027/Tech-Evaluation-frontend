@@ -185,6 +185,11 @@ export const DashboardLayout: React.FC = () => {
       return getNavItemsForRole(currentUser.role).filter(visible);
     }
 
+    // Technical Evaluator: keep dedicated Evaluator menu only (no portal merge).
+    if (currentUser.role === UserRole.EVALUATOR) {
+      return getNavItemsForRole(currentUser.role).filter(visible);
+    }
+
     // Superadmin + other roles: restore baseline permission-aware navigation.
     if (currentUser.role === UserRole.MAIN_ADMIN) {
       return getNavItemsForRole(currentUser.role).filter(visible);

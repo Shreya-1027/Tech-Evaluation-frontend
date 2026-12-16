@@ -13,6 +13,7 @@ import {
   IconButton,
   MenuItem,
   Paper,
+  Tab,
   Table,
   TableBody,
   TableCell,
@@ -20,11 +21,13 @@ import {
   TableHead,
   TablePagination,
   TableRow,
+  Tabs,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import CloseIcon from '@mui/icons-material/Close';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
@@ -97,6 +100,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
     [evaluations, myEvaluator, isTechAdmin]
   );
   const [selectedEvalId, setSelectedEvalId] = useState('');
+  const [sheetDialogOpen, setSheetDialogOpen] = useState(() => Boolean(searchParams.get('evalId')));
   const [criteria, setCriteria] = useState<TechEvaluationSheetCriterion[]>(() =>
     createDefaultEvaluationSheetRows()
   );
@@ -109,6 +113,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
   const [additionalComments, setAdditionalComments] = useState('');
   const sheetEditorRef = useRef<HTMLDivElement | null>(null);
   const appliedParamRef = useRef<string | null>(null);
+  const [sheetTab, setSheetTab] = useState<'pending' | 'submitted'>('pending');
   const [sheetPage, setSheetPage] = useState(0);
   const [sheetRowsPerPage, setSheetRowsPerPage] = useState(10);
 
@@ -170,13 +175,32 @@ export const TechEvaluationSheetPage: React.FC = () => {
     [myEvaluations, techEvaluationSheets]
   );
 
+  const submittedSheetEvaluations = useMemo(
+    () =>
+      interviewedEvaluations.filter((ev) =>
+        techEvaluationSheets.some((s) => s.evaluationId === ev.id && s.status === 'Submitted')
+      ),
+    [interviewedEvaluations, techEvaluationSheets]
+  );
+
+  const pendingSheetEvaluations = useMemo(
+    () =>
+      interviewedEvaluations.filter(
+        (ev) => !techEvaluationSheets.some((s) => s.evaluationId === ev.id && s.status === 'Submitted')
+      ),
+    [interviewedEvaluations, techEvaluationSheets]
+  );
+
+  const activeSheetEvaluations =
+    sheetTab === 'submitted' ? submittedSheetEvaluations : pendingSheetEvaluations;
+
   const paginatedEvaluations = useMemo(
     () =>
-      interviewedEvaluations.slice(
+      activeSheetEvaluations.slice(
         sheetPage * sheetRowsPerPage,
         sheetPage * sheetRowsPerPage + sheetRowsPerPage
       ),
-    [interviewedEvaluations, sheetPage, sheetRowsPerPage]
+    [activeSheetEvaluations, sheetPage, sheetRowsPerPage]
   );
 
   useEffect(() => {
@@ -184,6 +208,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
     if (paramId && appliedParamRef.current !== paramId && myEvaluations.some((e) => e.id === paramId)) {
       appliedParamRef.current = paramId;
       setSelectedEvalId(paramId);
+      setSheetDialogOpen(true);
       return;
     }
     if (!selectedEvalId && myEvaluations.length > 0) {
@@ -191,7 +216,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
     }
   }, [searchParams, myEvaluations, selectedEvalId]);
 
-  const handleSelectEvaluation = (id: string, shouldScroll = false) => {
+  const handleSelectEvaluation = (id: string, openDialog = false) => {
     setSelectedEvalId(id);
     if (searchParams.get('evalId') || searchParams.get('mode')) {
       if (adminBlankMode) {
@@ -200,9 +225,20 @@ export const TechEvaluationSheetPage: React.FC = () => {
         setSearchParams({}, { replace: true });
       }
     }
-    if (shouldScroll) {
-      sheetEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (openDialog) {
+      setSheetDialogOpen(true);
     }
+  };
+
+  const handleOpenNewSheet = () => {
+    const firstPending =
+      myEvaluations.find(
+        (ev) => !techEvaluationSheets.some((s) => s.evaluationId === ev.id && s.status === 'Submitted')
+      ) || myEvaluations[0];
+    if (firstPending) {
+      setSelectedEvalId(firstPending.id);
+    }
+    setSheetDialogOpen(true);
   };
 
   const selectedEvaluation = myEvaluations.find((evaluation) => evaluation.id === selectedEvalId);
@@ -530,6 +566,8 @@ export const TechEvaluationSheetPage: React.FC = () => {
     );
     if (!asDraft && adminBlankMode) {
       navigate('/feedback-review');
+    } else if (!asDraft) {
+      setSheetDialogOpen(false);
     }
   };
 
@@ -599,21 +637,33 @@ export const TechEvaluationSheetPage: React.FC = () => {
       setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
       setImages(savedSheet?.images || []);
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setSheetDialogOpen(false);
     showToast('Cancelled — unsaved changes discarded', 'info');
   };
 
   return (
     <PageTransition>
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-          {adminBlankMode ? 'Technical Evaluation Sheet' : 'Tech Evaluation Sheet'}
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-          {adminBlankMode
-            ? 'Blank editable evaluation sheet for Admin. Candidate and interview details are prefilled; ratings and remarks start empty.'
-            : 'View evaluation sheets across all interviewed candidates, fill ratings, export Excel, or download PDF.'}
-        </Typography>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+            {adminBlankMode ? 'Technical Evaluation Sheet' : 'Tech Evaluation Sheet'}
+          </Typography>
+          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+            {adminBlankMode
+              ? 'Blank editable evaluation sheet for Admin. Candidate and interview details are prefilled; ratings and remarks start empty.'
+              : 'View evaluation sheets across all interviewed candidates, fill ratings, export Excel, or download PDF.'}
+          </Typography>
+        </Box>
+        {currentUser?.role === UserRole.EVALUATOR && (
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={handleOpenNewSheet}
+            disabled={myEvaluations.length === 0}
+          >
+            Add New Tech Evaluation Sheet
+          </Button>
+        )}
       </Box>
 
       {adminBlankMode && (
@@ -622,10 +672,25 @@ export const TechEvaluationSheetPage: React.FC = () => {
         </Alert>
       )}
 
-      {/* All Interviewed Candidates Tech Evaluation Sheets Overview */}
+      <Paper sx={{ mb: 2.5, px: 1, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Tabs
+          value={sheetTab}
+          onChange={(_, v) => {
+            setSheetTab(v);
+            setSheetPage(0);
+          }}
+          variant="scrollable"
+          scrollButtons="auto"
+        >
+          <Tab value="pending" label={`Pending (${pendingSheetEvaluations.length})`} />
+          <Tab value="submitted" label={`Submitted (${submittedSheetEvaluations.length})`} />
+        </Tabs>
+      </Paper>
+
+      {/* Interviewed Candidates Tech Evaluation Sheets Overview */}
       <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
-          Interviewed Candidates — Tech Evaluation Sheets ({interviewedEvaluations.length})
+          Interviewed Candidates — {sheetTab === 'submitted' ? 'Submitted' : 'Pending'} Tech Evaluation Sheets ({activeSheetEvaluations.length})
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.75 }}>
           Click any interviewed candidate below to fill, review, export Excel, or download PDF
@@ -646,7 +711,9 @@ export const TechEvaluationSheetPage: React.FC = () => {
               {paginatedEvaluations.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
-                    No interviewed candidates available yet.
+                    {sheetTab === 'submitted'
+                      ? 'No submitted tech evaluation sheets yet.'
+                      : 'No pending tech evaluation sheets right now.'}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -719,7 +786,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
                             variant={isSelected ? 'contained' : 'outlined'}
                             onClick={() => handleSelectEvaluation(ev.id, true)}
                           >
-                            {sheet ? 'View / Edit' : 'Fill Sheet'}
+                            {sheet ? 'View' : 'Fill Sheet'}
                           </Button>
                         </Box>
                       </TableCell>
@@ -732,7 +799,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
         </TableContainer>
         <TablePagination
           component="div"
-          count={interviewedEvaluations.length}
+          count={activeSheetEvaluations.length}
           page={sheetPage}
           onPageChange={(_, newPage) => setSheetPage(newPage)}
           rowsPerPage={sheetRowsPerPage}
@@ -744,8 +811,19 @@ export const TechEvaluationSheetPage: React.FC = () => {
         />
       </Paper>
 
-      <Paper ref={sheetEditorRef} sx={{ p: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
+      <Dialog open={sheetDialogOpen} onClose={() => setSheetDialogOpen(false)} maxWidth="lg" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          <span>
+            {selectedEvaluation
+              ? `${savedSheet?.status === 'Submitted' ? 'View Tech Evaluation Sheet' : 'Tech Evaluation Sheet'} — ${selectedEvaluation.candidateName}`
+              : 'Add New Tech Evaluation Sheet'}
+          </span>
+          <IconButton size="small" aria-label="Close" onClick={() => setSheetDialogOpen(false)}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers ref={sheetEditorRef} sx={{ pt: 2.5 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
           <Autocomplete
             size="small"
             options={myEvaluations}
@@ -825,22 +903,24 @@ export const TechEvaluationSheetPage: React.FC = () => {
               onImagesChange={setImages}
             />
 
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
-              <TextField
-                select
-                label="Final Conclusion"
-                value={conclusion}
-                disabled={savedSheet?.status === 'Submitted'}
-                onChange={(e) => setConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
-              >
-                <MenuItem value="Fit">Fit</MenuItem>
-                <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
-                <MenuItem value="Not Fit">Not Fit</MenuItem>
-              </TextField>
-              <TextField label="Strengths" disabled={savedSheet?.status === 'Submitted'} value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
-              <TextField label="Areas of Improvement" disabled={savedSheet?.status === 'Submitted'} value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
-              <TextField label="Additional Comments" disabled={savedSheet?.status === 'Submitted'} value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
-            </Box>
+            {currentUser?.role !== UserRole.EVALUATOR && (
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
+                <TextField
+                  select
+                  label="Final Conclusion"
+                  value={conclusion}
+                  disabled={savedSheet?.status === 'Submitted'}
+                  onChange={(e) => setConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
+                >
+                  <MenuItem value="Fit">Fit</MenuItem>
+                  <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
+                  <MenuItem value="Not Fit">Not Fit</MenuItem>
+                </TextField>
+                <TextField label="Strengths" disabled={savedSheet?.status === 'Submitted'} value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
+                <TextField label="Areas of Improvement" disabled={savedSheet?.status === 'Submitted'} value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
+                <TextField label="Additional Comments" disabled={savedSheet?.status === 'Submitted'} value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
+              </Box>
+            )}
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
               {savedSheet?.status !== 'Submitted' && (
@@ -857,13 +937,17 @@ export const TechEvaluationSheetPage: React.FC = () => {
               <Button variant="outlined" onClick={handleEvaluatorDownloadDocx} disabled={!completenessCheck.complete}>
                 Download Word
               </Button>
-              {savedSheet?.status !== 'Submitted' && (
+              {savedSheet?.status !== 'Submitted' ? (
                 <>
                   <Button variant="outlined" onClick={() => handleSave(true)}>Save as Draft</Button>
                   <Button variant="contained" onClick={() => handleSave(false)} disabled={!completenessCheck.complete}>
                     Submit Sheet
                   </Button>
                 </>
+              ) : (
+                <Button variant="outlined" onClick={() => setSheetDialogOpen(false)}>
+                  Close
+                </Button>
               )}
             </Box>
           </>
@@ -874,7 +958,8 @@ export const TechEvaluationSheetPage: React.FC = () => {
               : 'No evaluator profile is linked to this account.'}
           </Alert>
         )}
-      </Paper>
+        </DialogContent>
+      </Dialog>
     </PageTransition>
   );
 };

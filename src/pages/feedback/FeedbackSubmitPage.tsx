@@ -5,10 +5,15 @@ import {
   Autocomplete,
   Box,
   Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
   Divider,
+  IconButton,
   MenuItem,
   Paper,
   Rating,
+  Tab,
   Table,
   TableBody,
   TableCell,
@@ -16,10 +21,13 @@ import {
   TableHead,
   TablePagination,
   TableRow,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
+import CloseIcon from '@mui/icons-material/Close';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
@@ -99,13 +107,36 @@ export const FeedbackSubmitPage: React.FC = () => {
     '';
 
   const [selectedEvalId, setSelectedEvalId] = useState(initialEvalId);
+  const [formOpen, setFormOpen] = useState(() => Boolean(searchParams.get('evalId')));
   const appliedParamRef = useRef<string | null>(null);
+  const [fbTab, setFbTab] = useState<'pending' | 'submitted'>('pending');
   const [fbPage, setFbPage] = useState(0);
   const [fbRowsPerPage, setFbRowsPerPage] = useState(10);
 
+  const submittedFeedbackCandidates = useMemo(
+    () =>
+      interviewedCandidates.filter((ev) => {
+        const fb = feedbacks.find((f) => f.evaluationId === ev.id);
+        return Boolean(fb && fb.status !== 'Draft');
+      }),
+    [interviewedCandidates, feedbacks]
+  );
+
+  const pendingFeedbackCandidates = useMemo(
+    () =>
+      interviewedCandidates.filter((ev) => {
+        const fb = feedbacks.find((f) => f.evaluationId === ev.id);
+        return !fb || fb.status === 'Draft';
+      }),
+    [interviewedCandidates, feedbacks]
+  );
+
+  const activeFeedbackCandidates =
+    fbTab === 'submitted' ? submittedFeedbackCandidates : pendingFeedbackCandidates;
+
   const paginatedCandidates = useMemo(
-    () => interviewedCandidates.slice(fbPage * fbRowsPerPage, fbPage * fbRowsPerPage + fbRowsPerPage),
-    [interviewedCandidates, fbPage, fbRowsPerPage]
+    () => activeFeedbackCandidates.slice(fbPage * fbRowsPerPage, fbPage * fbRowsPerPage + fbRowsPerPage),
+    [activeFeedbackCandidates, fbPage, fbRowsPerPage]
   );
 
   useEffect(() => {
@@ -113,10 +144,11 @@ export const FeedbackSubmitPage: React.FC = () => {
     if (paramId && appliedParamRef.current !== paramId && eligibleEvaluations.some((e) => e.id === paramId)) {
       appliedParamRef.current = paramId;
       setSelectedEvalId(paramId);
+      setFormOpen(true);
     }
   }, [searchParams, eligibleEvaluations]);
 
-  const handleSelectEvaluation = (id: string, shouldScroll = false) => {
+  const handleSelectEvaluation = (id: string, openDialog = false) => {
     setSelectedEvalId(id);
     if (searchParams.get('evalId') || searchParams.get('mode')) {
       if (adminBlankMode) {
@@ -125,9 +157,20 @@ export const FeedbackSubmitPage: React.FC = () => {
         setSearchParams({}, { replace: true });
       }
     }
-    if (shouldScroll) {
-      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (openDialog) {
+      setFormOpen(true);
     }
+  };
+
+  const handleOpenNewFeedback = () => {
+    setFormError('');
+    const firstPending =
+      eligibleEvaluations.find((ev) => !feedbacks.some((f) => f.evaluationId === ev.id && f.status !== 'Draft')) ||
+      eligibleEvaluations[0];
+    if (firstPending) {
+      setSelectedEvalId(firstPending.id);
+    }
+    setFormOpen(true);
   };
   const selectedEval = evaluations.find((e) => e.id === selectedEvalId);
   const existingFb = feedbacks.find((f) => f.evaluationId === selectedEvalId);
@@ -335,7 +378,7 @@ export const FeedbackSubmitPage: React.FC = () => {
       setAreasOfImprovement('');
       setAdditionalComments('');
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setFormOpen(false);
     showToast('Cancelled — unsaved feedback changes discarded', 'info');
   };
 
@@ -406,15 +449,27 @@ export const FeedbackSubmitPage: React.FC = () => {
 
   return (
     <PageTransition>
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-          {adminBlankMode ? 'Evaluator Feedback Form' : 'Structured Evaluation Feedback'}
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-          {adminBlankMode
-            ? 'Blank editable feedback form for Admin. Candidate and interview details are prefilled; ratings and comments start empty.'
-            : 'View feedback records across all interviewed candidates, score competencies, and submit recommendations'}
-        </Typography>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+            {adminBlankMode ? 'Evaluator Feedback Form' : 'Structured Evaluation Feedback'}
+          </Typography>
+          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+            {adminBlankMode
+              ? 'Blank editable feedback form for Admin. Candidate and interview details are prefilled; ratings and comments start empty.'
+              : 'View feedback records across all interviewed candidates, score competencies, and submit recommendations'}
+          </Typography>
+        </Box>
+        {currentUser?.role === UserRole.EVALUATOR && (
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={handleOpenNewFeedback}
+            disabled={eligibleEvaluations.length === 0}
+          >
+            Add New Feedback
+          </Button>
+        )}
       </Box>
 
       {adminBlankMode && (
@@ -423,10 +478,25 @@ export const FeedbackSubmitPage: React.FC = () => {
         </Alert>
       )}
 
-      {/* All Interviewed Candidates Feedback Summary */}
+      <Paper sx={{ mb: 2.5, px: 1, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Tabs
+          value={fbTab}
+          onChange={(_, v) => {
+            setFbTab(v);
+            setFbPage(0);
+          }}
+          variant="scrollable"
+          scrollButtons="auto"
+        >
+          <Tab value="pending" label={`Pending (${pendingFeedbackCandidates.length})`} />
+          <Tab value="submitted" label={`Submitted (${submittedFeedbackCandidates.length})`} />
+        </Tabs>
+      </Paper>
+
+      {/* Interviewed Candidates Feedback Summary */}
       <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
-          Interviewed Candidates — Feedbacks ({interviewedCandidates.length})
+          Interviewed Candidates — {fbTab === 'submitted' ? 'Submitted' : 'Pending'} Feedbacks ({activeFeedbackCandidates.length})
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.75 }}>
           Click any interviewed candidate below to view or submit their feedback
@@ -447,7 +517,7 @@ export const FeedbackSubmitPage: React.FC = () => {
               {paginatedCandidates.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
-                    No interviewed candidates recorded yet.
+                    {fbTab === 'submitted' ? 'No submitted feedbacks yet.' : 'No pending feedbacks right now.'}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -512,7 +582,7 @@ export const FeedbackSubmitPage: React.FC = () => {
         </TableContainer>
         <TablePagination
           component="div"
-          count={interviewedCandidates.length}
+          count={activeFeedbackCandidates.length}
           page={fbPage}
           onPageChange={(_, newPage) => setFbPage(newPage)}
           rowsPerPage={fbRowsPerPage}
@@ -524,8 +594,15 @@ export const FeedbackSubmitPage: React.FC = () => {
         />
       </Paper>
 
-      <Paper ref={formRef} sx={{ p: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
+      <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          <span>{selectedEval ? `${isViewOnly ? 'View Feedback' : 'Evaluation Feedback'} — ${selectedEval.candidateName}` : 'Add New Feedback'}</span>
+          <IconButton size="small" aria-label="Close" onClick={() => setFormOpen(false)}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers ref={formRef} sx={{ pt: 2.5 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
           <Autocomplete
             size="small"
             options={eligibleEvaluations}
@@ -702,7 +779,7 @@ export const FeedbackSubmitPage: React.FC = () => {
           />
         </Box>
 
-        {!isViewOnly && (
+        {!isViewOnly ? (
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
             <Button variant="text" onClick={handleCancelFeedback}>
               Cancel
@@ -714,8 +791,15 @@ export const FeedbackSubmitPage: React.FC = () => {
               Submit Feedback
             </Button>
           </Box>
+        ) : (
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 3 }}>
+            <Button variant="outlined" onClick={() => setFormOpen(false)}>
+              Close
+            </Button>
+          </Box>
         )}
-      </Paper>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={confirmOpen}

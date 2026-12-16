@@ -250,16 +250,23 @@ export const SkillsetManagementPage: React.FC<SkillsetManagementPageProps> = ({ 
 
       <Paper sx={{ border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
         <TableContainer>
-          <Table size="small">
+          <Table size="small" sx={embedded ? { tableLayout: { xs: 'auto', md: 'fixed' } } : undefined}>
             <TableHead>
               <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
-                <TableCell sx={{ fontWeight: 700 }}>Preference</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Skillset</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Category</TableCell>
-                <TableCell sx={{ fontWeight: 700 }} align="right">Experience</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Expertise Level</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Classification</TableCell>
-                <TableCell sx={{ fontWeight: 700 }} align="right">Priority & Actions</TableCell>
+                <TableCell sx={{ fontWeight: 700, ...(embedded ? { width: '10%' } : {}) }}>Preference</TableCell>
+                <TableCell sx={{ fontWeight: 700, ...(embedded ? { width: '16%' } : {}) }}>Skillset</TableCell>
+                <TableCell sx={{ fontWeight: 700, ...(embedded ? { width: '17%' } : {}) }}>Category</TableCell>
+                <TableCell
+                  sx={{ fontWeight: 700, ...(embedded ? { width: '13%' } : {}) }}
+                  align={embedded ? 'left' : 'right'}
+                >
+                  Experience
+                </TableCell>
+                <TableCell sx={{ fontWeight: 700, ...(embedded ? { width: '15%' } : {}) }}>Expertise Level</TableCell>
+                <TableCell sx={{ fontWeight: 700, ...(embedded ? { width: '13%' } : {}) }}>Classification</TableCell>
+                <TableCell sx={{ fontWeight: 700, ...(embedded ? { width: '16%' } : {}) }} align="right">
+                  Priority &amp; Actions
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -288,7 +295,7 @@ export const SkillsetManagementPage: React.FC<SkillsetManagementPageProps> = ({ 
                     </TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>{sk.skillName}</TableCell>
                     <TableCell>{sk.category}</TableCell>
-                    <TableCell align="right" className="tabular-nums" sx={{ fontWeight: 600 }}>
+                    <TableCell align={embedded ? 'left' : 'right'} className="tabular-nums" sx={{ fontWeight: 600 }}>
                       {sk.experienceYears} {sk.experienceYears === 1 ? 'Year' : 'Years'}
                     </TableCell>
                     <TableCell>
@@ -304,7 +311,7 @@ export const SkillsetManagementPage: React.FC<SkillsetManagementPageProps> = ({ 
                         {sk.isPrimary ? 'Primary' : 'Secondary'}
                       </Typography>
                     </TableCell>
-                    <TableCell align="right">
+                    <TableCell align="right" sx={embedded ? { whiteSpace: 'nowrap' } : undefined}>
                       <Tooltip title="Move priority up">
                         <span>
                           <IconButton size="small" disabled={idx === 0} onClick={() => handleMovePreference(idx, -1)}>

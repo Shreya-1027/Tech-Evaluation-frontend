@@ -28,6 +28,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlin
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
+import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -155,9 +156,14 @@ export const EvaluatorInterviewsView: React.FC = () => {
     return { today, pending, completed, incomplete };
   }, [interviews, evaluatorTz, appliedFromDate, appliedToDate]);
 
-  // Honor ?id= query param by switching to its tab and opening View Details
+  // Honor ?tab= and ?id= query params by switching tabs / opening View Details
   useEffect(() => {
+    const tabParam = searchParams.get('tab');
     const paramId = searchParams.get('id');
+    if (!paramId && !isEvaluatorAdmin && tabParam && ['today', 'pending', 'completed', 'incomplete'].includes(tabParam)) {
+      setActiveTab(tabParam as CandidateBucketTab);
+      return;
+    }
     if (!paramId || interviews.length === 0) return;
     if (buckets.today.some((i) => i.id === paramId)) {
       setActiveTab('today');
@@ -502,6 +508,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
           )}
         </Box>
 
+<<<<<<< Updated upstream
         <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: isEvaluatorAdmin ? 1.25 : 1, flexShrink: 0 }}>
           <DateRangeFilter
             autoApply
@@ -517,6 +524,25 @@ export const EvaluatorInterviewsView: React.FC = () => {
               setAppliedToDate('');
             }}
           />
+=======
+  <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+    <DateRangeFilter
+      autoApply
+      label="Interview Date"
+      clearIcon={isEvaluatorAdmin ? undefined : <SyncOutlinedIcon fontSize="small" />}
+      clearTooltip="Reset Date Filter"
+      appliedFrom={appliedFromDate}
+      appliedTo={appliedToDate}
+      onApply={(from, to) => {
+        setAppliedFromDate(from);
+        setAppliedToDate(to);
+      }}
+      onClear={() => {
+        setAppliedFromDate('');
+        setAppliedToDate('');
+      }}
+    />
+>>>>>>> Stashed changes
 
           {isEvaluatorAdmin && (
             <ExportMenu
