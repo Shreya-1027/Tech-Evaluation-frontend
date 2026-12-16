@@ -373,12 +373,14 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
                   <Chip size="small" color="success" variant="outlined" label="Consent Verified" />
                 )}
               </Box>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                Evaluator: <strong>{activeTranscript.evaluator_name || 'Unassigned'}</strong> · Client:{' '}
-                <strong><ClientName name={activeTranscript.client_name} /></strong> · Date:{' '}
-                <strong>{activeTranscript.scheduled_start ? formatDateTime(activeTranscript.scheduled_start) : 'Unscheduled'}</strong> · Duration:{' '}
-                <strong>{activeTranscript.duration_mins} mins</strong> · Provider: <strong>{activeTranscript.provider}</strong>
-              </Typography>
+              {currentUser?.role !== UserRole.EVALUATOR_ADMIN && (
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                  Evaluator: <strong>{activeTranscript.evaluator_name || 'Unassigned'}</strong> · Client:{' '}
+                  <strong><ClientName name={activeTranscript.client_name} /></strong> · Date:{' '}
+                  <strong>{activeTranscript.scheduled_start ? formatDateTime(activeTranscript.scheduled_start) : 'Unscheduled'}</strong> · Duration:{' '}
+                  <strong>{activeTranscript.duration_mins} mins</strong> · Provider: <strong>{activeTranscript.provider}</strong>
+                </Typography>
+              )}
             </Box>
 
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>

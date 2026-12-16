@@ -450,10 +450,6 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
       </Box>
 
       <Box sx={{ p: 2 }}>
-        <Alert severity="info" sx={{ mb: 2, borderRadius: '8px' }}>
-          Blank Admin template for {interview.candidateName}. Only candidate, job, and interview details are prefilled.
-        </Alert>
-
         <Box sx={{ mb: 2, p: 1.75, borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-success-soft)' }}>
           <Typography variant="body2"><strong>Candidate:</strong> {interview.candidateName}</Typography>
           <Typography variant="body2"><strong>Position:</strong> {interview.appliedPosition}</Typography>

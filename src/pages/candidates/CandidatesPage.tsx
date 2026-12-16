@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClientName } from '../../components/ClientName';
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Chip,
@@ -13,6 +14,7 @@ import {
   Divider,
   IconButton,
   MenuItem,
+  Paper,
   TextField,
   Tooltip,
   Typography,
@@ -20,11 +22,16 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import PauseCircleOutlinedIcon from '@mui/icons-material/PauseCircleOutlined';
+import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
+import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined';
 import { useLocation as useRouterLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -39,6 +46,8 @@ import { CandidateDto, ClientDto, MarketType, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { exportRows } from '../../utils/exportData';
 import { getCandidateJobDescription, saveCandidateJobDescription } from './candidateDocumentStorage';
+import { TeAdminCandidateDetailsDrawer } from './TeAdminCandidateDetailsDrawer';
+import { buildJobDescriptionPdfBytes } from '../../utils/pdfExport';
 
 interface ExtractedCandidateDetails {
   name?: string;
@@ -271,12 +280,17 @@ export const CandidatesPage: React.FC = () => {
   const navigate = useNavigate();
   const routerLocation = useRouterLocation();
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
+  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const canEditCandidates = currentUser?.role !== UserRole.EVALUATOR_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const routeState = routerLocation.state as CandidatesPageNavigationState | null;
   const recruiterListState = isRecruiter ? routeState?.candidateListState : undefined;
   const { showToast } = useToast();
-  const canRegisterCandidates = currentUser?.role !== UserRole.MAIN_ADMIN && (hasPermission('Candidates', 'create') || hasPermission('Evaluations', 'create'));
+  // Technical Evaluator Admin must not create candidates; other permitted roles keep create access.
+  const canRegisterCandidates =
+    currentUser?.role !== UserRole.MAIN_ADMIN
+    && currentUser?.role !== UserRole.EVALUATOR_ADMIN
+    && (hasPermission('Candidates', 'create') || hasPermission('Evaluations', 'create'));
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
   const [clients, setClients] = useState<ClientDto[]>([]);
   const [clientFilter, setClientFilter] = useState(recruiterListState?.clientFilter || 'All');
@@ -322,6 +336,27 @@ export const CandidatesPage: React.FC = () => {
   const jdExtractionRun = React.useRef(0);
   const [holdCandidate, setHoldCandidate] = useState<CandidateDto | null>(null);
   const [holdReason, setHoldReason] = useState('');
+  const [detailsCandidate, setDetailsCandidate] = useState<CandidateDto | null>(null);
+
+  const openCandidateDetailsDrawer = (candidate: CandidateDto) => {
+    setDetailsCandidate(candidate);
+  };
+
+  const canOpenEvaluationAssignment = (candidate: CandidateDto) =>
+    ['Evaluation Requested', 'Pending Assignment', 'Draft'].includes(candidate.evaluationStatus)
+    && !candidate.submissionHeld;
+
+  const openEvaluationAssignment = (candidate: CandidateDto) => {
+    navigate(`/matching?candidateId=${encodeURIComponent(candidate.id)}`);
+  };
+
+  const getCandidateInitials = (fullName: string) =>
+    fullName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || '')
+      .join('') || '?';
 
   const handleHold = async () => {
     if (!holdCandidate || !holdReason.trim()) {
@@ -487,16 +522,37 @@ export const CandidatesPage: React.FC = () => {
   const downloadJobDescription = async (candidate: CandidateDto) => {
     try {
       const document = await getCandidateJobDescription(candidate.id);
-      if (!document) {
-        setJdPreview(candidate);
+      if (document) {
+        const url = URL.createObjectURL(document.blob);
+        const link = window.document.createElement('a');
+        link.href = url;
+        link.download = document.name;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         return;
       }
-      const url = URL.createObjectURL(document.blob);
-      const link = window.document.createElement('a');
-      link.href = url;
-      link.download = document.name;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (isEvaluatorAdmin && candidate.jobDescription?.trim()) {
+        const pdfBytes = buildJobDescriptionPdfBytes({
+          candidateName: candidate.name,
+          appliedPosition: candidate.appliedPosition,
+          clientName: candidate.clientName,
+          requiredSkills: [...(candidate.primarySkills || []), ...(candidate.secondarySkills || [])],
+          jobDescription: candidate.jobDescription,
+        });
+        const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const link = window.document.createElement('a');
+        link.href = url;
+        link.download = `${candidate.appliedPosition.replace(/\s+/g, '_') || 'Job'}_Description.pdf`;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return;
+      }
+      if (isEvaluatorAdmin) {
+        showToast('Job Description not available for this candidate.', 'info');
+        return;
+      }
+      setJdPreview(candidate);
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Unable to download the JD document.', 'error');
     }
@@ -746,6 +802,381 @@ export const CandidatesPage: React.FC = () => {
     });
   };
 
+  const formatCandidateSchedule = (r: CandidateDto) =>
+    r.scheduledStart
+      ? formatDateTime(
+          r.scheduledStart,
+          r.market === 'US' ? 'America/New_York' : r.market === 'UK' ? 'Europe/London' : 'Asia/Kolkata'
+        )
+      : 'Date/Time Not Set';
+
+  const openResume = (r: CandidateDto) => {
+    if (r.hasResumeFile) {
+      void downloadResume(r);
+    } else if (r.resumeUrl) {
+      window.open(r.resumeUrl, '_blank', 'noopener,noreferrer');
+    } else {
+      setResumePreview(r);
+    }
+  };
+
+  const teAdminEllipsisSx = {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  } as const;
+
+  const teAdminTooltipSlotProps = {
+    tooltip: {
+      sx: {
+        maxWidth: 360,
+        fontSize: '0.78rem',
+        lineHeight: 1.45,
+        fontWeight: 500,
+        px: 1.25,
+        py: 0.85,
+      },
+    },
+  };
+
+  const evaluatorAdminColumns: ColumnDef<CandidateDto>[] = [
+    {
+      id: 'name',
+      label: 'Candidate Name',
+      sortable: true,
+      sortValue: (r) => r.name,
+      minWidth: 180,
+      render: (r) => (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15, minWidth: 0, maxWidth: '100%' }}>
+          <Avatar
+            sx={{
+              width: 34,
+              height: 34,
+              fontSize: '0.72rem',
+              fontWeight: 700,
+              flexShrink: 0,
+              bgcolor: 'color-mix(in srgb, var(--color-primary) 16%, #fff)',
+              color: 'var(--color-primary)',
+              border: '1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)',
+            }}
+          >
+            {getCandidateInitials(r.name)}
+          </Avatar>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontWeight: 600, fontSize: '0.875rem', lineHeight: 1.3, ...teAdminEllipsisSx }}>
+              {r.name}
+            </Typography>
+            <Typography
+              sx={{
+                display: 'block',
+                color: 'var(--color-text-secondary)',
+                fontSize: '0.72rem',
+                lineHeight: 1.3,
+                ...teAdminEllipsisSx,
+              }}
+            >
+              {r.id}
+            </Typography>
+          </Box>
+        </Box>
+      ),
+    },
+    {
+      id: 'position',
+      label: 'Job Position',
+      sortable: true,
+      sortValue: (r) => r.appliedPosition,
+      minWidth: 150,
+      render: (r) => (
+        <Tooltip title={r.appliedPosition} arrow enterDelay={400} slotProps={teAdminTooltipSlotProps}>
+          <Typography sx={{ fontSize: '0.84rem', fontWeight: 500, lineHeight: 1.35, ...teAdminEllipsisSx }}>
+            {r.appliedPosition || '—'}
+          </Typography>
+        </Tooltip>
+      ),
+    },
+    {
+      id: 'client',
+      label: 'Client',
+      sortable: true,
+      sortValue: (r) => r.clientName,
+      minWidth: 120,
+      render: (r) => (
+        <Tooltip title={r.clientName} arrow enterDelay={400} slotProps={teAdminTooltipSlotProps}>
+          <Typography sx={{ fontSize: '0.84rem', fontWeight: 600, lineHeight: 1.35, ...teAdminEllipsisSx }}>
+            {r.clientName || '—'}
+          </Typography>
+        </Tooltip>
+      ),
+    },
+    {
+      id: 'exp',
+      label: 'Experience',
+      minWidth: 88,
+      render: (r) => (
+        <Typography className="tabular-nums" sx={{ fontWeight: 600, fontSize: '0.84rem' }}>
+          {Number.isFinite(r.requiredExperienceYears) ? `${r.requiredExperienceYears} yrs` : '—'}
+        </Typography>
+      ),
+    },
+    {
+      id: 'skills',
+      label: 'Primary Skills',
+      minWidth: 150,
+      render: (r) => {
+        const skills = r.primarySkills || [];
+        const visible = skills.slice(0, 2);
+        const hidden = Math.max(0, skills.length - visible.length);
+        return (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, maxWidth: '100%' }}>
+            {visible.map((skill) => (
+              <Chip
+                key={skill}
+                size="small"
+                label={skill}
+                sx={{
+                  height: 22,
+                  maxWidth: 100,
+                  fontSize: '0.68rem',
+                  fontWeight: 600,
+                  backgroundColor: 'color-mix(in srgb, #3B82F6 12%, #fff)',
+                  border: '1px solid color-mix(in srgb, #3B82F6 26%, transparent)',
+                  color: 'color-mix(in srgb, #1D4ED8 75%, var(--color-text-primary))',
+                  '& .MuiChip-label': { px: 0.7, overflow: 'hidden', textOverflow: 'ellipsis' },
+                }}
+              />
+            ))}
+            {hidden > 0 && (
+              <Tooltip title={skills.join(', ')} arrow enterDelay={300} slotProps={teAdminTooltipSlotProps}>
+                <Chip
+                  size="small"
+                  label={`+${hidden}`}
+                  sx={{
+                    height: 22,
+                    fontSize: '0.66rem',
+                    fontWeight: 700,
+                    backgroundColor: 'color-mix(in srgb, #3B82F6 8%, #fff)',
+                    border: '1px solid color-mix(in srgb, #3B82F6 20%, transparent)',
+                    color: 'color-mix(in srgb, #1D4ED8 70%, var(--color-text-primary))',
+                    '& .MuiChip-label': { px: 0.65 },
+                  }}
+                />
+              </Tooltip>
+            )}
+            {skills.length === 0 && (
+              <Typography variant="caption" color="text.secondary">—</Typography>
+            )}
+          </Box>
+        );
+      },
+    },
+    {
+      id: 'recruiter',
+      label: 'Recruiter',
+      sortable: true,
+      sortValue: (r) => r.recruiterName || '',
+      minWidth: 110,
+      render: (r) => (
+        <Typography sx={{ fontSize: '0.84rem', fontWeight: 500, ...teAdminEllipsisSx }}>
+          {r.recruiterName || '—'}
+        </Typography>
+      ),
+    },
+    {
+      id: 'interviewDate',
+      label: 'Interview Date',
+      sortable: true,
+      sortValue: (r) => r.scheduledStart || '',
+      minWidth: 140,
+      render: (r) => {
+        const label = r.scheduledStart ? formatCandidateSchedule(r) : 'Not scheduled';
+        return (
+          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.6, minWidth: 0 }}>
+            <CalendarMonthOutlinedIcon
+              sx={{
+                fontSize: 15,
+                mt: '2px',
+                color: r.scheduledStart ? 'var(--color-text-secondary)' : 'var(--color-text-muted)',
+                flexShrink: 0,
+              }}
+            />
+            <Typography
+              sx={{
+                fontSize: '0.78rem',
+                fontWeight: r.scheduledStart ? 600 : 500,
+                color: r.scheduledStart ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
+                lineHeight: 1.35,
+                ...teAdminEllipsisSx,
+              }}
+            >
+              {label}
+            </Typography>
+          </Box>
+        );
+      },
+    },
+    {
+      id: 'status',
+      label: 'Status',
+      minWidth: 118,
+      render: (r) => (
+        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.45, pr: 0.5, maxWidth: '100%' }}>
+          <StatusBadge status={r.evaluationStatus} />
+          {r.submissionHeld && (
+            <Chip
+              size="small"
+              label="Held"
+              sx={{
+                height: 18,
+                fontSize: '0.64rem',
+                fontWeight: 700,
+                backgroundColor: 'var(--color-error-soft)',
+                border: '1px solid var(--color-error-border)',
+                color: 'var(--color-error-text)',
+                '& .MuiChip-label': { px: 0.65 },
+              }}
+            />
+          )}
+        </Box>
+      ),
+    },
+    {
+      id: 'actions',
+      label: 'Actions',
+      align: 'right',
+      minWidth: 248,
+      render: (r) => {
+        const canAssign = canOpenEvaluationAssignment(r);
+        const sharedBtnSx = {
+          flexShrink: 0,
+          height: 30,
+          borderRadius: '8px',
+          fontWeight: 700,
+          fontSize: '0.72rem',
+          textTransform: 'none' as const,
+          whiteSpace: 'nowrap' as const,
+          lineHeight: 1,
+          boxSizing: 'border-box' as const,
+          '& .MuiButton-startIcon': {
+            marginRight: '4px',
+            marginLeft: 0,
+          },
+        };
+        const holdBtnSx = {
+          ...sharedBtnSx,
+          width: 78,
+          minWidth: 78,
+          maxWidth: 78,
+          px: 0.75,
+        };
+        const primaryBtnSx = {
+          ...sharedBtnSx,
+          width: 88,
+          minWidth: 88,
+          maxWidth: 88,
+          px: 0.75,
+        };
+        return (
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: '30px 78px 88px',
+              justifyContent: 'end',
+              alignItems: 'center',
+              columnGap: '8px',
+              width: '100%',
+              minHeight: 32,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Tooltip title="View Resume & JD" arrow>
+              <IconButton
+                size="small"
+                aria-label={`Open documents for ${r.name}`}
+                onClick={() => openCandidateDetailsDrawer(r)}
+                sx={{
+                  width: 30,
+                  height: 30,
+                  p: 0,
+                  flexShrink: 0,
+                  borderRadius: '8px',
+                  border: '1px solid var(--color-border-subtle)',
+                  backgroundColor: '#fff',
+                  color: 'var(--color-text-secondary)',
+                  '&:hover': {
+                    backgroundColor: 'var(--color-primary-soft-bg)',
+                    color: 'var(--color-primary)',
+                  },
+                }}
+              >
+                <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+            </Tooltip>
+
+            {r.submissionHeld ? (
+              <Tooltip title="Release Hold" arrow>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="success"
+                  startIcon={<PlayArrowOutlinedIcon sx={{ fontSize: 15 }} />}
+                  onClick={() => void handleRelease(r)}
+                  sx={holdBtnSx}
+                >
+                  Release
+                </Button>
+              </Tooltip>
+            ) : (
+              <Tooltip title="Hold Submission" arrow>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="error"
+                  startIcon={<PauseCircleOutlinedIcon sx={{ fontSize: 15 }} />}
+                  onClick={() => {
+                    setHoldReason(r.holdReason || '');
+                    setHoldCandidate(r);
+                  }}
+                  sx={holdBtnSx}
+                >
+                  Hold
+                </Button>
+              </Tooltip>
+            )}
+
+            {canAssign ? (
+              <Tooltip title="Open Evaluation Assignment with this candidate" arrow>
+                <Button
+                  size="small"
+                  variant="contained"
+                  startIcon={<HowToRegOutlinedIcon sx={{ fontSize: 15 }} />}
+                  onClick={() => openEvaluationAssignment(r)}
+                  sx={{ ...primaryBtnSx, boxShadow: 'none' }}
+                >
+                  Assign
+                </Button>
+              </Tooltip>
+            ) : (
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => openCandidateProfile(r)}
+                sx={{
+                  ...primaryBtnSx,
+                  borderColor: 'var(--color-border)',
+                  color: 'var(--color-text-primary)',
+                  backgroundColor: '#fff',
+                }}
+              >
+                View
+              </Button>
+            )}
+          </Box>
+        );
+      },
+    },
+  ];
+
   const columns: ColumnDef<CandidateDto>[] = [
     {
       id: 'name',
@@ -828,15 +1259,7 @@ export const CandidatesPage: React.FC = () => {
         r.resumeName ? (
           <Button
             size="small"
-            onClick={() => {
-              if (r.hasResumeFile) {
-                void downloadResume(r);
-              } else if (r.resumeUrl) {
-                window.open(r.resumeUrl, '_blank', 'noopener,noreferrer');
-              } else {
-                setResumePreview(r);
-              }
-            }}
+            onClick={() => openResume(r)}
             sx={{
               p: 0,
               textAlign: 'left',
@@ -868,7 +1291,7 @@ export const CandidatesPage: React.FC = () => {
       label: 'Requested Date & Time',
       render: (r) => (
         <Typography variant="caption" color="text.secondary">
-          {r.scheduledStart ? formatDateTime(r.scheduledStart, r.market === 'US' ? 'America/New_York' : r.market === 'UK' ? 'Europe/London' : 'Asia/Kolkata') : 'Date/Time Not Set'}
+          {formatCandidateSchedule(r)}
         </Typography>
       ),
     },
@@ -962,14 +1385,16 @@ export const CandidatesPage: React.FC = () => {
     },
   ];
 
-  const visibleColumns = columns
-    .filter(({ id }) => isRecruiter
-      ? ['name', 'client', 'candidateExperience', 'resume', 'jd', 'requestedSchedule', 'evaluator', 'status', 'actions'].includes(id)
-      : isAdmin
-        ? id !== 'evaluator' && id !== 'candidateExperience'
-        : id !== 'location' && id !== 'recruiter' && id !== 'jd' && id !== 'candidateExperience')
-    .filter(({ id }) => currentUser?.role !== UserRole.MAIN_ADMIN || id !== 'actions')
-    .map((column) => isRecruiter && column.id === 'jd' ? { ...column, label: 'JD' } : column);
+  const visibleColumns = isEvaluatorAdmin
+    ? evaluatorAdminColumns
+    : columns
+        .filter(({ id }) => isRecruiter
+          ? ['name', 'client', 'candidateExperience', 'resume', 'jd', 'requestedSchedule', 'evaluator', 'status', 'actions'].includes(id)
+          : isAdmin
+            ? id !== 'evaluator' && id !== 'candidateExperience'
+            : id !== 'location' && id !== 'recruiter' && id !== 'jd' && id !== 'candidateExperience')
+        .filter(({ id }) => currentUser?.role !== UserRole.MAIN_ADMIN || id !== 'actions')
+        .map((column) => isRecruiter && column.id === 'jd' ? { ...column, label: 'JD' } : column);
 
   const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
     try {
@@ -1002,91 +1427,216 @@ export const CandidatesPage: React.FC = () => {
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: isEvaluatorAdmin ? 'flex-start' : 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          mb: isEvaluatorAdmin ? 2 : 3,
+          ...(isEvaluatorAdmin
+            ? {
+                p: { xs: 1.75, md: 2 },
+                borderRadius: '14px',
+                border: '1px solid var(--color-border-subtle)',
+                background:
+                  'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
+                boxShadow: 'var(--color-glass-shadow)',
+              }
+            : {}),
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          {isEvaluatorAdmin && (
+            <Typography
+              variant="overline"
+              sx={{
+                color: 'var(--color-success-text)',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                fontSize: '0.68rem',
+              }}
+            >
+              Candidate Operations
+            </Typography>
+          )}
+          <Typography
+            variant="h4"
+            sx={{
+              fontWeight: isEvaluatorAdmin ? 800 : 700,
+              fontSize: { xs: '1.35rem', md: isEvaluatorAdmin ? '1.65rem' : '1.7rem' },
+              letterSpacing: isEvaluatorAdmin ? '-0.025em' : undefined,
+              lineHeight: 1.2,
+            }}
+          >
             {isRecruiter ? 'Candidate Management' : 'Candidate & Technical Requirement Management'}
           </Typography>
-          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            {isRecruiter
-              ? 'Register candidates, upload resumes and job descriptions, and submit technical evaluation requests.'
-              : isAdmin
-                ? 'Review candidate details submitted by recruiters'
-                : 'Register candidates, analyze required skills, and launch evaluator matching'}
-          </Typography>
+          {!isEvaluatorAdmin && (
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', maxWidth: 560 }}>
+              {isRecruiter
+                ? 'Register candidates, upload resumes and job descriptions, and submit technical evaluation requests.'
+                : isAdmin
+                  ? 'Review candidate details submitted by recruiters'
+                  : 'Register candidates, analyze required skills, and launch evaluator matching'}
+            </Typography>
+          )}
         </Box>
 
-<Box sx={{ display: 'flex', gap: 1 }}>
-  {currentUser?.role === UserRole.EVALUATOR_ADMIN && (
-    <ExportMenu onExport={handleExport} disabled={visibleCandidates.length === 0} />
-  )}
-  {canRegisterCandidates && currentUser?.role !== UserRole.MAIN_ADMIN && (
-    <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
-      Add Candidate
-    </Button>
-  )}
-</Box>
-</Box>
+        <Box sx={{ display: 'flex', gap: 1, flexShrink: 0 }}>
+          {isEvaluatorAdmin && (
+            <ExportMenu onExport={handleExport} disabled={visibleCandidates.length === 0} />
+          )}
+          {canRegisterCandidates && (
+            <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
+              Add Candidate
+            </Button>
+          )}
+        </Box>
+      </Box>
 
-<DataTable
-  rows={filteredCandidates}
-  columns={visibleColumns}
-  getRowId={(r) => r.id}
-  searchPlaceholder="Search candidate, client, position, or skillset..."
-  searchFilter={(r, q) =>
-    r.name.toLowerCase().includes(q) ||
-    r.clientName.toLowerCase().includes(q) ||
-    r.appliedPosition.toLowerCase().includes(q) ||
-    (isAdmin && [r.location, r.recruiterName, r.jobDescription, r.resumeName].some((value) => value?.toLowerCase().includes(q))) ||
-    [...r.primarySkills, ...r.secondarySkills].some((s) => s.toLowerCase().includes(q))
-  }
-  onFilteredRowsChange={currentUser?.role === UserRole.EVALUATOR_ADMIN ? setVisibleCandidates : undefined}
-  searchResetKey={isRecruiter ? searchResetKey : undefined}
-  searchQuery={isRecruiter ? candidateSearch : undefined}
-  onSearchQueryChange={isRecruiter ? setCandidateSearch : undefined}
-  toolbarExtras={
-    <Box sx={{ display: 'flex', gap: 1.25 }}>
-      <TextField select size="small" label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} sx={{ minWidth: 180 }}>
-        <MenuItem value="All">All Clients</MenuItem>
-        {clients.map((cl) => (
-          <MenuItem key={cl.id} value={cl.id}><ClientName name={cl.name} /></MenuItem>
-        ))}
-      </TextField>
+      <Box
+        sx={
+          isEvaluatorAdmin
+            ? {
+                '& > .MuiPaper-root': {
+                  border: '1px solid var(--color-border-subtle)',
+                  borderRadius: '16px',
+                  boxShadow: 'var(--color-glass-shadow)',
+                  overflow: 'hidden',
+                },
+                '& .MuiTableContainer-root': {
+                  overflowX: { xs: 'auto', lg: 'hidden' },
+                },
+                '& table': {
+                  width: '100%',
+                  minWidth: { xs: 1180, lg: '100%' },
+                  tableLayout: { lg: 'fixed' },
+                },
+                '& .MuiTableHead .MuiTableCell-root': {
+                  py: '12px !important',
+                  px: '12px !important',
+                  fontSize: '0.7rem !important',
+                  fontWeight: '700 !important',
+                  letterSpacing: '0.04em',
+                  textTransform: 'uppercase',
+                  color: 'var(--color-text-secondary) !important',
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 90%, #3B82F6 4%)',
+                  borderBottom: '1px solid var(--color-border) !important',
+                  whiteSpace: 'nowrap',
+                },
+                '& .MuiTableBody .MuiTableCell-root': {
+                  py: '13px !important',
+                  px: '12px !important',
+                  verticalAlign: 'middle',
+                  borderBottom: '1px solid var(--color-border-subtle) !important',
+                  fontSize: '0.86rem',
+                },
+                // Candidate | Position | Client | Exp | Skills | Recruiter | Interview | Status | Actions
+                '& .MuiTableCell-root:nth-of-type(1)': { width: '14%' },
+                '& .MuiTableCell-root:nth-of-type(2)': { width: '12%' },
+                '& .MuiTableCell-root:nth-of-type(3)': { width: '10%' },
+                '& .MuiTableCell-root:nth-of-type(4)': { width: '6%' },
+                '& .MuiTableCell-root:nth-of-type(5)': { width: '11%' },
+                '& .MuiTableCell-root:nth-of-type(6)': { width: '9%' },
+                '& .MuiTableCell-root:nth-of-type(7)': { width: '11%' },
+                '& .MuiTableCell-root:nth-of-type(8)': { width: '10%', minWidth: 110 },
+                '& .MuiTableCell-root:nth-of-type(9)': { width: '17%', minWidth: 220 },
+                '& .MuiTableCell-root:nth-of-type(8) .MuiChip-root, & .MuiTableCell-root:nth-of-type(8) > *': {
+                  maxWidth: '100%',
+                },
+                '& .MuiTableBody .MuiTableCell-root:nth-of-type(9)': {
+                  whiteSpace: 'nowrap',
+                  overflow: 'visible',
+                },
+                '& .MuiTableBody .MuiTableRow-root': {
+                  height: 64,
+                },
+                '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 45%, transparent)',
+                },
+                '& .MuiTableBody .MuiTableRow-root:hover': {
+                  backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg-hover)) !important',
+                },
+                '& .MuiOutlinedInput-root': {
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--color-bg-subtle)',
+                },
+                '& .MuiTablePagination-root': {
+                  borderTop: '1px solid var(--color-border-subtle)',
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 65%, transparent)',
+                },
+              }
+            : undefined
+        }
+      >
+        <DataTable
+          rows={filteredCandidates}
+          columns={visibleColumns}
+          getRowId={(r) => r.id}
+          searchPlaceholder="Search candidate, client, position, or skillset..."
+          searchFilter={(r, q) =>
+            r.name.toLowerCase().includes(q) ||
+            r.clientName.toLowerCase().includes(q) ||
+            r.appliedPosition.toLowerCase().includes(q) ||
+            (isAdmin && [r.location, r.recruiterName, r.jobDescription, r.resumeName].some((value) => value?.toLowerCase().includes(q))) ||
+            [...r.primarySkills, ...r.secondarySkills].some((s) => s.toLowerCase().includes(q))
+          }
+          onFilteredRowsChange={isEvaluatorAdmin ? setVisibleCandidates : undefined}
+          searchResetKey={isRecruiter ? searchResetKey : undefined}
+          searchQuery={isRecruiter ? candidateSearch : undefined}
+          onSearchQueryChange={isRecruiter ? setCandidateSearch : undefined}
+          toolbarExtras={
+            <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap' }}>
+              <TextField
+                select
+                size="small"
+                label="Client"
+                value={clientFilter}
+                onChange={(e) => setClientFilter(e.target.value)}
+                sx={{ minWidth: isEvaluatorAdmin ? 160 : 180 }}
+              >
+                <MenuItem value="All">All Clients</MenuItem>
+                {clients.map((cl) => (
+                  <MenuItem key={cl.id} value={cl.id}><ClientName name={cl.name} /></MenuItem>
+                ))}
+              </TextField>
 
-      {!isAdmin && (
-        <TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 170 }}>
-          {['All', 'Evaluation Requested', 'Pending Assignment', 'Scheduled', 'In Progress', 'Completed', 'Cancelled'].map((st) => (
-            <MenuItem key={st} value={st}>{st}</MenuItem>
-          ))}
-        </TextField>
-      )}
-      {!isAdmin && (
-        <DateRangeFilter
-          label={isRecruiter ? '' : 'Registration Date'}
-          autoApply={isRecruiter}
-          appliedFrom={appliedFromDate}
-          appliedTo={appliedToDate}
-          clearIcon={isRecruiter ? <AutorenewIcon fontSize="small" /> : undefined}
-          clearTooltip={isRecruiter ? 'Clear filters' : undefined}
-          onApply={(from, to) => {
-            setAppliedFromDate(from);
-            setAppliedToDate(to);
-          }}
-          onClear={() => {
-            setAppliedFromDate('');
-            setAppliedToDate('');
-            if (isRecruiter) {
-              setClientFilter('All');
-              setStatusFilter('All');
-              setCandidateSearch('');
-              setSearchResetKey((currentKey) => currentKey + 1);
-            }
-          }}
+              {!isAdmin && (
+                <TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 170 }}>
+                  {['All', 'Evaluation Requested', 'Pending Assignment', 'Scheduled', 'In Progress', 'Completed', 'Cancelled'].map((st) => (
+                    <MenuItem key={st} value={st}>{st}</MenuItem>
+                  ))}
+                </TextField>
+              )}
+              {!isAdmin && (
+                <DateRangeFilter
+                  label={isRecruiter ? '' : 'Registration Date'}
+                  autoApply={isRecruiter}
+                  appliedFrom={appliedFromDate}
+                  appliedTo={appliedToDate}
+                  clearIcon={isRecruiter ? <AutorenewIcon fontSize="small" /> : undefined}
+                  clearTooltip={isRecruiter ? 'Clear filters' : undefined}
+                  onApply={(from, to) => {
+                    setAppliedFromDate(from);
+                    setAppliedToDate(to);
+                  }}
+                  onClear={() => {
+                    setAppliedFromDate('');
+                    setAppliedToDate('');
+                    if (isRecruiter) {
+                      setClientFilter('All');
+                      setStatusFilter('All');
+                      setCandidateSearch('');
+                      setSearchResetKey((currentKey) => currentKey + 1);
+                    }
+                  }}
+                />
+              )}
+            </Box>
+          }
         />
-      )}
-    </Box>
-  }
-/>
+      </Box>
 
 {/* Resume Preview Dialog - Upstream change */}
 <Dialog
@@ -1447,6 +1997,16 @@ export const CandidatesPage: React.FC = () => {
           </DialogActions>
         </form>
       </Dialog>
+
+      {isEvaluatorAdmin && (
+        <>
+          <TeAdminCandidateDetailsDrawer
+            open={Boolean(detailsCandidate)}
+            candidate={detailsCandidate}
+            onClose={() => setDetailsCandidate(null)}
+          />
+        </>
+      )}
     </PageTransition>
   );
 };

@@ -86,6 +86,7 @@ export interface User {
   lastActive: string;
   mfaEnabled: boolean;
   permissions: PermissionMatrixEntry[];
+  evaluatorId?: string | null;
 }
 
 export interface Department {
@@ -658,6 +659,10 @@ export interface EvaluatorRecommendationDto {
   department: string;
   timezone: string;
   availabilityStatus: EvaluatorAvailabilityStatus;
+  /** Present when matching engine returns profile-level experience. */
+  overallExperienceYears?: number;
+  /** Present when matching engine returns profile-level expertise. */
+  expertiseLevel?: string;
   totalScore: number;
   skillMatchScore: number;
   experienceScore: number;

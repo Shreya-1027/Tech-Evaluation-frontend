@@ -48,6 +48,10 @@ import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, InterviewDto, ShiftDa
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { useShiftMasterStore } from '../../services/shiftMasterStorage';
 import { RecruiterAvailabilityGrid } from './RecruiterAvailabilityGrid';
+import {
+  AvailabilitySlotSelection,
+  TeAdminAssignFromAvailabilityDialog,
+} from './TeAdminAssignFromAvailabilityDialog';
 
 const ALL_DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -77,9 +81,14 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const [shiftMaster] = useShiftMasterStore();
 
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
+  const isTechEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
+  const selfEvaluatorId = isTechEvaluatorAdmin
+    ? (evaluatorId || currentUser?.evaluatorId || (currentUser?.id === 'USR-03' ? 'EV-ADMIN' : null))
+    : null;
 
   const [evaluators, setEvaluators] = useState<EvaluatorProfileDto[]>([]);
   const [interviews, setInterviews] = useState<InterviewDto[]>([]);
+  const [assignSlot, setAssignSlot] = useState<AvailabilitySlotSelection | null>(null);
   const [selectedEvaluatorId, setSelectedEvaluatorId] = useState<string>(
     searchParams.get('evaluatorId') || evaluatorId || ''
   );
@@ -465,22 +474,82 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: isTechEvaluatorAdmin ? 'flex-start' : 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          mb: isTechEvaluatorAdmin ? 2 : 2.5,
+          ...(isTechEvaluatorAdmin
+            ? {
+                p: { xs: 1.75, md: 2 },
+                borderRadius: '14px',
+                border: '1px solid var(--color-border-subtle)',
+                background:
+                  'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
+                boxShadow: 'var(--color-glass-shadow)',
+              }
+            : {}),
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          {isTechEvaluatorAdmin && (
+            <Typography
+              variant="overline"
+              sx={{
+                color: 'var(--color-success-text)',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                fontSize: '0.68rem',
+              }}
+            >
+              Availability Management
+            </Typography>
+          )}
+          <Typography
+            variant="h4"
+            sx={{
+              fontWeight: isTechEvaluatorAdmin ? 800 : 700,
+              fontSize: { xs: '1.35rem', md: isTechEvaluatorAdmin ? '1.65rem' : '1.7rem' },
+              letterSpacing: isTechEvaluatorAdmin ? '-0.025em' : undefined,
+              lineHeight: 1.2,
+            }}
+          >
             {isAdmin ? 'Evaluator Availability Management' : 'My Availability & Working Hours'}
           </Typography>
-          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Configure working days, hours, available slots, blocked windows, leave periods, and holidays with automatic buffer synchronization
-          </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setSlotModalOpen(true)} disabled={!activeEvaluator}>
-          Add Slot / Leave / Block
-        </Button>
+        {!isTechEvaluatorAdmin && (
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setSlotModalOpen(true)} disabled={!activeEvaluator}>
+            Add Slot / Leave / Block
+          </Button>
+        )}
       </Box>
 
       {/* Controls Strip */}
-      <Paper sx={{ p: 2, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
+      <Paper
+        sx={{
+          p: isTechEvaluatorAdmin ? { xs: 1.5, md: 1.75 } : 2,
+          mb: isTechEvaluatorAdmin ? 2 : 2.5,
+          border: isTechEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+          borderRadius: isTechEvaluatorAdmin ? '16px' : '10px',
+          boxShadow: isTechEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+          background: isTechEvaluatorAdmin ? 'var(--color-bg-card)' : undefined,
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: isTechEvaluatorAdmin ? 1.5 : 2,
+          alignItems: 'center',
+          ...(isTechEvaluatorAdmin
+            ? {
+                '& .MuiOutlinedInput-root': {
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--color-bg-subtle)',
+                },
+              }
+            : {}),
+        }}
+      >
         {isAdmin && (
           <TextField
             select
@@ -540,20 +609,35 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           }}
         />
 
-        <Button variant="contained" startIcon={<SaveOutlinedIcon />} onClick={handleSaveWeeklySchedule} disabled={!activeEvaluator}>
-          Save Working Schedule
-        </Button>
+        {!isTechEvaluatorAdmin && (
+          <Button variant="contained" startIcon={<SaveOutlinedIcon />} onClick={handleSaveWeeklySchedule} disabled={!activeEvaluator}>
+            Save Working Schedule
+          </Button>
+        )}
       </Paper>
 
       {availabilityStatus === 'Unavailable' && (
-        <Alert severity="warning" sx={{ mb: 2.5, borderRadius: '8px' }}>
+        <Alert severity="warning" sx={{ mb: isTechEvaluatorAdmin ? 2 : 2.5, borderRadius: isTechEvaluatorAdmin ? '10px' : '8px' }}>
           This evaluator is marked <strong>Unavailable</strong> and will be automatically excluded from intelligent evaluator recommendations until marked Available.
         </Alert>
       )}
 
       {/* Same evaluator hour-slot grid recruiters use — same list APIs / live evaluator state */}
       {isAdmin && (
-        <Box sx={{ mb: 3 }}>
+        <Box
+          sx={{
+            mb: isTechEvaluatorAdmin ? 2 : 3,
+            ...(isTechEvaluatorAdmin
+              ? {
+                  '& > .MuiPaper-root, & > .MuiBox-root > .MuiPaper-root': {
+                    border: '1px solid var(--color-border-subtle)',
+                    borderRadius: '16px',
+                    boxShadow: 'var(--color-glass-shadow)',
+                  },
+                }
+              : {}),
+          }}
+        >
           <RecruiterAvailabilityGrid
             evaluators={evaluators}
             interviews={interviews}
@@ -562,6 +646,10 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             toDate={appliedToDate}
             onSelectAvailableSlot={(selectedAvailability) => {
               setSelectedEvaluatorId(selectedAvailability.evaluatorId);
+              if (isTechEvaluatorAdmin) {
+                setAssignSlot(selectedAvailability);
+                return;
+              }
               showToast(
                 `Focused ${selectedAvailability.evaluatorName} · ${selectedAvailability.date} ${selectedAvailability.startTime}–${selectedAvailability.endTime}`,
                 'info'
@@ -571,6 +659,21 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
         </Box>
       )}
 
+      {isTechEvaluatorAdmin && (
+        <TeAdminAssignFromAvailabilityDialog
+          open={Boolean(assignSlot)}
+          slot={assignSlot}
+          evaluator={evaluators.find((item) => item.id === assignSlot?.evaluatorId) || null}
+          selfEvaluatorId={selfEvaluatorId}
+          onClose={() => setAssignSlot(null)}
+          onAssigned={async () => {
+            setAssignSlot(null);
+            await loadAll();
+          }}
+        />
+      )}
+
+      {!isTechEvaluatorAdmin && (
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.1fr 1.3fr' }, gap: 2.5, mb: 3 }}>
         {/* Weekly Working Hours */}
         <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
@@ -740,7 +843,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           </Box>
         </Paper>
       </Box>
+      )}
 
+      {!isTechEvaluatorAdmin && (
       <Drawer
         anchor="right"
         open={Boolean(selectedCalendarEvent)}
@@ -839,8 +944,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           </Box>
         )}
       </Drawer>
+      )}
 
-      {/* Slot & Leave List */}
+      {!isTechEvaluatorAdmin && (
       <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
           Configured Slots, Blocked Times, Leave & Reserved Interviews
@@ -905,7 +1011,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           </Table>
         </TableContainer>
       </Paper>
+      )}
 
+      {!isTechEvaluatorAdmin && (
       <Dialog open={slotModalOpen} onClose={() => setSlotModalOpen(false)} maxWidth="xs" fullWidth>
         <form onSubmit={handleAddSlot}>
           <DialogTitle sx={{ fontWeight: 700 }}>Add Availability / Block / Leave</DialogTitle>
@@ -955,6 +1063,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           </DialogActions>
         </form>
       </Dialog>
+      )}
     </PageTransition>
   );
 };

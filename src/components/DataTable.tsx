@@ -93,10 +93,11 @@ export function DataTable<T>({
   }, [searchResetKey, onSearchQueryChange]);
 
   const filteredRows = useMemo(() => {
+    const safeRows = Array.isArray(rows) ? rows : [];
     const q = query.trim().toLowerCase();
-    let list = rows;
+    let list = safeRows;
     if (q && searchFilter) {
-      list = rows.filter((r) => searchFilter(r, q));
+      list = safeRows.filter((r) => searchFilter(r, q));
     }
     if (sortCol) {
       const colDef = columns.find((c) => c.id === sortCol);
@@ -120,7 +121,7 @@ export function DataTable<T>({
 
   const pagedRows = useMemo(() => {
     const start = page * rowsPerPage;
-    return filteredRows.slice(start, start + rowsPerPage);
+    return (filteredRows || []).slice(start, start + rowsPerPage);
   }, [filteredRows, page, rowsPerPage]);
 
   const handleSort = (colId: string) => {

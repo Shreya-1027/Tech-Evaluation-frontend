@@ -434,60 +434,126 @@ export const EvaluatorInterviewsView: React.FC = () => {
 
   return (
     <PageTransition>
-<Box
-  sx={{
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 2,
-    mb: 2.5,
-  }}
->
-  <Box>
-    <Typography
-      variant="h4"
-      sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}
-    >
-      Interviews
-    </Typography>
+      <Box
+        sx={
+          isEvaluatorAdmin
+            ? {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 0,
+                '& .MuiOutlinedInput-root': {
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--color-bg-subtle)',
+                },
+              }
+            : undefined
+        }
+      >
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: isEvaluatorAdmin ? 'flex-start' : 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          mb: isEvaluatorAdmin ? 2 : 2.5,
+          ...(isEvaluatorAdmin
+            ? {
+                p: { xs: 1.75, md: 2 },
+                borderRadius: '14px',
+                border: '1px solid var(--color-border-subtle)',
+                background:
+                  'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
+                boxShadow: 'var(--color-glass-shadow)',
+              }
+            : {}),
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          {isEvaluatorAdmin && (
+            <Typography
+              variant="overline"
+              sx={{
+                color: 'var(--color-success-text)',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                fontSize: '0.68rem',
+              }}
+            >
+              Interview Operations
+            </Typography>
+          )}
+          <Typography
+            variant="h4"
+            sx={{
+              fontWeight: isEvaluatorAdmin ? 800 : 700,
+              fontSize: { xs: '1.35rem', md: isEvaluatorAdmin ? '1.65rem' : '1.7rem' },
+              letterSpacing: isEvaluatorAdmin ? '-0.025em' : undefined,
+              lineHeight: 1.2,
+            }}
+          >
+            Interviews
+          </Typography>
 
-    <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-      {isEvaluatorAdmin
-        ? 'Track interview completion separately from Admin Evaluation Sheet and Feedback Form submissions'
-        : 'Candidates grouped by Scheduled for Today, Pending, Completed, and Incomplete Interviews'}
-    </Typography>
-  </Box>
+          {!isEvaluatorAdmin && (
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+              Candidates grouped by Scheduled for Today, Pending, Completed, and Incomplete Interviews
+            </Typography>
+          )}
+        </Box>
 
-  <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-    <DateRangeFilter
-      autoApply
-      label="Interview Date"
-      appliedFrom={appliedFromDate}
-      appliedTo={appliedToDate}
-      onApply={(from, to) => {
-        setAppliedFromDate(from);
-        setAppliedToDate(to);
-      }}
-      onClear={() => {
-        setAppliedFromDate('');
-        setAppliedToDate('');
-      }}
-    />
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: isEvaluatorAdmin ? 1.25 : 1, flexShrink: 0 }}>
+          <DateRangeFilter
+            autoApply
+            label="Interview Date"
+            appliedFrom={appliedFromDate}
+            appliedTo={appliedToDate}
+            onApply={(from, to) => {
+              setAppliedFromDate(from);
+              setAppliedToDate(to);
+            }}
+            onClear={() => {
+              setAppliedFromDate('');
+              setAppliedToDate('');
+            }}
+          />
 
-    {currentUser?.role === UserRole.EVALUATOR_ADMIN && (
-      <ExportMenu
-        onExport={handleExport}
-        disabled={tabList.length === 0}
-      />
-    )}
-  </Box>
-</Box>
-    
+          {isEvaluatorAdmin && (
+            <ExportMenu
+              onExport={handleExport}
+              disabled={tabList.length === 0}
+            />
+          )}
+        </Box>
+      </Box>
 
       {/* 4 Category Tabs */}
-      <Paper sx={{ mb: 2.5, px: 1, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Tabs value={activeTab} onChange={(_, v) => setActiveTab(v)} variant="scrollable" scrollButtons="auto">
+      <Paper
+        sx={{
+          mb: 2.5,
+          px: isEvaluatorAdmin ? 1.25 : 1,
+          border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+          borderRadius: isEvaluatorAdmin ? '16px' : '10px',
+          boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+          overflow: 'hidden',
+        }}
+      >
+        <Tabs
+          value={activeTab}
+          onChange={(_, v) => setActiveTab(v)}
+          variant="scrollable"
+          scrollButtons="auto"
+          sx={{
+            minHeight: isEvaluatorAdmin ? 44 : undefined,
+            '& .MuiTab-root': {
+              minHeight: isEvaluatorAdmin ? 44 : undefined,
+              px: isEvaluatorAdmin ? 2.25 : undefined,
+              textTransform: 'none',
+              fontWeight: 700,
+              fontSize: isEvaluatorAdmin ? '0.875rem' : undefined,
+            },
+          }}
+        >
           <Tab value="today" label={`Scheduled for Today (${buckets.today.length})`} />
           <Tab value="pending" label={`Pending (${buckets.pending.length})`} />
           <Tab value="completed" label={`Completed (${buckets.completed.length})`} />
@@ -496,7 +562,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
       </Paper>
 
       {isEvaluatorAdmin && activeTab === 'completed' && (
-        <Box sx={{ mb: 2 }}>
+        <Box sx={{ mb: 2.5 }}>
           <Box
             sx={{
               display: 'grid',
@@ -523,10 +589,14 @@ export const EvaluatorInterviewsView: React.FC = () => {
                     p: 1.5,
                     textAlign: 'left',
                     cursor: 'pointer',
-                    border: selected ? '1px solid var(--color-primary)' : '1px solid var(--color-border)',
-                    borderRadius: '10px',
-                    background: selected ? 'var(--color-primary-soft-bg)' : 'var(--color-card-gloss)',
-                    boxShadow: 'none',
+                    border: selected
+                      ? '1px solid color-mix(in srgb, var(--color-primary) 55%, var(--color-border))'
+                      : '1px solid var(--color-border-subtle)',
+                    borderRadius: '12px',
+                    background: selected
+                      ? 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))'
+                      : 'var(--color-card-gloss)',
+                    boxShadow: 'var(--color-glass-shadow)',
                   }}
                 >
                   <Typography variant="h5" sx={{ fontWeight: 800, color: 'var(--color-primary)', lineHeight: 1 }}>
@@ -539,7 +609,15 @@ export const EvaluatorInterviewsView: React.FC = () => {
               );
             })}
           </Box>
-          <Paper sx={{ p: 1.25, border: '1px solid var(--color-border)', borderRadius: '10px', background: 'var(--color-card-gloss)' }}>
+          <Paper
+            sx={{
+              p: 1.25,
+              border: '1px solid var(--color-border-subtle)',
+              borderRadius: '16px',
+              background: 'var(--color-card-gloss)',
+              boxShadow: 'var(--color-glass-shadow)',
+            }}
+          >
             <Tabs
               value={completedFormFilter}
               onChange={(_, value) => setCompletedFormFilter(value as CompletedFormFilter)}
@@ -573,7 +651,47 @@ export const EvaluatorInterviewsView: React.FC = () => {
       )}
 
       {/* Simple Row-by-Row Candidate Table */}
-      <TableContainer component={Paper} sx={{ border: '1px solid var(--color-border)', borderRadius: '10px', overflowX: 'auto' }}>
+      <TableContainer
+        component={Paper}
+        sx={{
+          border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+          borderRadius: isEvaluatorAdmin ? '16px' : '10px',
+          boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+          overflowX: 'auto',
+          ...(isEvaluatorAdmin
+            ? {
+                '& .MuiTableHead .MuiTableCell-root': {
+                  py: '12px !important',
+                  px: '12px !important',
+                  fontSize: '0.7rem !important',
+                  fontWeight: '700 !important',
+                  letterSpacing: '0.04em',
+                  textTransform: 'uppercase',
+                  color: 'var(--color-text-secondary) !important',
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 90%, #3B82F6 4%)',
+                  borderBottom: '1px solid var(--color-border) !important',
+                  whiteSpace: 'nowrap',
+                },
+                '& .MuiTableBody .MuiTableCell-root': {
+                  py: '13px !important',
+                  px: '12px !important',
+                  verticalAlign: 'middle',
+                  borderBottom: '1px solid var(--color-border-subtle) !important',
+                  fontSize: '0.86rem',
+                },
+                '& .MuiTableBody .MuiTableRow-root': {
+                  height: 64,
+                },
+                '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 45%, transparent)',
+                },
+                '& .MuiTableBody .MuiTableRow-root:hover': {
+                  backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg-hover)) !important',
+                },
+              }
+            : {}),
+        }}
+      >
         <Table sx={{ minWidth: isEvaluatorAdmin && activeTab === 'completed' ? 980 : 720 }}>
           <TableHead>
             <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
@@ -721,6 +839,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
           </TableBody>
         </Table>
       </TableContainer>
+      </Box>
 
       {/* View Details Dialog */}
       <Dialog
@@ -897,7 +1016,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                   </Box>
                   <TranscriptsPage
                     embeddedInterviewId={activeInterview.id}
-                    allowAdminEditing={currentUser?.role === UserRole.EVALUATOR_ADMIN}
+                    allowAdminEditing={false}
                   />
                 </AccordionDetails>
               </Accordion>

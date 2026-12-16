@@ -199,7 +199,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
     const leave = availability.find((item) => ['leave', 'holiday'].includes(item.slotType) && slotMatches(item));
     if (leave) return { state: 'Leave', detail: `${leave.title || 'Leave'}${leave.reason ? `: ${leave.reason}` : ''}.` };
     const blocked = availability.find((item) => item.slotType === 'unavailable' && slotMatches(item));
-    if (blocked) return { state: 'Blocked', detail: `${blocked.title || 'Blocked'}${blocked.reason ? `: ${blocked.reason}` : ''}.` };
+    if (blocked) return { state: 'Busy', detail: `${blocked.title || 'Unavailable'}${blocked.reason ? `: ${blocked.reason}` : ''}.` };
     const reserved = availability.find((item) => item.slotType === 'booked' && slotMatches(item));
     if (reserved) return { state: 'Busy', detail: `${reserved.title || 'Reserved evaluation slot'}.` };
 
@@ -211,8 +211,12 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
     });
     if (booking) return { state: 'Busy', detail: `${booking.candidateName} · ${booking.appliedPosition} · ${booking.status}.` };
 
-    if (openWindows.length && !fullyInsideOpenWindow) return { state: 'Blocked', detail: 'This full hour is outside the evaluator’s open availability windows.' };
-    if (evaluator.availabilityStatus === 'Unavailable') return { state: 'Blocked', detail: 'Evaluator is marked unavailable.' };
+    if (openWindows.length && !fullyInsideOpenWindow) {
+      return { state: 'Not Applicable', detail: 'This full hour is outside the evaluator’s open availability windows.' };
+    }
+    if (evaluator.availabilityStatus === 'Unavailable') {
+      return { state: 'Busy', detail: 'Evaluator is marked unavailable.' };
+    }
     if (evaluator.availabilityStatus === 'Busy') return { state: 'Busy', detail: 'Evaluator is marked busy.' };
     return { state: 'Available', detail: 'Available for the full one-hour slot.' };
   };
@@ -342,7 +346,19 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
         </Box>
 
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
-          {(Object.keys(STATUS_STYLE) as AvailabilityState[]).map((status) => <Chip key={status} size="small" label={status} sx={{ backgroundColor: STATUS_STYLE[status].bg, color: STATUS_STYLE[status].color, border: `1px solid ${STATUS_STYLE[status].border}`, fontWeight: 600 }} />)}
+          {(['Available', 'Busy', 'Break', 'Leave', 'Not Applicable'] as AvailabilityState[]).map((status) => (
+            <Chip
+              key={status}
+              size="small"
+              label={status}
+              sx={{
+                backgroundColor: STATUS_STYLE[status].bg,
+                color: STATUS_STYLE[status].color,
+                border: `1px solid ${STATUS_STYLE[status].border}`,
+                fontWeight: 600,
+              }}
+            />
+          ))}
         </Box>
 
         {evaluatorsWithShifts.length === 0 ? <Box sx={{ py: 5, textAlign: 'center', color: 'var(--color-text-secondary)' }}>No evaluator availability records are available.</Box> : view === 'month' ? (

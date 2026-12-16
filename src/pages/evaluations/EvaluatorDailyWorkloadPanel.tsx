@@ -74,13 +74,55 @@ type WorkloadSummary = {
   evaluatorsAtCapacity: number;
 };
 
-const SUMMARY_CARDS: Array<{ key: keyof WorkloadSummary; label: string; hint: string }> = [
-  { key: 'totalActiveEvaluators', label: 'Total Active Evaluators', hint: 'Active evaluator profiles' },
-  { key: 'candidatesScheduledToday', label: 'Candidates Scheduled', hint: 'In selected period' },
-  { key: 'interviewsCompletedToday', label: 'Interviews Completed', hint: 'Excludes incomplete/cancelled' },
-  { key: 'interviewsPendingToday', label: 'Interviews Pending', hint: 'Scheduled / in progress' },
-  { key: 'unassignedCandidates', label: 'Unassigned Candidates', hint: 'Awaiting evaluator assignment' },
-  { key: 'evaluatorsAtCapacity', label: 'Evaluators at Capacity', hint: 'At or over daily max' },
+const SUMMARY_CARDS: Array<{
+  key: keyof WorkloadSummary;
+  label: string;
+  hint: string;
+  accent: string;
+  soft: string;
+}> = [
+  {
+    key: 'totalActiveEvaluators',
+    label: 'Total Active Evaluators',
+    hint: 'Active evaluator profiles',
+    accent: 'var(--color-primary)',
+    soft: 'color-mix(in srgb, var(--color-primary) 8%, #fff)',
+  },
+  {
+    key: 'candidatesScheduledToday',
+    label: 'Candidates Scheduled',
+    hint: 'In selected period',
+    accent: '#2563EB',
+    soft: 'color-mix(in srgb, #2563EB 8%, #fff)',
+  },
+  {
+    key: 'interviewsCompletedToday',
+    label: 'Interviews Completed',
+    hint: 'Excludes incomplete/cancelled',
+    accent: '#15803D',
+    soft: 'color-mix(in srgb, #15803D 8%, #fff)',
+  },
+  {
+    key: 'interviewsPendingToday',
+    label: 'Interviews Pending',
+    hint: 'Scheduled / in progress',
+    accent: '#B45309',
+    soft: 'color-mix(in srgb, #F59E0B 10%, #fff)',
+  },
+  {
+    key: 'unassignedCandidates',
+    label: 'Unassigned Candidates',
+    hint: 'Awaiting evaluator assignment',
+    accent: '#C2410C',
+    soft: 'color-mix(in srgb, #F97316 10%, #fff)',
+  },
+  {
+    key: 'evaluatorsAtCapacity',
+    label: 'Evaluators at Capacity',
+    hint: 'At or over daily max',
+    accent: '#7C3AED',
+    soft: 'color-mix(in srgb, #8B5CF6 9%, #fff)',
+  },
 ];
 
 const STATUS_OPTIONS = [
@@ -95,7 +137,7 @@ const STATUS_OPTIONS = [
   'Upcoming',
 ];
 
-export const EvaluatorDailyWorkloadPanel: React.FC = () => {
+export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({ hideTitle = false }) => {
   const { showToast } = useToast();
   const defaultTz = 'Asia/Kolkata';
   const [range, setRange] = useState<WorkloadRange>('today');
@@ -131,12 +173,38 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
         skill: skillFilter.trim() || undefined,
         search: search.trim() || undefined,
       });
-      setSummary(res.summary);
-      setEvaluators(res.evaluators);
-      setRangeLabel(res.rangeLabel);
+      const nextEvaluators = Array.isArray(res.evaluators)
+        ? res.evaluators.map((row) => ({
+            ...row,
+            primarySkills: Array.isArray(row.primarySkills) ? row.primarySkills : [],
+            schedule: Array.isArray(row.schedule) ? row.schedule : [],
+            totalAssignedCandidates: row.totalAssignedCandidates ?? 0,
+            assignedNotScheduled: row.assignedNotScheduled ?? 0,
+            scheduledToday: row.scheduledToday ?? 0,
+            completedToday: row.completedToday ?? 0,
+            pendingToday: row.pendingToday ?? 0,
+            inProgressToday: row.inProgressToday ?? 0,
+            upcomingInterviews: row.upcomingInterviews ?? 0,
+            remainingCapacity: row.remainingCapacity ?? 0,
+            maxInterviewsPerDay: row.maxInterviewsPerDay ?? 0,
+            atCapacity: Boolean(row.atCapacity),
+          }))
+        : [];
+      setSummary(
+        res.summary || {
+          totalActiveEvaluators: 0,
+          candidatesScheduledToday: 0,
+          interviewsCompletedToday: 0,
+          interviewsPendingToday: 0,
+          unassignedCandidates: 0,
+          evaluatorsAtCapacity: 0,
+        }
+      );
+      setEvaluators(nextEvaluators);
+      setRangeLabel(res.rangeLabel || 'Today');
       setSelectedEvaluator((prev) => {
         if (!prev) return null;
-        return res.evaluators.find((row) => row.evaluatorId === prev.evaluatorId) || null;
+        return nextEvaluators.find((row) => row.evaluatorId === prev.evaluatorId) || null;
       });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load evaluator workload', 'error');
@@ -191,11 +259,24 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
       minWidth: 180,
       render: (row) => (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-          {row.primarySkills.length === 0 ? (
+          {(row.primarySkills || []).length === 0 ? (
             <Typography variant="caption" color="text.secondary">—</Typography>
           ) : (
-            row.primarySkills.map((skill) => (
-              <Chip key={skill} size="small" label={skill} sx={{ height: 22, fontSize: '0.7rem' }} />
+            (row.primarySkills || []).map((skill) => (
+              <Chip
+                key={skill}
+                size="small"
+                label={skill}
+                sx={{
+                  height: 22,
+                  fontSize: '0.7rem',
+                  fontWeight: 600,
+                  bgcolor: 'color-mix(in srgb, var(--color-primary) 7%, #F8FAF9)',
+                  border: '1px solid color-mix(in srgb, var(--color-primary) 16%, var(--color-border-subtle))',
+                  color: 'color-mix(in srgb, var(--color-primary) 55%, var(--color-text-primary))',
+                  '& .MuiChip-label': { px: 0.7 },
+                }}
+              />
             ))
           )}
         </Box>
@@ -222,7 +303,11 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
       align: 'center',
       sortable: true,
       sortValue: (row) => row.scheduledToday,
-      render: (row) => <Typography variant="body2" sx={{ fontWeight: 700 }}>{row.scheduledToday}</Typography>,
+      render: (row) => (
+        <Typography variant="body2" sx={{ fontWeight: 700, color: row.scheduledToday > 0 ? '#2563EB' : 'inherit' }}>
+          {row.scheduledToday}
+        </Typography>
+      ),
     },
     {
       id: 'completed',
@@ -230,7 +315,11 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
       align: 'center',
       sortable: true,
       sortValue: (row) => row.completedToday,
-      render: (row) => <Typography variant="body2" sx={{ fontWeight: 700, color: 'var(--color-success-text)' }}>{row.completedToday}</Typography>,
+      render: (row) => (
+        <Typography variant="body2" sx={{ fontWeight: 700, color: row.completedToday > 0 ? '#15803D' : 'var(--color-text-secondary)' }}>
+          {row.completedToday}
+        </Typography>
+      ),
     },
     {
       id: 'pending',
@@ -238,7 +327,11 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
       align: 'center',
       sortable: true,
       sortValue: (row) => row.pendingToday,
-      render: (row) => <Typography variant="body2" sx={{ fontWeight: 700, color: 'var(--color-pending-text)' }}>{row.pendingToday}</Typography>,
+      render: (row) => (
+        <Typography variant="body2" sx={{ fontWeight: 700, color: row.pendingToday > 0 ? '#B45309' : 'var(--color-text-secondary)' }}>
+          {row.pendingToday}
+        </Typography>
+      ),
     },
     {
       id: 'upcoming',
@@ -246,7 +339,11 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
       align: 'center',
       sortable: true,
       sortValue: (row) => row.upcomingInterviews,
-      render: (row) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.upcomingInterviews}</Typography>,
+      render: (row) => (
+        <Typography variant="body2" sx={{ fontWeight: 600, color: row.upcomingInterviews > 0 ? '#0F766E' : 'var(--color-text-secondary)' }}>
+          {row.upcomingInterviews}
+        </Typography>
+      ),
     },
     {
       id: 'capacity',
@@ -254,13 +351,30 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
       minWidth: 120,
       render: (row) => (
         <Box>
-          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+          <Typography
+            variant="body2"
+            sx={{ fontWeight: 700, color: row.atCapacity ? '#B45309' : 'color-mix(in srgb, var(--color-primary) 70%, var(--color-text-primary))' }}
+          >
             {row.remainingCapacity} left
           </Typography>
           <Typography variant="caption" color="text.secondary">
             {row.scheduledToday}/{row.maxInterviewsPerDay} used
           </Typography>
-          {row.atCapacity && <Chip size="small" color="warning" label="At capacity" sx={{ mt: 0.5, height: 20, fontSize: '0.65rem' }} />}
+          {row.atCapacity && (
+            <Chip
+              size="small"
+              label="At capacity"
+              sx={{
+                mt: 0.5,
+                height: 20,
+                fontSize: '0.65rem',
+                fontWeight: 700,
+                bgcolor: 'color-mix(in srgb, #F59E0B 14%, #fff)',
+                border: '1px solid color-mix(in srgb, #F59E0B 35%, transparent)',
+                color: '#B45309',
+              }}
+            />
+          )}
         </Box>
       ),
     },
@@ -282,6 +396,18 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
             event.stopPropagation();
             setSelectedEvaluator(row);
           }}
+          sx={{
+            textTransform: 'none',
+            fontWeight: 700,
+            borderRadius: '8px',
+            borderColor: 'color-mix(in srgb, var(--color-primary) 28%, var(--color-border))',
+            color: 'var(--color-primary)',
+            bgcolor: 'color-mix(in srgb, var(--color-primary) 5%, #fff)',
+            '&:hover': {
+              borderColor: 'var(--color-primary)',
+              bgcolor: 'color-mix(in srgb, var(--color-primary) 10%, #fff)',
+            },
+          }}
         >
           View Details
         </Button>
@@ -291,38 +417,78 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-      <Box>
-        <Typography variant="h6" sx={{ fontWeight: 700 }}>Evaluator Daily Workload & Candidate Schedule</Typography>
-        <Typography variant="caption" color="text.secondary">
-          Centralized view of assigned candidates, period schedules, completed work, and remaining capacity. Counts come from live assignment and interview records ({rangeLabel}).
-        </Typography>
-      </Box>
+      {!hideTitle && (
+        <Box>
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>Evaluator Daily Workload & Candidate Schedule</Typography>
+        </Box>
+      )}
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)', xl: 'repeat(6, 1fr)' }, gap: 1.25 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)', xl: 'repeat(6, 1fr)' }, gap: 1.5 }}>
         {SUMMARY_CARDS.map((card) => (
           <Paper
             key={card.key}
             variant="outlined"
-            sx={{ p: 1.5, borderRadius: '10px', backgroundColor: 'var(--color-bg-subtle)', borderColor: 'var(--color-border)' }}
+            sx={{
+              p: 2,
+              borderRadius: '14px',
+              background: `linear-gradient(165deg, ${card.soft} 0%, #fff 72%)`,
+              borderColor: `color-mix(in srgb, ${card.accent} 18%, var(--color-border-subtle))`,
+              boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+            }}
           >
-            <Typography variant="h5" sx={{ fontWeight: 800, color: 'var(--color-primary)', lineHeight: 1.1 }}>
+            <Typography variant="h5" sx={{ fontWeight: 800, color: card.accent, lineHeight: 1.1 }}>
               {summary?.[card.key] ?? (loading ? '—' : 0)}
             </Typography>
-            <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mt: 0.5 }}>{card.label}</Typography>
-            <Typography variant="caption" color="text.secondary">{card.hint}</Typography>
+            <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mt: 0.6, color: 'var(--color-text-primary)' }}>
+              {card.label}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>{card.hint}</Typography>
           </Paper>
         ))}
       </Box>
 
-      <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mb: 1.5 }}>
+      <Paper
+        sx={{
+          p: 2,
+          border: '1px solid var(--color-border-subtle)',
+          borderRadius: '16px',
+          background: 'linear-gradient(180deg, color-mix(in srgb, var(--color-primary) 3%, #fff) 0%, #fff 48%)',
+          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+          '& .MuiOutlinedInput-root': {
+            borderRadius: '10px',
+            backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, #fff)',
+          },
+        }}
+      >
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, alignItems: 'center', mb: 2 }}>
           {([
             ['today', 'Today'],
             ['tomorrow', 'Tomorrow'],
             ['week', 'This Week'],
             ['custom', 'Custom'],
           ] as Array<[WorkloadRange, string]>).map(([value, label]) => (
-            <Button key={value} size="small" variant={range === value ? 'contained' : 'outlined'} onClick={() => setRange(value)}>
+            <Button
+              key={value}
+              size="small"
+              variant={range === value ? 'contained' : 'outlined'}
+              onClick={() => setRange(value)}
+              sx={{
+                textTransform: 'none',
+                fontWeight: 700,
+                borderRadius: '8px',
+                ...(range === value
+                  ? { boxShadow: 'none' }
+                  : {
+                      borderColor: 'var(--color-border)',
+                      color: 'var(--color-text-secondary)',
+                      bgcolor: '#fff',
+                      '&:hover': {
+                        borderColor: 'color-mix(in srgb, var(--color-primary) 35%, var(--color-border))',
+                        bgcolor: 'color-mix(in srgb, var(--color-primary) 5%, #fff)',
+                      },
+                    }),
+              }}
+            >
               {label}
             </Button>
           ))}
@@ -334,7 +500,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
           )}
         </Box>
 
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(6, minmax(0, 1fr))' }, gap: 1.25 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(6, minmax(0, 1fr))' }, gap: 1.5 }}>
           <TextField size="small" label="Search" placeholder="Evaluator, employee ID, candidate..." value={search} onChange={(event) => setSearch(event.target.value)} />
           <TextField select size="small" label="Evaluator" value={evaluatorFilter} onChange={(event) => setEvaluatorFilter(event.target.value)}>
             <MenuItem value="All">All Evaluators</MenuItem>
@@ -359,15 +525,33 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
       </Paper>
 
       {summary && summary.unassignedCandidates > 0 && (
-        <Alert severity="info" sx={{ borderRadius: '8px' }}>
+        <Alert
+          severity="warning"
+          sx={{
+            borderRadius: '12px',
+            py: 1.25,
+            bgcolor: 'color-mix(in srgb, #F59E0B 10%, #fff)',
+            border: '1px solid color-mix(in srgb, #F59E0B 28%, var(--color-border))',
+            color: 'var(--color-text-primary)',
+            '& .MuiAlert-icon': { color: '#B45309' },
+          }}
+        >
           {summary.unassignedCandidates} candidate{summary.unassignedCandidates === 1 ? '' : 's'} awaiting evaluator assignment. Use Evaluator Recommendation & Assignment to assign them — this view does not change assignments.
         </Alert>
       )}
 
-      <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Box sx={{ mb: 1.5 }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Evaluator-wise Workload</Typography>
-          <Typography variant="caption" color="text.secondary">
+      <Paper
+        sx={{
+          p: { xs: 2, md: 2.5 },
+          border: '1px solid var(--color-border-subtle)',
+          borderRadius: '16px',
+          background: '#fff',
+          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+        }}
+      >
+        <Box sx={{ mb: 2 }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 800, letterSpacing: '-0.02em' }}>Evaluator-wise Workload</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.4 }}>
             One row per active evaluator for {rangeLabel}. Cancelled interviews are excluded from pending and completed counts.
           </Typography>
         </Box>
@@ -378,9 +562,9 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
             getRowId={(row) => row.evaluatorId}
             searchPlaceholder="Search evaluator name or employee ID..."
             searchFilter={(row, query) =>
-              row.evaluatorName.toLowerCase().includes(query) ||
-              row.employeeId.toLowerCase().includes(query) ||
-              row.primarySkills.some((skill) => skill.toLowerCase().includes(query))
+              (row.evaluatorName || '').toLowerCase().includes(query) ||
+              (row.employeeId || '').toLowerCase().includes(query) ||
+              (row.primarySkills || []).some((skill) => skill.toLowerCase().includes(query))
             }
             defaultRowsPerPage={8}
             onRowClick={(row) => setSelectedEvaluator(row)}
@@ -412,11 +596,11 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
                 ))}
               </Box>
 
-              {selectedEvaluator.schedule.length === 0 ? (
+              {(selectedEvaluator.schedule || []).length === 0 ? (
                 <Alert severity="info">No candidate interviews in this period for the selected evaluator.</Alert>
               ) : (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                  {selectedEvaluator.schedule.map((item) => (
+                  {(selectedEvaluator.schedule || []).map((item) => (
                     <Paper
                       key={item.interviewId}
                       variant="outlined"

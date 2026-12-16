@@ -102,6 +102,7 @@ export function getStatusVisual(status: string): {
         dot: 'var(--color-success)',
       };
     case 'Report Generated':
+    case 'Generated':
     case 'Scheduled':
     case 'Assigned':
     case 'Feedback Submitted':
@@ -113,6 +114,13 @@ export function getStatusVisual(status: string): {
         text: 'var(--color-primary)',
         border: 'var(--color-primary-soft-border)',
         dot: 'var(--color-primary)',
+      };
+    case 'Forwarded to Recruiter':
+      return {
+        bg: 'var(--color-success-soft)',
+        text: 'var(--color-success-text)',
+        border: 'var(--color-success-border)',
+        dot: 'var(--color-success)',
       };
     case 'Evaluation Requested':
     case 'Pending Assignment':

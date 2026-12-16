@@ -1109,12 +1109,52 @@ export const SchedulingCalendarPage: React.FC = () => {
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: isEvaluatorAdmin ? 'flex-start' : 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          mb: isEvaluatorAdmin ? 2 : 2.5,
+          ...(isEvaluatorAdmin
+            ? {
+                p: { xs: 1.75, md: 2 },
+                borderRadius: '14px',
+                border: '1px solid var(--color-border-subtle)',
+                background:
+                  'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
+                boxShadow: 'var(--color-glass-shadow)',
+              }
+            : {}),
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          {isEvaluatorAdmin && (
+            <Typography
+              variant="overline"
+              sx={{
+                color: 'var(--color-success-text)',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                fontSize: '0.68rem',
+              }}
+            >
+              Calendar Operations
+            </Typography>
+          )}
+          <Typography
+            variant="h4"
+            sx={{
+              fontWeight: isEvaluatorAdmin ? 800 : 700,
+              fontSize: { xs: '1.35rem', md: isEvaluatorAdmin ? '1.65rem' : '1.7rem' },
+              letterSpacing: isEvaluatorAdmin ? '-0.025em' : undefined,
+              lineHeight: 1.2,
+            }}
+          >
             {isEvaluator ? 'Calendar' : isEvaluatorAdmin ? 'Calendar Management' : 'All Evaluator Calendars'}
           </Typography>
-          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+          {!isEvaluatorAdmin && <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             {isEvaluator
               ? evaluatorProfile
                 ? `Shift: ${evaluatorProfile.shiftName} · ${formatTime12h(evaluatorProfile.workingHoursStart)} – ${formatTime12h(evaluatorProfile.workingHoursEnd)}${
@@ -1125,10 +1165,8 @@ export const SchedulingCalendarPage: React.FC = () => {
                       : ''
                   }`
                 : 'View your assigned shift schedule and allotted interviews'
-              : isEvaluatorAdmin
-                ? 'Technical Evaluator calendar view — day, week, and month schedules with interviews, buffers, and availability across evaluators'
-                : 'Consolidated and individual evaluator schedules with client names, buffer periods, and conflict visibility'}
-          </Typography>
+              : 'Consolidated and individual evaluator schedules with client names, buffer periods, and conflict visibility'}
+          </Typography>}
         </Box>
         {isEvaluator ? (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, alignItems: 'center' }}>
@@ -1151,7 +1189,7 @@ export const SchedulingCalendarPage: React.FC = () => {
             </Button>
           </Box>
         ) : (
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, alignItems: 'center' }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, alignItems: 'center', flexShrink: 0 }}>
             <Button variant="outlined" onClick={() => setShowBufferAndAvailability((v) => !v)}>
               {showBufferAndAvailability ? 'Hide Buffers & Availability' : 'Show Buffers & Availability'}
             </Button>
@@ -1160,7 +1198,24 @@ export const SchedulingCalendarPage: React.FC = () => {
       </Box>
 
       {/* Filters & Status Legend */}
-      <Paper sx={{ p: 2, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+      <Paper
+        sx={{
+          p: isEvaluatorAdmin ? { xs: 1.5, md: 1.75 } : 2,
+          mb: isEvaluatorAdmin ? 2 : 2.5,
+          border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+          borderRadius: isEvaluatorAdmin ? '16px' : '10px',
+          boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+          background: isEvaluatorAdmin ? 'var(--color-bg-card)' : undefined,
+          ...(isEvaluatorAdmin
+            ? {
+                '& .MuiOutlinedInput-root': {
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--color-bg-subtle)',
+                },
+              }
+            : {}),
+        }}
+      >
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 1.75 }}>
           {isAdmin && (
             <TextField
@@ -1302,16 +1357,18 @@ export const SchedulingCalendarPage: React.FC = () => {
         sx={{
           display: 'grid',
           gridTemplateColumns: isEvaluator ? { xs: '1fr', lg: '1fr 350px' } : '1fr',
-          gap: 2.5,
+          gap: isEvaluatorAdmin ? 2 : 2.5,
           alignItems: 'start',
         }}
       >
         <Paper
           sx={{
-            p: 2,
+            p: isEvaluatorAdmin ? { xs: 1.5, md: 1.75 } : 2,
             minWidth: 0,
-            border: '1px solid var(--color-border)',
-            borderRadius: '10px',
+            border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+            borderRadius: isEvaluatorAdmin ? '16px' : '10px',
+            boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+            background: isEvaluatorAdmin ? 'var(--color-bg-card)' : undefined,
             '& .selected-eval-day': {
               backgroundColor: 'var(--color-primary-soft-bg) !important',
             },

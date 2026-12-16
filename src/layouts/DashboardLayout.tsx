@@ -156,6 +156,17 @@ export const DashboardLayout: React.FC = () => {
   const navigate = useNavigate();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const isTeAdminRefinedShell =
+    location.pathname.startsWith('/dashboard')
+    || location.pathname.startsWith('/evaluators')
+    || location.pathname.startsWith('/candidates')
+    || location.pathname.startsWith('/matching')
+    || location.pathname.startsWith('/availability')
+    || location.pathname.startsWith('/calendar')
+    || location.pathname.startsWith('/interviews')
+    || location.pathname.startsWith('/feedback-review')
+    || location.pathname.startsWith('/reports')
+    || location.pathname.startsWith('/audit-logs');
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -553,7 +564,28 @@ export const DashboardLayout: React.FC = () => {
         </Box>
 
         {/* Page Main Content */}
-        <Box component="main" sx={{ flex: 1, p: { xs: 2, sm: 2.5, lg: 3 }, minWidth: 0, width: '100%' }}>
+        <Box
+          component="main"
+          sx={{
+            flex: 1,
+            // TE Admin refined pages: same balanced gutters as Candidate Management.
+            ...(currentUser?.role === UserRole.EVALUATOR_ADMIN && isTeAdminRefinedShell
+              ? {
+                  pt: { xs: 2, sm: 2.5 },
+                  pb: { xs: 2.5, sm: 3 },
+                  pl: { xs: 2, sm: 2.25 },
+                  pr: { xs: 2, sm: 2.75 },
+                  maxWidth: 1680,
+                  mx: 0,
+                }
+              : {
+                  p: { xs: 2, sm: 3 },
+                  maxWidth: 1520,
+                  mx: 'auto',
+                }),
+            width: '100%',
+          }}
+        >
           <Outlet />
         </Box>
         </Box>

@@ -409,21 +409,19 @@ React.useEffect(() => {
               ))}
             </Box>
           )}
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-            {isEvaluatorAdmin
-              ? data.adminEvaluationStatus === 'Submitted' && data.adminFeedbackStatus === 'Submitted'
-                ? 'Interview completed. Both Admin Evaluation Sheet and Feedback Form are submitted. Review continues in Evaluation Review & Approval.'
-                : 'Interview completion is separate from form completion. Submit the pending Evaluation Sheet and/or Feedback Form below — submissions are saved independently from evaluator records.'
-              : isSubmittedToAdmin
-              ? 'Evaluation submission has been sent to the Technical Evaluator Admin.'
-              : data.completionOutcome === 'Incomplete'
-              ? 'Next step: Submit Feedback with incomplete interview details (or request reschedule).'
-              : data.candidateDecision === 'Selected'
-              ? 'Next step: Fill & submit Technical Evaluation Sheet to the Tech Evaluator Admin.'
-              : data.candidateDecision === 'Rejected'
-              ? 'Next step: Submit Feedback to the Tech Evaluator Admin.'
-              : 'Next steps: Fill Technical Evaluation Sheet (if selected) or Submit Feedback.'}
-          </Typography>
+          {!isEvaluatorAdmin && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+              {isSubmittedToAdmin
+                ? 'Evaluation submission has been sent to the Technical Evaluator Admin.'
+                : data.completionOutcome === 'Incomplete'
+                ? 'Next step: Submit Feedback with incomplete interview details (or request reschedule).'
+                : data.candidateDecision === 'Selected'
+                ? 'Next step: Fill & submit Technical Evaluation Sheet to the Tech Evaluator Admin.'
+                : data.candidateDecision === 'Rejected'
+                ? 'Next step: Submit Feedback to the Tech Evaluator Admin.'
+                : 'Next steps: Fill Technical Evaluation Sheet (if selected) or Submit Feedback.'}
+            </Typography>
+          )}
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
             {isEvaluatorAdmin ? (
               <>

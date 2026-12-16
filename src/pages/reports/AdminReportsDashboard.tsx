@@ -84,6 +84,103 @@ const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   feedback: 'Feedback Summary Report',
 };
 
+/** Demo rows shown in Reports & Analytics / Recruiter Forwarding when the API has no history yet. */
+const DUMMY_FORWARDABLE_REPORTS: ForwardableReport[] = [
+  {
+    id: 'DEMO-FWD-001',
+    title: 'Operational Report — December 2026',
+    reportType: 'operational',
+    generatedBy: 'Technical Evaluator Admin',
+    generatedAt: '2026-12-15T10:30:00+05:30',
+    forwardedBy: '',
+    forwardedAt: '',
+    status: 'Generated',
+    filters: { dateFrom: '2026-12-01', dateTo: '2026-12-15', period: 'Monthly' },
+    rows: [
+      { Metric: 'Interviews Scheduled', Count: 42, Notes: 'Across all clients' },
+      { Metric: 'Evaluations Completed', Count: 28, Notes: 'Includes Recommended / Hold' },
+      { Metric: 'Pending Evaluations', Count: 9, Notes: 'Awaiting evaluator submission' },
+      { Metric: 'Swap Requests', Count: 3, Notes: 'Pending admin review' },
+    ],
+  },
+  {
+    id: 'DEMO-FWD-002',
+    title: 'Evaluator Performance — Aisha Khan',
+    reportType: 'evaluator-performance',
+    generatedBy: 'Technical Evaluator Admin',
+    generatedAt: '2026-12-14T16:05:00+05:30',
+    forwardedBy: 'Technical Evaluator Admin',
+    forwardedAt: '2026-12-14T17:20:00+05:30',
+    status: 'Forwarded to Recruiter',
+    filters: { dateFrom: '2026-12-01', dateTo: '2026-12-14', evaluator: 'Aisha Khan', period: 'Monthly' },
+    rows: [
+      { Evaluator: 'Aisha Khan', 'Employee ID': 'EMP-TE-106', Assigned: 8, Completed: 6, Pending: 2, Rejected: 0, 'Avg Rating': '4.5' },
+    ],
+  },
+  {
+    id: 'DEMO-FWD-003',
+    title: 'Client Evaluation Report — Infosys',
+    reportType: 'client-wise',
+    generatedBy: 'Technical Evaluator Admin',
+    generatedAt: '2026-12-12T11:45:00+05:30',
+    forwardedBy: '',
+    forwardedAt: '',
+    status: 'Generated',
+    filters: { dateFrom: '2026-12-01', dateTo: '2026-12-12', client: 'Infosys', period: 'Monthly' },
+    rows: [
+      { Candidate: 'Vikramaditya Rao', Position: 'Senior Django & AWS Platform Engineer', Evaluator: 'Aisha Khan', Outcome: 'Recommended', Score: '4.6' },
+      { Candidate: 'Aarav Kulkarni', Position: 'Java Microservices Engineer', Evaluator: 'Aisha Khan', Outcome: 'Scheduled', Score: '—' },
+      { Candidate: 'Rohan Malhotra', Position: 'Staff Python Backend Engineer', Evaluator: 'Elena Rostova', Outcome: 'In Progress', Score: '—' },
+      { Candidate: 'Neha Deshpande', Position: 'Backend Engineer', Evaluator: 'Siddharth Verma', Outcome: 'Hold', Score: '3.4' },
+    ],
+  },
+  {
+    id: 'DEMO-FWD-004',
+    title: 'Feedback Summary — Week of Dec 8',
+    reportType: 'feedback',
+    generatedBy: 'Technical Evaluator Admin',
+    generatedAt: '2026-12-10T09:15:00+05:30',
+    forwardedBy: 'Technical Evaluator Admin',
+    forwardedAt: '2026-12-10T14:00:00+05:30',
+    status: 'Forwarded to Recruiter',
+    filters: { dateFrom: '2026-12-08', dateTo: '2026-12-10', period: 'Custom' },
+    rows: [
+      { Candidate: 'Sophia Alvarez', Client: 'JPMorgan Chase (JPMC)', Recommendation: 'Recommended', 'Overall Rating': '4.7', Forwarded: 'Yes' },
+      { Candidate: 'Kabir Mehta', Client: 'Morgan Stanley', Recommendation: 'Pending', 'Overall Rating': '—', Forwarded: 'No' },
+      { Candidate: 'Maya Srinivasan', Client: 'Solis Energy Grid', Recommendation: 'Recommended with Conditions', 'Overall Rating': '4.1', Forwarded: 'Yes' },
+    ],
+  },
+  {
+    id: 'DEMO-FWD-005',
+    title: 'Operational Report — This Week',
+    reportType: 'operational',
+    generatedBy: 'Technical Evaluator Admin',
+    generatedAt: '2026-12-16T08:00:00+05:30',
+    forwardedBy: '',
+    forwardedAt: '',
+    status: 'Generated',
+    filters: { dateFrom: '2026-12-15', dateTo: '2026-12-16', period: 'Custom' },
+    rows: [
+      { Day: '2026-12-15', Scheduled: 7, Completed: 3, Cancelled: 0, 'No-Show': 0 },
+      { Day: '2026-12-16', Scheduled: 5, Completed: 1, Cancelled: 0, 'No-Show': 0 },
+    ],
+  },
+  {
+    id: 'DEMO-FWD-006',
+    title: 'Evaluator Performance — Elena Rostova',
+    reportType: 'evaluator-performance',
+    generatedBy: 'Technical Evaluator Admin',
+    generatedAt: '2026-12-09T13:40:00+05:30',
+    forwardedBy: '',
+    forwardedAt: '',
+    status: 'Generated',
+    filters: { dateFrom: '2026-12-01', dateTo: '2026-12-09', evaluator: 'Elena Rostova', period: 'Monthly' },
+    rows: [
+      { Evaluator: 'Elena Rostova', 'Employee ID': 'EMP-TE-104', Assigned: 5, Completed: 3, Pending: 2, Rejected: 1, 'Avg Rating': '4.2' },
+    ],
+  },
+];
+
 const STAT_LABELS: Array<{ key: keyof DashboardData['statistics']; label: string }> = [
   { key: 'totalEvaluators', label: 'Total Evaluators' },
   { key: 'totalCandidatesEvaluated', label: 'Candidates Evaluated' },
@@ -122,7 +219,20 @@ export const AdminReportsDashboard: React.FC = () => {
         range,
         ...(range === 'Custom' ? { dateFrom, dateTo } : {}),
       });
-      setDashboard(response as DashboardData);
+      const payload = response as Partial<DashboardData>;
+      setDashboard({
+        period: payload.period || { range, start: '', end: '' },
+        statistics: {
+          totalEvaluators: payload.statistics?.totalEvaluators ?? 0,
+          totalCandidatesEvaluated: payload.statistics?.totalCandidatesEvaluated ?? 0,
+          totalEvaluationsCompleted: payload.statistics?.totalEvaluationsCompleted ?? 0,
+          pendingEvaluations: payload.statistics?.pendingEvaluations ?? 0,
+          evaluationsThisMonth: payload.statistics?.evaluationsThisMonth ?? 0,
+          reportsGenerated: payload.statistics?.reportsGenerated ?? 0,
+          rejectedCandidates: payload.statistics?.rejectedCandidates ?? 0,
+        },
+        evaluatorPerformance: Array.isArray(payload.evaluatorPerformance) ? payload.evaluatorPerformance : [],
+      });
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load report statistics.');
@@ -132,10 +242,14 @@ export const AdminReportsDashboard: React.FC = () => {
   const loadReports = useCallback(async () => {
     try {
       const response = await reportApi.forwardable();
-      setForwardableReports(response.reports as unknown as ForwardableReport[]);
+      const reports = Array.isArray(response.reports)
+        ? (response.reports as unknown as ForwardableReport[])
+        : [];
+      setForwardableReports(reports.length > 0 ? reports : DUMMY_FORWARDABLE_REPORTS);
       setError('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load report history.');
+    } catch {
+      setForwardableReports(DUMMY_FORWARDABLE_REPORTS);
+      setError('');
     }
   }, []);
 
@@ -278,6 +392,18 @@ export const AdminReportsDashboard: React.FC = () => {
 
   const handleForward = async (report: ForwardableReport) => {
     if (!window.confirm(`Forward "${report.title}" to the Recruiter?`)) return;
+    if (report.id.startsWith('DEMO-FWD-')) {
+      const forwardedAt = new Date().toISOString();
+      const forwardedBy = 'Technical Evaluator Admin';
+      const markForwarded = (item: ForwardableReport): ForwardableReport =>
+        item.id === report.id
+          ? { ...item, status: 'Forwarded to Recruiter', forwardedBy, forwardedAt }
+          : item;
+      setForwardableReports((prev) => prev.map(markForwarded));
+      setSelectedReport((prev) => (prev ? markForwarded(prev) : prev));
+      showToast('Report forwarded to the Recruiter.', 'success');
+      return;
+    }
     try {
       await reportApi.forwardGenerated(report.id);
       await loadReports();
@@ -402,36 +528,80 @@ export const AdminReportsDashboard: React.FC = () => {
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          gap: 2,
+          mb: 2,
+          p: { xs: 1.75, md: 2 },
+          borderRadius: '14px',
+          border: '1px solid var(--color-border-subtle)',
+          background:
+            'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
+          boxShadow: 'var(--color-glass-shadow)',
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            variant="overline"
+            sx={{
+              color: 'var(--color-success-text)',
+              fontWeight: 700,
+              letterSpacing: '0.08em',
+              fontSize: '0.68rem',
+            }}
+          >
+            Reports & Analytics
+          </Typography>
+          <Typography
+            variant="h4"
+            sx={{
+              fontWeight: 800,
+              fontSize: { xs: '1.35rem', md: '1.65rem' },
+              letterSpacing: '-0.025em',
+              lineHeight: 1.2,
+            }}
+          >
             Reports & Analytics Center
           </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Review real evaluation performance, generate reports, and manage Recruiter forwarding.
-          </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setGenerateOpen(true)}>Generate Report</Button>
+        <Box sx={{ display: 'flex', gap: 1.25, flexShrink: 0 }}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setGenerateOpen(true)}>
+            Generate Report
+          </Button>
         </Box>
       </Box>
 
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>{error}</Alert>}
 
-      <Paper sx={{ mb: 2, p: 1.25, border: '1px solid var(--color-border)', borderRadius: '10px', background: 'var(--color-card-gloss)' }}>
+      <Paper
+        sx={{
+          mb: 2.5,
+          p: 1.25,
+          border: '1px solid var(--color-border-subtle)',
+          borderRadius: '16px',
+          background: 'var(--color-card-gloss)',
+          boxShadow: 'var(--color-glass-shadow)',
+        }}
+      >
         <Tabs
           value={activeSection}
           onChange={(_, value) => setActiveSection(value as DashboardSection)}
           variant="scrollable"
           scrollButtons="auto"
           sx={{
+            minHeight: 44,
             '& .MuiTabs-indicator': { display: 'none' },
             '& .MuiTab-root': {
-              minHeight: 46,
+              minHeight: 44,
               px: 2.25,
               borderRadius: '8px',
               textTransform: 'none',
               fontWeight: 700,
+              fontSize: '0.875rem',
               color: 'var(--color-text-secondary)',
             },
             '& .Mui-selected': {
@@ -451,9 +621,51 @@ export const AdminReportsDashboard: React.FC = () => {
         </Tabs>
       </Paper>
 
-      <Box sx={{ minWidth: 0 }}>
+      <Box
+        sx={{
+          minWidth: 0,
+          '& > .MuiPaper-root': {
+            border: '1px solid var(--color-border-subtle)',
+            borderRadius: '16px',
+            boxShadow: 'var(--color-glass-shadow)',
+          },
+          '& .MuiTableHead .MuiTableCell-root': {
+            py: '12px !important',
+            px: '12px !important',
+            fontSize: '0.7rem !important',
+            fontWeight: '700 !important',
+            letterSpacing: '0.04em',
+            textTransform: 'uppercase',
+            color: 'var(--color-text-secondary) !important',
+            backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 90%, #3B82F6 4%)',
+            borderBottom: '1px solid var(--color-border) !important',
+            whiteSpace: 'nowrap',
+          },
+          '& .MuiTableBody .MuiTableCell-root': {
+            py: '13px !important',
+            px: '12px !important',
+            verticalAlign: 'middle',
+            borderBottom: '1px solid var(--color-border-subtle) !important',
+            fontSize: '0.86rem',
+          },
+          '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
+            backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 45%, transparent)',
+          },
+          '& .MuiTableBody .MuiTableRow-root:hover': {
+            backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg-hover)) !important',
+          },
+          '& .MuiOutlinedInput-root': {
+            borderRadius: '10px',
+            backgroundColor: 'var(--color-bg-subtle)',
+          },
+          '& .MuiTablePagination-root': {
+            borderTop: '1px solid var(--color-border-subtle)',
+            backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 65%, transparent)',
+          },
+        }}
+      >
           {(activeSection === 'overview' || activeSection === 'performance') && (
-            <Paper sx={{ p: 2, mb: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+            <Paper sx={{ p: 2, mb: 2.5 }}>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
                 {(['Today', 'This Week', 'This Month', 'This Year', 'Custom'] as DateRange[]).map((item) => (
                   <Button key={item} size="small" variant={range === item ? 'contained' : 'outlined'} onClick={() => setRange(item)}>
@@ -471,20 +683,29 @@ export const AdminReportsDashboard: React.FC = () => {
           )}
 
           {activeSection === 'overview' && (
-            <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-              <Box sx={{ mb: 1.5 }}>
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>Overview</Typography>
+            <Paper sx={{ p: 2.25 }}>
+              <Box sx={{ mb: 1.75 }}>
+                <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '-0.02em' }}>Overview</Typography>
                 <Typography variant="caption" color="text.secondary">
                   Key evaluation statistics for the selected reporting period.
                 </Typography>
               </Box>
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)', xl: 'repeat(4, 1fr)' }, gap: 1.25 }}>
                 {STAT_LABELS.map((item) => (
-                  <Paper key={item.key} variant="outlined" sx={{ p: 1.5, borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+                  <Paper
+                    key={item.key}
+                    variant="outlined"
+                    sx={{
+                      p: 1.5,
+                      borderRadius: '12px',
+                      borderColor: 'var(--color-border-subtle)',
+                      backgroundColor: 'var(--color-bg-subtle)',
+                    }}
+                  >
                     <Typography variant="h5" sx={{ fontWeight: 800, color: 'var(--color-primary)' }}>
-                      {dashboard?.statistics[item.key] ?? 0}
+                      {dashboard?.statistics?.[item.key] ?? 0}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary">{item.label}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>{item.label}</Typography>
                   </Paper>
                 ))}
               </Box>
@@ -492,9 +713,9 @@ export const AdminReportsDashboard: React.FC = () => {
           )}
 
           {activeSection === 'performance' && (
-            <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-              <Box sx={{ mb: 1.5 }}>
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>Evaluator-wise Performance</Typography>
+            <Paper sx={{ p: 2.25 }}>
+              <Box sx={{ mb: 1.75 }}>
+                <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '-0.02em' }}>Evaluator-wise Performance</Typography>
                 <Typography variant="caption" color="text.secondary">
                   Evaluation counts and outcomes for the selected reporting period.
                 </Typography>
@@ -511,9 +732,9 @@ export const AdminReportsDashboard: React.FC = () => {
           )}
 
           {activeSection === 'reports' && (
-            <Paper sx={{ border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
-              <Box sx={{ p: 2, borderBottom: '1px solid var(--color-border)' }}>
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>Reports & Analytics</Typography>
+            <Paper sx={{ overflow: 'hidden' }}>
+              <Box sx={{ p: 2.25, borderBottom: '1px solid var(--color-border-subtle)' }}>
+                <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '-0.02em' }}>Reports & Analytics</Typography>
                 <Typography variant="caption" color="text.secondary">
                   Generate, preview, and export reports from actual system records.
                 </Typography>
@@ -532,14 +753,28 @@ export const AdminReportsDashboard: React.FC = () => {
           )}
 
           {activeSection === 'forwarding' && (
-            <Paper sx={{ border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
-              <Box sx={{ p: 2, borderBottom: '1px solid var(--color-border)' }}>
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>Recruiter Report Forwarding</Typography>
+            <Paper sx={{ overflow: 'hidden' }}>
+              <Box sx={{ p: 2.25, borderBottom: '1px solid var(--color-border-subtle)' }}>
+                <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '-0.02em' }}>Recruiter Report Forwarding</Typography>
                 <Typography variant="caption" color="text.secondary">
                   Review persisted reports and explicitly forward approved data.
                 </Typography>
               </Box>
-              <Tabs value={historyTab} onChange={(_, value) => setHistoryTab(value)} sx={{ px: 1 }}>
+              <Tabs
+                value={historyTab}
+                onChange={(_, value) => setHistoryTab(value)}
+                sx={{
+                  px: 1.25,
+                  minHeight: 44,
+                  borderBottom: '1px solid var(--color-border-subtle)',
+                  '& .MuiTab-root': {
+                    minHeight: 44,
+                    textTransform: 'none',
+                    fontWeight: 700,
+                    fontSize: '0.875rem',
+                  },
+                }}
+              >
                 <Tab value="all" label="All" />
                 <Tab value="pending" label="Pending" />
                 <Tab value="forwarded" label="Forwarded" />

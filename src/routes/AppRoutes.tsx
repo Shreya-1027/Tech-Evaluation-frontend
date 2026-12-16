@@ -60,6 +60,28 @@ const InterviewWorkspaceRoute: React.FC = () => {
   return <InterviewWorkspacePage />;
 };
 
+const CandidateProfileViewRoute: React.FC = () => {
+  const { isAuthenticated, currentUser, sessionExpired, hasPermission } = useAuth();
+
+  if (sessionExpired) {
+    return <Navigate to="/session-expired" replace />;
+  }
+  if (!isAuthenticated || !currentUser) {
+    return <Navigate to="/login" replace />;
+  }
+
+  // TE Admin opens this from Candidates "View" — view-only; Edit stays gated in-page.
+  if (currentUser.role === UserRole.EVALUATOR_ADMIN) {
+    return <RecruiterCandidateProfilePage />;
+  }
+
+  if (!canAccessRoute(routePermissions['/candidates/:id/profile'] ?? [], hasPermission)) {
+    return <UnauthorizedPage />;
+  }
+
+  return <RecruiterCandidateProfilePage />;
+};
+
 const ProtectedRoute: React.FC<{
   allowedRoles?: UserRole[];
   requiredPermissions?: Requirement[];
@@ -121,14 +143,7 @@ export const AppRoutes: React.FC = () => {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="candidates/:id/profile"
-          element={
-            <ProtectedRoute requiredPermissions={routePermissions['/candidates/:id/profile']}>
-              <RecruiterCandidateProfilePage />
-            </ProtectedRoute>
-          }
-        />
+        <Route path="candidates/:id/profile" element={<CandidateProfileViewRoute />} />
 
         {/* Evaluators, Skillsets & Availability */}
         <Route

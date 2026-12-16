@@ -22,17 +22,22 @@ import {
   TableFooter,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
 import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
+import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined';
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
-import { TechEvaluationSheetRecord } from '../../types';
+import { TechEvaluationSheetRecord, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { formatDateOnly } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
@@ -47,7 +52,9 @@ interface FeedbackReviewPageProps {
 }
 
 export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approvalsOnly = false }) => {
+  const { currentUser } = useAuth();
   const { showToast } = useToast();
+  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
 
   const [statusFilter, setStatusFilter] = useState(approvalsOnly ? 'Pending Review' : 'All');
   const [submittedSheets, setSubmittedSheets] = useState<TechEvaluationSheetRecord[]>([]);
@@ -63,6 +70,12 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   const [sectionTab, setSectionTab] = useState<'sheets' | 'feedback'>('sheets');
   const [visibleSubmittedSheets, setVisibleSubmittedSheets] = useState<TechEvaluationSheetRecord[]>([]);
   const [visibleSubmittedFeedback, setVisibleSubmittedFeedback] = useState<Array<Record<string, unknown>>>([]);
+  const [forwardTarget, setForwardTarget] = useState<
+    | { kind: 'sheet'; sheet: TechEvaluationSheetRecord }
+    | { kind: 'feedback'; record: Record<string, unknown> }
+    | null
+  >(null);
+  const [forwarding, setForwarding] = useState(false);
 
   useEffect(() => {
     void feedbackApi.listSheets()
@@ -294,28 +307,52 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
     }
   };
 
-  const forwardSheet = async (sheet: TechEvaluationSheetRecord) => {
-    if (!window.confirm(`Forward the approved evaluation sheet for ${sheet.candidateName} to the Recruiter?`)) return;
-    try {
-      await feedbackApi.forwardSheet(sheet.id);
-      const refreshed = await feedbackApi.listSheets();
-      setSubmittedSheets(refreshed.sheets as unknown as TechEvaluationSheetRecord[]);
-      setSelectedSheet((refreshed.sheets.find((item) => String(item.id) === sheet.id) as unknown as TechEvaluationSheetRecord | undefined) || sheet);
-      const history = await feedbackApi.sheetHistory(sheet.id); setSheetHistory(history);
-      showToast('Evaluation sheet forwarded to the Recruiter.', 'success');
-    } catch (err) { showToast(err instanceof Error ? err.message : 'Unable to forward evaluation sheet.', 'error'); }
+  const requestForwardSheet = (sheet: TechEvaluationSheetRecord) => {
+    setForwardTarget({ kind: 'sheet', sheet });
   };
 
-  const forwardFeedback = async (record: Record<string, unknown>) => {
-    if (!window.confirm(`Forward approved feedback for ${String(record.candidateName)} to the Recruiter?`)) return;
+  const requestForwardFeedback = (record: Record<string, unknown>) => {
+    setForwardTarget({ kind: 'feedback', record });
+  };
+
+  const confirmForward = async () => {
+    if (!forwardTarget) return;
+    setForwarding(true);
     try {
-      await feedbackApi.forward(String(record.id));
-      const refreshed = await feedbackApi.list();
-      setSubmittedFeedback(Array.isArray(refreshed.feedback) ? refreshed.feedback : []);
-      const updated = refreshed.feedback.find((item) => String(item.id) === String(record.id));
-      if (updated) setSelectedFeedback(updated);
-      showToast('Evaluator feedback forwarded to the Recruiter.', 'success');
-    } catch (err) { showToast(err instanceof Error ? err.message : 'Unable to forward evaluator feedback.', 'error'); }
+      if (forwardTarget.kind === 'sheet') {
+        const sheet = forwardTarget.sheet;
+        await feedbackApi.forwardSheet(sheet.id);
+        const refreshed = await feedbackApi.listSheets();
+        setSubmittedSheets(refreshed.sheets as unknown as TechEvaluationSheetRecord[]);
+        setSelectedSheet(
+          (refreshed.sheets.find((item) => String(item.id) === sheet.id) as unknown as TechEvaluationSheetRecord | undefined)
+          || sheet
+        );
+        const history = await feedbackApi.sheetHistory(sheet.id);
+        setSheetHistory(history);
+        showToast('Evaluation sheet forwarded to the Recruiter.', 'success');
+      } else {
+        const record = forwardTarget.record;
+        await feedbackApi.forward(String(record.id));
+        const refreshed = await feedbackApi.list();
+        setSubmittedFeedback(Array.isArray(refreshed.feedback) ? refreshed.feedback : []);
+        const updated = refreshed.feedback.find((item) => String(item.id) === String(record.id));
+        if (updated) setSelectedFeedback(updated);
+        showToast('Evaluator feedback forwarded to the Recruiter.', 'success');
+      }
+      setForwardTarget(null);
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : forwardTarget.kind === 'sheet'
+            ? 'Unable to forward evaluation sheet.'
+            : 'Unable to forward evaluator feedback.',
+        'error'
+      );
+    } finally {
+      setForwarding(false);
+    }
   };
 
   const openSheet = async (sheet: TechEvaluationSheetRecord) => {
@@ -350,26 +387,77 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
     return changes;
   })();
 
+  const actionBtnSx = {
+    height: 30,
+    minHeight: 30,
+    borderRadius: '8px',
+    fontWeight: 700,
+    fontSize: '0.72rem',
+    textTransform: 'none' as const,
+    whiteSpace: 'nowrap' as const,
+    px: 1,
+    boxShadow: 'none',
+    '& .MuiButton-startIcon': { marginRight: '4px', marginLeft: 0 },
+  };
+
+  const teAdminActionsSx = {
+    display: 'grid',
+    gridTemplateColumns: '76px 88px 88px',
+    columnGap: '8px',
+    justifyContent: 'end',
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 32,
+    '& .MuiButton-root': actionBtnSx,
+  } as const;
+
   const tableShellSx = {
-    '& .MuiTableContainer-root': { overflowX: { xs: 'auto', lg: 'hidden' } },
+    '& .MuiTableContainer-root': { overflowX: { xs: 'auto', lg: isEvaluatorAdmin ? 'hidden' : 'auto' } },
     '& table': {
       width: '100%',
-      minWidth: { xs: 720, lg: 0 },
+      minWidth: { xs: isEvaluatorAdmin ? 980 : 720, lg: isEvaluatorAdmin ? '100%' : 0 },
       tableLayout: { lg: 'fixed' },
     },
     '& .MuiTableCell-root': {
-      px: { xs: 1, md: 1.1 },
-      py: 0.9,
-      fontSize: '0.78rem',
+      px: { xs: 1, md: isEvaluatorAdmin ? '12px' : 1.1 },
+      py: isEvaluatorAdmin ? '13px' : 0.9,
+      fontSize: isEvaluatorAdmin ? '0.86rem' : '0.78rem',
       verticalAlign: 'middle',
       whiteSpace: 'normal',
       overflowWrap: 'anywhere',
     },
     '& .MuiTableCell-head': {
-      fontSize: '0.72rem',
+      fontSize: isEvaluatorAdmin ? '0.7rem' : '0.72rem',
+      fontWeight: 700,
+      letterSpacing: isEvaluatorAdmin ? '0.04em' : undefined,
+      textTransform: isEvaluatorAdmin ? 'uppercase' : undefined,
+      color: isEvaluatorAdmin ? 'var(--color-text-secondary)' : undefined,
+      backgroundColor: isEvaluatorAdmin
+        ? 'color-mix(in srgb, var(--color-bg-subtle) 90%, #3B82F6 4%)'
+        : undefined,
       lineHeight: 1.25,
       whiteSpace: 'nowrap',
+      py: isEvaluatorAdmin ? '12px' : undefined,
     },
+    ...(isEvaluatorAdmin
+      ? {
+          '& .MuiTableBody .MuiTableRow-root': { height: 64 },
+          '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
+            backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 45%, transparent)',
+          },
+          '& .MuiTableBody .MuiTableRow-root:hover': {
+            backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg-hover)) !important',
+          },
+          '& .MuiOutlinedInput-root': {
+            borderRadius: '10px',
+            backgroundColor: 'var(--color-bg-subtle)',
+          },
+          '& .MuiTablePagination-root': {
+            borderTop: '1px solid var(--color-border-subtle)',
+            backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 65%, transparent)',
+          },
+        }
+      : {}),
   } as const;
 
   return (
@@ -378,23 +466,47 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         sx={{
           mb: 2,
           p: { xs: 1.75, md: 2 },
-          borderRadius: '12px',
-          border: '1px solid var(--color-border)',
-          background: 'var(--color-card-gloss)',
+          borderRadius: isEvaluatorAdmin ? '14px' : '12px',
+          border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+          background: isEvaluatorAdmin
+            ? 'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)'
+            : 'var(--color-card-gloss)',
           boxShadow: 'var(--color-glass-shadow)',
           display: 'flex',
           flexWrap: 'wrap',
-          alignItems: 'center',
+          alignItems: isEvaluatorAdmin ? 'flex-start' : 'center',
           justifyContent: 'space-between',
-          gap: 1.5,
+          gap: 2,
         }}
       >
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.35rem', md: '1.6rem' }, lineHeight: 1.25 }}>
-            {approvalsOnly ? 'Feedback Approvals' : 'Feedback Review & Approval'}
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Review sheets and feedback, approve decisions, and forward to Recruiters.
+          {isEvaluatorAdmin && (
+            <Typography
+              variant="overline"
+              sx={{
+                color: 'var(--color-success-text)',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                fontSize: '0.68rem',
+              }}
+            >
+              {sectionTab === 'sheets' ? 'Evaluation Review' : 'Review & Approval'}
+            </Typography>
+          )}
+          <Typography
+            variant="h4"
+            sx={{
+              fontWeight: isEvaluatorAdmin ? 800 : 700,
+              fontSize: { xs: '1.35rem', md: isEvaluatorAdmin ? '1.65rem' : '1.6rem' },
+              letterSpacing: isEvaluatorAdmin ? '-0.025em' : undefined,
+              lineHeight: 1.2,
+            }}
+          >
+            {approvalsOnly
+              ? 'Feedback Approvals'
+              : isEvaluatorAdmin
+                ? 'Evaluation Review & Approval'
+                : 'Feedback Review & Approval'}
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
@@ -409,7 +521,16 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               size="small"
               variant="outlined"
               label={`${label}: ${value}`}
-              sx={{ fontWeight: 700 }}
+              sx={{
+                fontWeight: 700,
+                ...(isEvaluatorAdmin
+                  ? {
+                      bgcolor: '#fff',
+                      borderColor: 'var(--color-border)',
+                      height: 28,
+                    }
+                  : {}),
+              }}
             />
           ))}
         </Box>
@@ -417,11 +538,14 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
 
       <Paper
         sx={{
-          mb: 2,
-          p: { xs: 1.25, md: 1.5 },
-          border: '1px solid var(--color-border)',
-          borderRadius: '10px',
+          mb: isEvaluatorAdmin ? 2 : 2.5,
+          px: isEvaluatorAdmin ? 1.25 : { xs: 1.25, md: 1.5 },
+          py: isEvaluatorAdmin ? 0 : { xs: 1.25, md: 1.5 },
+          border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+          borderRadius: isEvaluatorAdmin ? '16px' : '10px',
           background: 'var(--color-card-gloss)',
+          boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+          overflow: 'hidden',
         }}
       >
         <Tabs
@@ -430,87 +554,173 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           variant="scrollable"
           scrollButtons="auto"
           sx={{
-            minHeight: 40,
-            mb: 1.25,
+            minHeight: isEvaluatorAdmin ? 44 : 40,
+            mb: isEvaluatorAdmin ? 0 : 1.25,
+            borderBottom: isEvaluatorAdmin ? undefined : '1px solid var(--color-border-subtle)',
             '& .MuiTabs-indicator': { height: 3, borderRadius: 2 },
             '& .MuiTab-root': {
-              minHeight: 40,
-              px: 1.5,
+              minHeight: isEvaluatorAdmin ? 44 : 40,
+              px: isEvaluatorAdmin ? 2.25 : 1.5,
               textTransform: 'none',
               fontWeight: 700,
+              fontSize: isEvaluatorAdmin ? '0.875rem' : undefined,
               color: 'var(--color-text-secondary)',
             },
             '& .Mui-selected': { color: 'var(--color-primary) !important' },
           }}
         >
-          <Tab value="sheets" icon={<ArticleOutlinedIcon fontSize="small" />} iconPosition="start" label="Evaluation Sheets" />
-          <Tab value="feedback" icon={<FeedbackOutlinedIcon fontSize="small" />} iconPosition="start" label="Evaluator Feedback" />
+          <Tab
+            value="sheets"
+            icon={<ArticleOutlinedIcon fontSize="small" />}
+            iconPosition="start"
+            label={isEvaluatorAdmin ? `Evaluation Sheets (${filteredSubmittedSheets.length})` : 'Evaluation Sheets'}
+          />
+          <Tab
+            value="feedback"
+            icon={<FeedbackOutlinedIcon fontSize="small" />}
+            iconPosition="start"
+            label={isEvaluatorAdmin ? `Evaluator Feedback (${filteredSubmittedFeedback.length})` : 'Evaluator Feedback'}
+          />
         </Tabs>
 
-        <Box
+        {!isEvaluatorAdmin && (
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'flex-end',
+              justifyContent: 'space-between',
+              gap: 1.25,
+            }}
+          >
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
+              <FilterAltOutlinedIcon fontSize="small" sx={{ color: 'var(--color-primary)' }} />
+              {[
+                ['All', 'All'],
+                ['Pending Review', 'Pending'],
+                ['Returned for Correction', 'Returned'],
+                ['Additional Information', 'Info Requested'],
+                ['Approved', 'Approved'],
+              ].map(([value, label]) => (
+                <Chip
+                  key={value}
+                  label={label}
+                  clickable
+                  size="small"
+                  color={statusFilter === value ? 'primary' : 'default'}
+                  variant={statusFilter === value ? 'filled' : 'outlined'}
+                  onClick={() => setStatusFilter(value)}
+                  sx={{ fontWeight: 700, height: 28 }}
+                />
+              ))}
+            </Box>
+            <DateRangeFilter
+              label="Submitted"
+              appliedFrom={appliedFromDate}
+              appliedTo={appliedToDate}
+              onApply={(from, to) => {
+                setAppliedFromDate(from);
+                setAppliedToDate(to);
+              }}
+              onClear={() => {
+                setAppliedFromDate('');
+                setAppliedToDate('');
+              }}
+            />
+          </Box>
+        )}
+      </Paper>
+
+      {isEvaluatorAdmin && (
+        <Paper
           sx={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
-            gap: 1.25,
+            mb: 2.5,
+            p: { xs: 1.25, md: 1.5 },
+            border: '1px solid var(--color-border-subtle)',
+            borderRadius: '16px',
+            background: 'var(--color-card-gloss)',
+            boxShadow: 'var(--color-glass-shadow)',
+            '& .MuiOutlinedInput-root': {
+              borderRadius: '10px',
+              backgroundColor: 'var(--color-bg-subtle)',
+            },
           }}
         >
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
-            <FilterAltOutlinedIcon fontSize="small" sx={{ color: 'var(--color-primary)' }} />
-            {[
-              ['All', 'All'],
-              ['Pending Review', 'Pending'],
-              ['Returned for Correction', 'Returned'],
-              ['Additional Information', 'Info Requested'],
-              ['Approved', 'Approved'],
-            ].map(([value, label]) => (
-              <Chip
-                key={value}
-                label={label}
-                clickable
-                size="small"
-                color={statusFilter === value ? 'primary' : 'default'}
-                variant={statusFilter === value ? 'filled' : 'outlined'}
-                onClick={() => setStatusFilter(value)}
-                sx={{ fontWeight: 700, height: 28 }}
-              />
-            ))}
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'flex-end',
+              justifyContent: 'space-between',
+              gap: 1.5,
+            }}
+          >
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
+              <FilterAltOutlinedIcon fontSize="small" sx={{ color: 'var(--color-primary)' }} />
+              {[
+                ['All', 'All'],
+                ['Pending Review', 'Pending'],
+                ['Returned for Correction', 'Returned'],
+                ['Additional Information', 'Info Requested'],
+                ['Approved', 'Approved'],
+              ].map(([value, label]) => (
+                <Chip
+                  key={value}
+                  label={label}
+                  clickable
+                  size="small"
+                  color={statusFilter === value ? 'primary' : 'default'}
+                  variant={statusFilter === value ? 'filled' : 'outlined'}
+                  onClick={() => setStatusFilter(value)}
+                  sx={{ fontWeight: 700, height: 28 }}
+                />
+              ))}
+            </Box>
+            <DateRangeFilter
+              label="Submitted"
+              appliedFrom={appliedFromDate}
+              appliedTo={appliedToDate}
+              onApply={(from, to) => {
+                setAppliedFromDate(from);
+                setAppliedToDate(to);
+              }}
+              onClear={() => {
+                setAppliedFromDate('');
+                setAppliedToDate('');
+              }}
+            />
           </Box>
-          <DateRangeFilter
-            label="Submitted"
-            appliedFrom={appliedFromDate}
-            appliedTo={appliedToDate}
-            onApply={(from, to) => {
-              setAppliedFromDate(from);
-              setAppliedToDate(to);
-            }}
-            onClear={() => {
-              setAppliedFromDate('');
-              setAppliedToDate('');
-            }}
-          />
-        </Box>
-      </Paper>
+        </Paper>
+      )}
 
       {sectionTab === 'sheets' && (
         <Box sx={{ minWidth: 0, mb: 2.5 }}>
           {filteredSubmittedSheets.length > 0 ? (
-            <Paper sx={{ minWidth: 0, border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
-              <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid var(--color-border)', display: 'flex', justifyContent: 'space-between', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
-                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                  Evaluation Sheets · {filteredSubmittedSheets.length}
-                </Typography>
-                <ExportMenu onExport={handleSheetListExport} disabled={visibleSubmittedSheets.length === 0} />
-              </Box>
-              <Box sx={{ p: 1, ...tableShellSx }}>
+            <Paper
+              sx={{
+                minWidth: 0,
+                border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+                borderRadius: isEvaluatorAdmin ? '16px' : '10px',
+                boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+                overflow: 'hidden',
+              }}
+            >
+              {!isEvaluatorAdmin && (
+                <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid var(--color-border-subtle)', display: 'flex', justifyContent: 'space-between', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                    Evaluation Sheets · {filteredSubmittedSheets.length}
+                  </Typography>
+                  <ExportMenu onExport={handleSheetListExport} disabled={visibleSubmittedSheets.length === 0} />
+                </Box>
+              )}
+              <Box sx={{ p: isEvaluatorAdmin ? 1.25 : 1, ...tableShellSx }}>
                 <DataTable
                   rows={filteredSubmittedSheets}
                   columns={[
                     {
                       id: 'sheet',
                       label: 'Candidate',
-                      minWidth: 160,
+                      minWidth: isEvaluatorAdmin ? 180 : 160,
                       render: (sheet) => (
                         <Box sx={{ minWidth: 0 }}>
                           <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -528,10 +738,10 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                     {
                       id: 'evaluator',
                       label: 'Submitted By',
-                      minWidth: 140,
+                      minWidth: isEvaluatorAdmin ? 130 : 140,
                       render: (sheet) => (
                         <Box sx={{ minWidth: 0 }}>
-                          <Typography variant="caption" sx={{ fontWeight: 700, display: 'block' }}>
+                          <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {sheet.submittedBy || sheet.evaluatorName}
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
@@ -553,9 +763,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                     {
                       id: 'rating',
                       label: 'Rating',
-                      minWidth: 72,
+                      minWidth: isEvaluatorAdmin ? 80 : 72,
                       render: (sheet) => (
-                        <Typography variant="caption" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
                           {sheet.overallRating} / 5
                         </Typography>
                       ),
@@ -563,9 +773,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                     {
                       id: 'submitted',
                       label: 'Submitted',
-                      minWidth: 120,
+                      minWidth: isEvaluatorAdmin ? 140 : 120,
                       render: (sheet) => (
-                        <Typography variant="caption" sx={{ whiteSpace: 'nowrap' }}>
+                        <Typography variant="body2" className="tabular-nums" sx={{ whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
                           {formatDateTime(sheet.submittedAt || sheet.updatedAt)}
                         </Typography>
                       ),
@@ -574,21 +784,58 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                       id: 'actions',
                       label: 'Actions',
                       align: 'right',
-                      minWidth: 180,
-                      render: (sheet) => (
-                        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5 }}>
-                          <Button size="small" variant="outlined" onClick={() => void openSheet(sheet)}>
-                            Review
-                          </Button>
-                          {String((sheet as unknown as Record<string, unknown>).reportStatus) === 'Approved' &&
-                            !String((sheet as unknown as Record<string, unknown>).forwardedAt || '') && (
-                              <Button size="small" variant="contained" onClick={() => void forwardSheet(sheet)}>
-                                Forward
+                      minWidth: isEvaluatorAdmin ? 268 : 180,
+                      render: (sheet) => {
+                        const canForward =
+                          String((sheet as unknown as Record<string, unknown>).reportStatus) === 'Approved'
+                          && !String((sheet as unknown as Record<string, unknown>).forwardedAt || '');
+                        if (!isEvaluatorAdmin) {
+                          return (
+                            <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5 }}>
+                              <Button size="small" variant="outlined" onClick={() => void openSheet(sheet)}>
+                                Review
                               </Button>
+                              <ExportMenu onExport={(format) => handleSheetExport(sheet, format)} />
+                              {canForward && (
+                                <Button size="small" variant="contained" onClick={() => requestForwardSheet(sheet)}>
+                                  Forward
+                                </Button>
+                              )}
+                            </Box>
+                          );
+                        }
+                        return (
+                          <Box sx={teAdminActionsSx} onClick={(event) => event.stopPropagation()}>
+                            <Tooltip title="Review evaluation sheet" arrow>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<VisibilityOutlinedIcon sx={{ fontSize: 15 }} />}
+                                onClick={() => void openSheet(sheet)}
+                              >
+                                Review
+                              </Button>
+                            </Tooltip>
+                            <Box sx={{ '& .MuiButton-root': { width: '100%', minWidth: 0 } }}>
+                              <ExportMenu onExport={(format) => handleSheetExport(sheet, format)} />
+                            </Box>
+                            {canForward ? (
+                              <Tooltip title="Forward approved sheet to recruiter" arrow>
+                                <Button
+                                  size="small"
+                                  variant="contained"
+                                  startIcon={<SendOutlinedIcon sx={{ fontSize: 15 }} />}
+                                  onClick={() => requestForwardSheet(sheet)}
+                                >
+                                  Forward
+                                </Button>
+                              </Tooltip>
+                            ) : (
+                              <Box />
                             )}
-                          <ExportMenu onExport={(format) => handleSheetExport(sheet, format)} />
-                        </Box>
-                      ),
+                          </Box>
+                        );
+                      },
                     },
                   ]}
                   getRowId={(sheet) => sheet.id}
@@ -599,11 +846,24 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                     sheet.id.toLowerCase().includes(query)
                   }
                   onFilteredRowsChange={setVisibleSubmittedSheets}
+                  toolbarExtras={
+                    isEvaluatorAdmin ? (
+                      <ExportMenu onExport={handleSheetListExport} disabled={visibleSubmittedSheets.length === 0} />
+                    ) : undefined
+                  }
                 />
               </Box>
             </Paper>
           ) : (
-            <Paper sx={{ p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+            <Paper
+              sx={{
+                p: 4,
+                textAlign: 'center',
+                border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+                borderRadius: isEvaluatorAdmin ? '16px' : '10px',
+                boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+              }}
+            >
               <Typography color="text.secondary">No evaluation sheets match the selected filters.</Typography>
             </Paper>
           )}
@@ -611,14 +871,24 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       )}
 
       {sectionTab === 'feedback' && (
-        <Paper sx={{ minWidth: 0, border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
-          <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid var(--color-border)', display: 'flex', justifyContent: 'space-between', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-              Evaluator Feedback · {filteredSubmittedFeedback.length}
-            </Typography>
-            <ExportMenu onExport={handleFeedbackListExport} disabled={visibleSubmittedFeedback.length === 0} />
-          </Box>
-          <Box sx={{ p: 1, ...tableShellSx }}>
+        <Paper
+          sx={{
+            minWidth: 0,
+            border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+            borderRadius: isEvaluatorAdmin ? '16px' : '10px',
+            boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+            overflow: 'hidden',
+          }}
+        >
+          {!isEvaluatorAdmin && (
+            <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid var(--color-border-subtle)', display: 'flex', justifyContent: 'space-between', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                Evaluator Feedback · {filteredSubmittedFeedback.length}
+              </Typography>
+              <ExportMenu onExport={handleFeedbackListExport} disabled={visibleSubmittedFeedback.length === 0} />
+            </Box>
+          )}
+          <Box sx={{ p: isEvaluatorAdmin ? 1.25 : 1, ...tableShellSx }}>
             {filteredSubmittedFeedback.length === 0 ? (
               <Box sx={{ p: 4, textAlign: 'center' }}>
                 <Typography color="text.secondary">No evaluator feedback matches the selected filters.</Typography>
@@ -630,11 +900,13 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   {
                     id: 'candidate',
                     label: 'Candidate',
-                    minWidth: 150,
+                    minWidth: isEvaluatorAdmin ? 180 : 150,
                     render: (row) => (
                       <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 700 }}>{String(row.candidateName || '—')}</Typography>
-                        <Typography variant="caption" color="text.secondary">
+                        <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {String(row.candidateName || '—')}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                           {String(row.appliedPosition || '')} · <ClientName name={String(row.clientName || '')} />
                         </Typography>
                       </Box>
@@ -645,8 +917,8 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                     label: 'Submitted By',
                     minWidth: 130,
                     render: (row) => (
-                      <Box>
-                        <Typography variant="caption" sx={{ fontWeight: 700, display: 'block' }}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {String(row.submittedBy || row.evaluatorName || '—')}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
@@ -658,7 +930,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   {
                     id: 'recommendation',
                     label: 'Status',
-                    minWidth: 120,
+                    minWidth: isEvaluatorAdmin ? 130 : 120,
                     render: (row) => (
                       <Box>
                         <StatusBadge status={String(row.status || 'Submitted')} />
@@ -671,15 +943,17 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   {
                     id: 'submitted',
                     label: 'Summary',
-                    minWidth: 140,
+                    minWidth: isEvaluatorAdmin ? 160 : 140,
                     render: (row) => (
                       <Typography
-                        variant="caption"
+                        variant="body2"
                         sx={{
                           display: '-webkit-box',
                           WebkitLineClamp: 2,
                           WebkitBoxOrient: 'vertical',
                           overflow: 'hidden',
+                          fontSize: '0.8rem',
+                          color: 'var(--color-text-secondary)',
                         }}
                       >
                         {String(row.conclusion || row.additionalComments || '—')}
@@ -690,32 +964,83 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                     id: 'actions',
                     label: 'Actions',
                     align: 'right',
-                    minWidth: 180,
-                    render: (row) => (
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5 }}>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          onClick={() => {
-                            setSelectedFeedback(row);
-                            setFeedbackReviewComment('');
-                          }}
-                        >
-                          Review
-                        </Button>
-                        {row.status !== 'Approved' && row.status !== 'Draft' && (
-                          <Button size="small" variant="contained" onClick={() => void handleFeedbackReview(row, 'Approved')}>
-                            Approve
-                          </Button>
-                        )}
-                        {row.status === 'Approved' && !row.forwardedAt && (
-                          <Button size="small" variant="contained" onClick={() => void forwardFeedback(row)}>
-                            Forward
-                          </Button>
-                        )}
-                        <ExportMenu onExport={(format) => handleFeedbackExport(row, format)} />
-                      </Box>
-                    ),
+                    minWidth: isEvaluatorAdmin ? 268 : 180,
+                    render: (row) => {
+                      const canApprove = row.status !== 'Approved' && row.status !== 'Draft';
+                      const canForward = row.status === 'Approved' && !row.forwardedAt;
+                      if (!isEvaluatorAdmin) {
+                        return (
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5 }}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={() => {
+                                setSelectedFeedback(row);
+                                setFeedbackReviewComment('');
+                              }}
+                            >
+                              Review
+                            </Button>
+                            <ExportMenu onExport={(format) => handleFeedbackExport(row, format)} />
+                            {canApprove && (
+                              <Button size="small" variant="contained" onClick={() => void handleFeedbackReview(row, 'Approved')}>
+                                Approve
+                              </Button>
+                            )}
+                            {canForward && (
+                              <Button size="small" variant="contained" onClick={() => requestForwardFeedback(row)}>
+                                Forward
+                              </Button>
+                            )}
+                          </Box>
+                        );
+                      }
+                      return (
+                        <Box sx={teAdminActionsSx} onClick={(event) => event.stopPropagation()}>
+                          <Tooltip title="Review feedback details" arrow>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<VisibilityOutlinedIcon sx={{ fontSize: 15 }} />}
+                              onClick={() => {
+                                setSelectedFeedback(row);
+                                setFeedbackReviewComment('');
+                              }}
+                            >
+                              Review
+                            </Button>
+                          </Tooltip>
+                          <Box sx={{ '& .MuiButton-root': { width: '100%', minWidth: 0 } }}>
+                            <ExportMenu onExport={(format) => handleFeedbackExport(row, format)} />
+                          </Box>
+                          {canApprove ? (
+                            <Tooltip title="Approve this feedback" arrow>
+                              <Button
+                                size="small"
+                                variant="contained"
+                                startIcon={<HowToRegOutlinedIcon sx={{ fontSize: 15 }} />}
+                                onClick={() => void handleFeedbackReview(row, 'Approved')}
+                              >
+                                Approve
+                              </Button>
+                            </Tooltip>
+                          ) : canForward ? (
+                            <Tooltip title="Forward approved feedback to recruiter" arrow>
+                              <Button
+                                size="small"
+                                variant="contained"
+                                startIcon={<SendOutlinedIcon sx={{ fontSize: 15 }} />}
+                                onClick={() => requestForwardFeedback(row)}
+                              >
+                                Forward
+                              </Button>
+                            </Tooltip>
+                          ) : (
+                            <Box />
+                          )}
+                        </Box>
+                      );
+                    },
                   },
                 ]}
                 getRowId={(row) => String(row.id)}
@@ -726,6 +1051,11 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   )
                 }
                 onFilteredRowsChange={setVisibleSubmittedFeedback}
+                toolbarExtras={
+                  isEvaluatorAdmin ? (
+                    <ExportMenu onExport={handleFeedbackListExport} disabled={visibleSubmittedFeedback.length === 0} />
+                  ) : undefined
+                }
               />
             )}
           </Box>
@@ -757,7 +1087,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
             {(Array.isArray(selectedFeedback.versions) ? selectedFeedback.versions as Array<Record<string, unknown>> : []).map((version) => <Alert key={String(version.id || version.version)} severity={version.reviewAction === 'Approved' ? 'success' : 'info'}>{`v${String(version.version)} · Submitted by ${String(version.submittedBy || 'Evaluator')} · ${formatDateTime(String(version.submittedAt))}${version.reviewAction ? ` · ${String(version.reviewAction)} by ${String(version.reviewerName || 'Admin')} on ${formatDateTime(String(version.reviewedAt))}` : ' · Awaiting review'}${version.reviewComments ? ` · ${String(version.reviewComments)}` : ''}`}</Alert>)}
             {selectedFeedback.status !== 'Approved' && <TextField label="Admin review comments (required to return)" value={feedbackReviewComment} onChange={(event) => setFeedbackReviewComment(event.target.value)} multiline minRows={2} fullWidth />}
           </DialogContent>
-          <DialogActions><Button onClick={() => setSelectedFeedback(null)}>Close</Button>{selectedFeedback.status !== 'Approved' && selectedFeedback.status !== 'Draft' && <><Button color="error" disabled={!feedbackReviewComment.trim()} onClick={() => void handleFeedbackReview(selectedFeedback, 'Returned for Correction')}>Return for correction</Button><Button variant="contained" onClick={() => void handleFeedbackReview(selectedFeedback, 'Approved')}>Approve Feedback</Button></>}{selectedFeedback.status === 'Approved' && !selectedFeedback.forwardedAt && <Button variant="contained" onClick={() => void forwardFeedback(selectedFeedback)}>Forward to Recruiter</Button>}</DialogActions>
+          <DialogActions><Button onClick={() => setSelectedFeedback(null)}>Close</Button>{selectedFeedback.status !== 'Approved' && selectedFeedback.status !== 'Draft' && <><Button color="error" disabled={!feedbackReviewComment.trim()} onClick={() => void handleFeedbackReview(selectedFeedback, 'Returned for Correction')}>Return for correction</Button><Button variant="contained" onClick={() => void handleFeedbackReview(selectedFeedback, 'Approved')}>Approve Feedback</Button></>}{selectedFeedback.status === 'Approved' && !selectedFeedback.forwardedAt && <Button variant="contained" onClick={() => requestForwardFeedback(selectedFeedback)}>Forward to Recruiter</Button>}</DialogActions>
         </>}
       </Dialog>
 
@@ -864,10 +1194,72 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               <Button variant="contained" startIcon={<CheckCircleOutlineIcon fontSize="small" />} onClick={() => void handleSheetReview(selectedSheet, 'Approved')}>
                 Approve Sheet
               </Button>
-              {String((selectedSheet as unknown as Record<string,unknown>).reportStatus) === 'Approved' && !String((selectedSheet as unknown as Record<string,unknown>).forwardedAt || '') && <Button variant="contained" color="success" onClick={() => void forwardSheet(selectedSheet)}>Forward to Recruiter</Button>}
+              {String((selectedSheet as unknown as Record<string,unknown>).reportStatus) === 'Approved' && !String((selectedSheet as unknown as Record<string,unknown>).forwardedAt || '') && <Button variant="contained" color="success" onClick={() => requestForwardSheet(selectedSheet)}>Forward to Recruiter</Button>}
             </DialogActions>
           </>
         )}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(forwardTarget)}
+        onClose={() => {
+          if (!forwarding) setForwardTarget(null);
+        }}
+        maxWidth="xs"
+        fullWidth
+        slotProps={{
+          paper: {
+            sx: {
+              borderRadius: '16px',
+              border: '1px solid var(--color-border-subtle)',
+              boxShadow: 'var(--color-glass-shadow)',
+            },
+          },
+        }}
+      >
+        <DialogTitle sx={{ fontWeight: 800, letterSpacing: '-0.02em', pb: 1 }}>
+          Forward to Recruiter
+        </DialogTitle>
+        <DialogContent sx={{ pt: '4px !important' }}>
+          <Alert severity="info" sx={{ borderRadius: '10px', mb: 1.5 }}>
+            {forwardTarget?.kind === 'sheet'
+              ? 'This approved evaluation sheet will be shared with the Recruiter for hiring follow-up.'
+              : 'This approved evaluator feedback will be shared with the Recruiter for hiring follow-up.'}
+          </Alert>
+          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+            {forwardTarget?.kind === 'sheet' ? (
+              <>
+                Forward the approved evaluation sheet for{' '}
+                <strong>{forwardTarget.sheet.candidateName}</strong>
+                {forwardTarget.sheet.id ? ` (${forwardTarget.sheet.id})` : ''} to the Recruiter?
+              </>
+            ) : forwardTarget?.kind === 'feedback' ? (
+              <>
+                Forward approved feedback for{' '}
+                <strong>{String(forwardTarget.record.candidateName || 'this candidate')}</strong>
+                {forwardTarget.record.id ? ` (${String(forwardTarget.record.id)})` : ''} to the Recruiter?
+              </>
+            ) : null}
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+          <Button
+            onClick={() => setForwardTarget(null)}
+            disabled={forwarding}
+            sx={{ textTransform: 'none', fontWeight: 600 }}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            startIcon={<SendOutlinedIcon />}
+            disabled={forwarding}
+            onClick={() => void confirmForward()}
+            sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '10px' }}
+          >
+            {forwarding ? 'Forwarding…' : 'Confirm Forward'}
+          </Button>
+        </DialogActions>
       </Dialog>
     </PageTransition>
   );

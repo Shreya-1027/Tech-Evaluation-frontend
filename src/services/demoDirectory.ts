@@ -18,7 +18,17 @@ type Directory = {
 const key = 'sylvaeval_demo_directory_v1';
 function load(): Directory {
   const saved = localStorage.getItem(key);
-  if (saved) return JSON.parse(saved);
+  if (saved) {
+    const data = JSON.parse(saved) as Directory;
+    // Keep TE Admin linked to EV-ADMIN for self-assignment when older local directories lack the link.
+    const seedAdmin = (initial as { users?: Array<{ id: string; evaluatorId?: string | null }> }).users?.find((u) => u.id === 'USR-03');
+    const localAdmin = data.users?.find((u) => u.id === 'USR-03');
+    if (localAdmin && seedAdmin?.evaluatorId && !localAdmin.evaluatorId) {
+      localAdmin.evaluatorId = seedAdmin.evaluatorId;
+      try { localStorage.setItem(key, JSON.stringify(data)); } catch { /* ignore */ }
+    }
+    return data;
+  }
   return {
     ...structuredClone(initial) as unknown as Pick<Directory, keyof typeof initial>,
     overrides: {},

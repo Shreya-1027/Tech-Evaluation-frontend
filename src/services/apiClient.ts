@@ -166,6 +166,18 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     if (localRecommendations !== undefined) return localRecommendations as T;
   }
 
+  // Daily workload is filter-derived; always rebuild so stale/wrong-shaped snapshots cannot blank the tab.
+  if (method === 'GET' && path.startsWith('/interviews/daily-workload')) {
+    const response = await apiRequest(path, init);
+    return (await response.json()) as T;
+  }
+
+  // Swap requests: always use live mock seed so stale empty account snapshots do not hide demo rows.
+  if (method === 'GET' && path.split('?')[0] === '/interviews/swap-requests') {
+    const response = await apiRequest(path, init);
+    return (await response.json()) as T;
+  }
+
   if (method === 'GET') {
     const saved = getAccountSnapshot<T>(path);
     if (saved !== undefined) return saved;
@@ -590,8 +602,20 @@ export const evaluatorsApi = {
       method: 'PUT',
       body: JSON.stringify({ enabled }),
     }),
-  switchCandidate: (payload: { interviewId: string; replacementEvaluatorId: string; reason: string }) =>
-    apiFetch<{ ok: boolean; replacementEvaluatorId: string; originalEvaluatorId: string }>('/evaluators/switch-candidate', {
+  switchCandidate: (payload: {
+    interviewId: string;
+    replacementEvaluatorId: string;
+    reason: string;
+    /** When true, TE Admin reassigns immediately (no pending request / approval). */
+    adminInitiated?: boolean;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      adminInitiated?: boolean;
+      replacementEvaluatorId: string;
+      originalEvaluatorId: string;
+      interview?: InterviewDto;
+    }>('/evaluators/switch-candidate', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -756,7 +756,7 @@
       ],
       "lastActive": "2026-12-15T15:43:57.872Z",
       "mfaEnabled": false,
-      "evaluatorId": null
+      "evaluatorId": "EV-ADMIN"
     },
     {
       "id": "USR-EV05",
@@ -1324,5 +1324,188 @@
       "active": true
     }
   ],
-  "auditLogs": []
+  "auditLogs": [
+    {
+      "id": "AUD-TE-001",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "User Sign-In",
+      "module": "Authentication",
+      "recordReference": "USR-03",
+      "previousValue": "Signed Out",
+      "updatedValue": "Authenticated",
+      "timestamp": "2026-12-16T03:12:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Technical Evaluator Admin signed in to SylvaEval."
+    },
+    {
+      "id": "AUD-TE-002",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Evaluator Assigned from Availability",
+      "module": "Scheduling",
+      "recordReference": "INT-2026-107",
+      "previousValue": "Pending Assignment",
+      "updatedValue": "Scheduled (Marcus Vance)",
+      "timestamp": "2026-12-16T04:45:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Assigned Marcus Vance to Kabir Mehta from Availability Management."
+    },
+    {
+      "id": "AUD-TE-003",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Swap Request Approved",
+      "module": "Scheduling",
+      "recordReference": "SWR-2026-001",
+      "previousValue": "Pending Admin Review",
+      "updatedValue": "Approved",
+      "timestamp": "2026-12-15T11:20:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Approved evaluator swap for Kabir Mehta · Siddharth Verma → Marcus Vance."
+    },
+    {
+      "id": "AUD-TE-004",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Feedback Forwarded to Recruiter",
+      "module": "Feedback",
+      "recordReference": "FB-2026-014",
+      "previousValue": "Approved",
+      "updatedValue": "Forwarded to Recruiter",
+      "timestamp": "2026-12-15T09:05:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Forwarded approved evaluation feedback for Sophia Alvarez to Recruiter."
+    },
+    {
+      "id": "AUD-TE-005",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Evaluation Sheet Returned",
+      "module": "Feedback",
+      "recordReference": "SHEET-2026-008",
+      "previousValue": "Under Review",
+      "updatedValue": "Correction Required",
+      "timestamp": "2026-12-14T14:40:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Returned sheet for additional system-design evidence on Liam Henderson."
+    },
+    {
+      "id": "AUD-TE-006",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Candidate Hold Applied",
+      "module": "Candidates",
+      "recordReference": "CND-2026-005",
+      "previousValue": "Evaluation Completed",
+      "updatedValue": "On Hold",
+      "timestamp": "2026-12-14T08:15:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Placed Neha Deshpande on hold pending client clarification."
+    },
+    {
+      "id": "AUD-TE-007",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Matching Recommendation Used",
+      "module": "Evaluations",
+      "recordReference": "CND-2026-106",
+      "previousValue": "Unassigned",
+      "updatedValue": "Assigned (Aisha Khan)",
+      "timestamp": "2026-12-13T12:30:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Selected top match Aisha Khan for Neha Deshmukh from Evaluation Assignment."
+    },
+    {
+      "id": "AUD-TE-008",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Operational Report Generated",
+      "module": "Reports",
+      "recordReference": "DEMO-FWD-001",
+      "previousValue": "—",
+      "updatedValue": "Generated",
+      "timestamp": "2026-12-12T10:30:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Generated Operational Report — December 2026 for recruiter forwarding."
+    },
+    {
+      "id": "AUD-TE-009",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Report Forwarded to Recruiter",
+      "module": "Reports",
+      "recordReference": "DEMO-FWD-002",
+      "previousValue": "Generated",
+      "updatedValue": "Forwarded to Recruiter",
+      "timestamp": "2026-12-12T11:50:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Forwarded Evaluator Performance — Aisha Khan to Recruiter."
+    },
+    {
+      "id": "AUD-TE-010",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Evaluator Profile Updated",
+      "module": "User Management",
+      "recordReference": "EV-06",
+      "previousValue": "{\"availabilityStatus\":\"Busy\"}",
+      "updatedValue": "{\"availabilityStatus\":\"Available\"}",
+      "timestamp": "2026-12-11T07:55:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Marked Aisha Khan available after schedule conflict cleared."
+    },
+    {
+      "id": "AUD-TE-011",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Interview Rescheduled",
+      "module": "Scheduling",
+      "recordReference": "INT-2026-106",
+      "previousValue": "2026-12-14T07:30:00.000Z",
+      "updatedValue": "2026-12-15T07:30:00.000Z",
+      "timestamp": "2026-12-10T16:05:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Rescheduled Neha Deshmukh interview after evaluator emergency swap."
+    },
+    {
+      "id": "AUD-TE-012",
+      "userName": "Meera Nair",
+      "userRole": "EVALUATOR_ADMIN",
+      "action": "Feedback Approved",
+      "module": "Feedback",
+      "recordReference": "FB-2026-011",
+      "previousValue": "Under Review",
+      "updatedValue": "Approved",
+      "timestamp": "2026-12-09T13:25:00.000Z",
+      "ipAddress": "10.42.19.88",
+      "details": "Approved evaluation feedback for Vikramaditya Rao (Recommended)."
+    },
+    {
+      "id": "AUD-9001",
+      "userName": "Arjun Menon",
+      "userRole": "MAIN_ADMIN",
+      "action": "User Sign-In",
+      "module": "Authentication",
+      "recordReference": "USR-01",
+      "previousValue": "Signed Out",
+      "updatedValue": "Authenticated (MFA Verified)",
+      "timestamp": "2026-12-09T09:15:00.000Z",
+      "ipAddress": "10.42.18.24",
+      "details": "Superadmin signed in from corporate VPN."
+    },
+    {
+      "id": "AUD-9004",
+      "userName": "Ananya Sharma",
+      "userRole": "RECRUITER",
+      "action": "Evaluation Requested",
+      "module": "Evaluations",
+      "recordReference": "EVAL-2026-001",
+      "previousValue": "Draft",
+      "updatedValue": "Evaluation Requested",
+      "timestamp": "2026-12-04T11:00:00.000Z",
+      "ipAddress": "10.42.22.11",
+      "details": "Submitted technical evaluation request for Aarav Kulkarni."
+    }
+  ]
 }

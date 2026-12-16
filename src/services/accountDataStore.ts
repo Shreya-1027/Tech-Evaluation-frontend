@@ -1,4 +1,5 @@
 import workspace from '../mock-data/workspace.json';
+import { buildMatchingRecommendationsPayload } from './matchingEngine';
 
 type StoredMutation = {
   family: string;
@@ -48,9 +49,21 @@ function getKey(userId: string): string {
   return `${STORAGE_PREFIX}${encodeURIComponent(userId)}`;
 }
 
+function ensureAdminEvaluatorInAccount(data: AccountData): void {
+  const snapshot = data.snapshots['/evaluators'] as { evaluators?: Array<Record<string, unknown>> } | undefined;
+  if (!snapshot?.evaluators) return;
+  const next = ensureAdminEvaluatorSeed(snapshot.evaluators);
+  if (next === snapshot.evaluators) return;
+  snapshot.evaluators = next;
+  data.snapshots['/evaluators'] = snapshot;
+}
+
 function getAccountData(userId: string): AccountData {
   const inMemory = memoryStore.get(userId);
-  if (inMemory) return inMemory;
+  if (inMemory) {
+    ensureAdminEvaluatorInAccount(inMemory);
+    return inMemory;
+  }
 
   try {
     const saved = localStorage.getItem(getKey(userId));
@@ -58,6 +71,7 @@ function getAccountData(userId: string): AccountData {
       const parsed = JSON.parse(saved) as AccountData;
       if (parsed && typeof parsed === 'object' && parsed.snapshots && Array.isArray(parsed.mutations)) {
         parsed.snapshots = { ...structuredClone(workspace), ...parsed.snapshots };
+        ensureAdminEvaluatorInAccount(parsed);
         memoryStore.set(userId, parsed);
         return parsed;
       }
@@ -67,6 +81,7 @@ function getAccountData(userId: string): AccountData {
   }
 
   const fresh: AccountData = { snapshots: structuredClone(workspace), mutations: [] };
+  ensureAdminEvaluatorInAccount(fresh);
   memoryStore.set(userId, fresh);
   return fresh;
 }
@@ -403,15 +418,102 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
     const interviewId = String(payload.interviewId || '');
     const interview = findExistingEntity('interviews', interviewId) || {};
     const replacementId = String(payload.replacementEvaluatorId || '');
+    const replacement = findExistingEntity('evaluators', replacementId) || {};
+    const originalId = String(interview.evaluatorId || '');
+    const originalName = String(interview.evaluatorName || '');
     const now = new Date().toISOString();
-    const swapRequest = { id: makeId('swap'), reason: payload.reason || '', status: 'Pending', createdAt: now };
+    const reason = String(payload.reason || 'Admin-initiated reassignment');
+    const adminInitiated = Boolean(payload.adminInitiated);
+
+    if (adminInitiated) {
+      if (!interviewId || !replacementId) throw new Error('Select a candidate interview and replacement evaluator.');
+      if (replacementId === originalId) throw new Error('Choose a different evaluator than the current assignee.');
+
+      const updatedInterview = {
+        ...interview,
+        id: interviewId,
+        evaluatorId: replacementId,
+        evaluatorName: String(replacement.name || payload.replacementEvaluatorName || ''),
+        evaluatorEmployeeId: String(replacement.employeeId || ''),
+        swapRequest: null,
+        status: String(interview.status || '') === 'Swap Requested' ? 'Scheduled' : (interview.status || 'Scheduled'),
+        adminReassignedAt: now,
+        adminReassignReason: reason,
+      };
+      data.mutations.push({
+        family: 'interviews',
+        path: `/interviews/${encodeURIComponent(interviewId)}`,
+        method: 'PATCH',
+        entityId: interviewId,
+        entity: updatedInterview,
+      });
+
+      const candidateId = String(interview.candidateId || '');
+      if (candidateId) {
+        const candidate = findExistingEntity('candidates', candidateId) || { id: candidateId };
+        const linkedCandidate = {
+          ...candidate,
+          id: candidateId,
+          assignedEvaluatorId: replacementId,
+          assignedEvaluatorName: String(replacement.name || ''),
+        };
+        data.mutations.push({
+          family: 'candidates',
+          path: `/candidates/${encodeURIComponent(candidateId)}`,
+          method: 'PATCH',
+          entityId: candidateId,
+          entity: linkedCandidate,
+        });
+      }
+
+      const historyPath = '/evaluators/switch-history/list';
+      const historySnap = (data.snapshots[historyPath] as { history?: Array<Record<string, unknown>> } | undefined) || { history: [] };
+      const history = Array.isArray(historySnap.history) ? [...historySnap.history] : [];
+      history.unshift({
+        id: makeId('swh'),
+        interviewId,
+        candidateId,
+        candidateName: String(interview.candidateName || ''),
+        appliedPosition: String(interview.appliedPosition || ''),
+        originalEvaluatorId: originalId,
+        originalEvaluatorName: originalName,
+        replacementEvaluatorId: replacementId,
+        replacementEvaluatorName: String(replacement.name || ''),
+        reason,
+        switchedAt: now,
+        auditDetails: 'Admin-initiated direct reassignment (no evaluator request required)',
+        initiatedBy: 'Technical Evaluator Admin',
+      });
+      data.snapshots[historyPath] = { history };
+
+      saveAccountData(activeAccountId, data);
+      notifyAccountDataChanged({ family: 'interviews', path: cleanPath, entity: updatedInterview, method });
+      if (candidateId) {
+        notifyAccountDataChanged({
+          family: 'candidates',
+          path: `/candidates/${encodeURIComponent(candidateId)}`,
+          entityId: candidateId,
+          method: 'PATCH',
+        });
+      }
+      return {
+        ok: true,
+        adminInitiated: true,
+        replacementEvaluatorId: replacementId,
+        originalEvaluatorId: originalId,
+        interview: updatedInterview,
+      };
+    }
+
+    // Evaluator-initiated switch: create a pending request (existing workflow).
+    const swapRequest = { id: makeId('swap'), reason, status: 'Pending', createdAt: now };
     data.mutations.push({
       family: 'interviews', path: cleanPath, method, entityId: interviewId,
-      entity: { ...interview, evaluatorId: replacementId, status: 'Swap Requested', swapRequest },
+      entity: { ...interview, status: 'Swap Requested', swapRequest },
     });
     saveAccountData(activeAccountId, data);
     notifyAccountDataChanged({ family: 'interviews', path: cleanPath, entity: data.mutations[data.mutations.length - 1].entity, method });
-    return { ok: true, replacementEvaluatorId: replacementId, originalEvaluatorId: String(interview.evaluatorId || '') };
+    return { ok: true, replacementEvaluatorId: replacementId, originalEvaluatorId: originalId };
   }
   const singularKey = responseEntityKey(family, cleanPath);
   const rootIndex = segments.indexOf(family);
@@ -608,7 +710,7 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
   notifyAccountDataChanged({ family, path: cleanPath, entityId, entity: mutationEntity, method, removed });
   if (linkedCandidate) notifyAccountDataChanged({ family: 'candidates', path: `/candidates/${encodeURIComponent(String(linkedCandidate.id))}`, entityId: linkedCandidate.id, entity: linkedCandidate, method: 'PATCH' });
 
-  if (cleanPath === '/evaluators/switch-candidate') return { ok: true, replacementEvaluatorId: payload.replacementEvaluatorId, originalEvaluatorId: existing.evaluatorId || '' };
+  // /evaluators/switch-candidate always returns earlier (admin-initiated or pending request).
   if (cleanPath.includes('/review')) return family === 'feedback' ? { feedback: entity } : { ok: true };
   if (cleanPath.endsWith('/read') || cleanPath.endsWith('/read-all')) return { ok: true };
   if (method === 'DELETE') return family === 'evaluators' ? { evaluator: entity } : { ok: true };
@@ -646,6 +748,14 @@ export function getActiveApiAccountName(): string | null {
   try { return sessionStorage.getItem('sylvaeval_active_account_name'); } catch { return null; }
 }
 
+function ensureAdminEvaluatorSeed(evaluators: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const workspaceEvaluators = ((workspace as Record<string, unknown>)['/evaluators'] as { evaluators?: Array<Record<string, unknown>> } | undefined)?.evaluators;
+  const admin = workspaceEvaluators?.find((row) => String(row.id) === 'EV-ADMIN');
+  if (!admin) return evaluators;
+  if (evaluators.some((row) => String(row.id) === 'EV-ADMIN')) return evaluators;
+  return [structuredClone(admin), ...evaluators];
+}
+
 export function getLocalMatchingRecommendations(path: string): unknown | undefined {
   if (!activeAccountId) return undefined;
   const segments = path.split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
@@ -656,42 +766,27 @@ export function getLocalMatchingRecommendations(path: string): unknown | undefin
 
   const evaluatorSnapshot = Object.entries(data.snapshots).find(([key]) => key.split('?')[0] === '/evaluators')?.[1] as { evaluators?: Array<Record<string, unknown>> } | undefined;
   if (!evaluatorSnapshot?.evaluators) return undefined;
-  const weightsSnapshot = Object.entries(data.snapshots).find(([key]) => key.split('?')[0] === '/matching/weights')?.[1] as Record<string, unknown> | undefined;
-  const weights = (weightsSnapshot || { skillWeight: 40, experienceWeight: 25, preferenceWeight: 20, availabilityWeight: 15, bufferMinutes: 15 }) as Record<string, number>;
-  const requiredSkills = Array.isArray(candidate.primarySkills) ? candidate.primarySkills.map(String)
-    : Array.isArray(candidate.requiredSkills) ? candidate.requiredSkills.map(String) : [];
-  const query = new URLSearchParams(path.split('?')[1] || '');
-  const recommendations = evaluatorSnapshot.evaluators.map((evaluator) => {
-    const evaluatorSkills = Array.isArray(evaluator.skillsets) ? evaluator.skillsets as Array<Record<string, unknown>> : [];
-    const matched = requiredSkills.filter((skill) => evaluatorSkills.some((item) => String(item.skillName || item.name || '').toLowerCase() === skill.toLowerCase()));
-    const missing = requiredSkills.filter((skill) => !matched.includes(skill));
-    const skillMatchScore = requiredSkills.length ? Math.round((matched.length / requiredSkills.length) * 100) : 100;
-    const experience = Number(evaluator.overallExperienceYears || 0);
-    const requiredExperience = Number(candidate.requiredExperienceYears || 0);
-    const experienceScore = requiredExperience ? Math.min(100, Math.round((experience / requiredExperience) * 100)) : 100;
-    const available = String(evaluator.availabilityStatus || 'Available') === 'Available' && Boolean(evaluator.active);
-    const availabilityScore = available ? 100 : 0;
-    const totalScore = Math.round((skillMatchScore * (weights.skillWeight || 40) + experienceScore * (weights.experienceWeight || 25) + availabilityScore * (weights.availabilityWeight || 15)) / ((weights.skillWeight || 40) + (weights.experienceWeight || 25) + (weights.availabilityWeight || 15)));
-    const slots = Array.isArray(evaluator.slots) ? evaluator.slots as Array<Record<string, unknown>> : [];
-    return {
-      evaluatorId: String(evaluator.id || ''), evaluatorName: String(evaluator.name || ''), employeeId: String(evaluator.employeeId || ''),
-      department: String(evaluator.department || ''), timezone: String(evaluator.timezone || 'Asia/Kolkata'),
-      availabilityStatus: String(evaluator.availabilityStatus || 'Available'), totalScore, skillMatchScore, experienceScore,
-      preferenceScore: 100, availabilityScore, matchedSkills: matched.map((skillName) => ({ skillName, isPrimary: true, evaluatorExperienceYears: experience, expertiseLevel: String(evaluator.expertiseLevel || 'Advanced'), preferenceRank: 1 })),
-      missingSkills: missing, nextAvailableSlot: slots.find((slot) => slot.start)?.start as string || null,
-      reason: missing.length ? `Matched ${matched.length} of ${requiredSkills.length} required skills.` : 'Strong skill and availability match.',
-      isEligible: available && missing.length === 0, disqualifierReason: !available ? 'Evaluator is not available.' : missing.length ? 'Required skills do not fully match.' : null,
-    };
-  }).sort((a, b) => b.totalScore - a.totalScore);
 
-  const includeUnavailable = query.get('includeUnavailable') === 'true';
-  return {
+  // Keep TE Admin self-assignment profile available even when older account snapshots predate EV-ADMIN.
+  evaluatorSnapshot.evaluators = ensureAdminEvaluatorSeed(evaluatorSnapshot.evaluators);
+  data.snapshots['/evaluators'] = evaluatorSnapshot;
+  saveAccountData(activeAccountId, data);
+
+  const weightsSnapshot = Object.entries(data.snapshots).find(([key]) => key.split('?')[0] === '/matching/weights')?.[1] as Record<string, unknown> | undefined;
+  const weights = (weightsSnapshot || {
+    skillWeight: 40,
+    experienceWeight: 25,
+    preferenceWeight: 15,
+    availabilityWeight: 20,
+    bufferMinutes: 15,
+  }) as Record<string, number>;
+  const query = new URLSearchParams(path.split('?')[1] || '');
+
+  return buildMatchingRecommendationsPayload({
     candidate,
-    weights: {
-      skillWeight: weights.skillWeight || 40, experienceWeight: weights.experienceWeight || 25,
-      preferenceWeight: weights.preferenceWeight || 20, availabilityWeight: weights.availabilityWeight || 15,
-    },
+    evaluators: evaluatorSnapshot.evaluators,
+    weights,
+    includeUnavailable: query.get('includeUnavailable') === 'true',
     bufferMinutes: weights.bufferMinutes || 15,
-    recommendations: includeUnavailable ? recommendations : recommendations.filter((item) => item.isEligible),
-  };
+  });
 }

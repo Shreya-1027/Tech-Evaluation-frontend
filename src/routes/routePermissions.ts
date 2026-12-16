@@ -3,7 +3,8 @@ export type Requirement = { module: string; requiresView?: boolean; action?: 'vi
 export const routePermissions: Record<string, Requirement[]> = {
   '/candidates': [{ module: 'Candidates' }],
   '/candidates/:id': [{ module: 'Candidates' }],
-  '/candidates/:id/profile': [{ module: 'Candidates', action: 'edit' }],
+  // View access is enough: RecruiterCandidateProfilePage already gates Edit for EVALUATOR_ADMIN.
+  '/candidates/:id/profile': [{ module: 'Candidates' }],
   '/evaluators': [{ module: 'Evaluations', action: 'edit', requiresView: true }],
   '/my-skillsets': [{ module: 'Evaluations' }],
   '/availability': [{ module: 'Scheduling' }],

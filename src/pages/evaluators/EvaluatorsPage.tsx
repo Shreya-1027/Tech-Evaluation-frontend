@@ -12,10 +12,19 @@ import {
   Divider,
   Drawer,
   IconButton,
+  InputAdornment,
   MenuItem,
   Paper,
   Popover,
   Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TablePagination,
+  TableRow,
+  TableSortLabel,
   TextField,
   Tooltip,
   Typography,
@@ -28,12 +37,14 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
+import SearchIcon from '@mui/icons-material/Search';
 
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
-import { ColumnDef, DataTable } from '../../components/DataTable';
 import { ExportMenu } from '../../components/ExportMenu';
+import { EmptyState } from '../../components/EmptyState';
+import { TableSkeleton } from '../../components/TableSkeleton';
 import { PageTransition } from '../../components/PageTransition';
 import { adminApi, evaluatorsApi } from '../../services/apiClient';
 import {
@@ -132,6 +143,10 @@ export const EvaluatorsPage: React.FC = () => {
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
   const [visibleEvaluators, setVisibleEvaluators] = useState<EvaluatorProfileDto[]>([]);
+  const [directoryQuery, setDirectoryQuery] = useState('');
+  const [directorySort, setDirectorySort] = useState<{ col: 'empId' | 'name' | null; dir: 'asc' | 'desc' }>({ col: 'name', dir: 'asc' });
+  const [directoryPage, setDirectoryPage] = useState(0);
+  const [directoryRowsPerPage, setDirectoryRowsPerPage] = useState(8);
   const [skillPopover, setSkillPopover] = useState<{
     anchorEl: HTMLElement;
     evaluator: EvaluatorProfileDto;
@@ -205,7 +220,7 @@ export const EvaluatorsPage: React.FC = () => {
   const [formSkillCategory, setFormSkillCategory] = useState<SkillCategory>('Backend');
   const [formSkillExperience, setFormSkillExperience] = useState(3);
   const [formSkillExpertise, setFormSkillExpertise] = useState<ExpertiseLevel>('Advanced');
-  const [formSkillPrimary, setFormSkillPrimary] = useState(true);
+  const [formSkillPriority, setFormSkillPriority] = useState<'Primary' | 'Secondary' | 'Additional'>('Primary');
   const [draggedFormSkillId, setDraggedFormSkillId] = useState<string | null>(null);
 
   // Load evaluators
@@ -534,7 +549,7 @@ export const EvaluatorsPage: React.FC = () => {
         return;
       }
 
-      await evaluatorsApi.create({
+      const createResult = await evaluatorsApi.create({
         ...profile,
         email: email.trim(),
         employeeId: employeeId.trim() || undefined,
@@ -549,6 +564,26 @@ export const EvaluatorsPage: React.FC = () => {
         maxInterviewsPerDay: Number(maxInterviewsPerDay),
         profileStatus,
       });
+
+      const createdId = createResult.evaluator.id;
+      const draftSkills = [...formSkills].sort((a, b) => a.preferenceRank - b.preferenceRank);
+      const persistedIds: string[] = [];
+
+      for (const skill of draftSkills) {
+        const skillResult = await evaluatorsApi.addSkillset(createdId, {
+          skillName: skill.skillName,
+          category: skill.category,
+          experienceYears: skill.experienceYears,
+          expertiseLevel: skill.expertiseLevel,
+          isPrimary: skill.isPrimary,
+          preferenceRank: skill.preferenceRank,
+        });
+        persistedIds.push(skillResult.skillId);
+      }
+
+      if (persistedIds.length > 0) {
+        await evaluatorsApi.reorderPreferences(createdId, persistedIds);
+      }
 
       showToast(`Added evaluator ${name.trim()}`, 'success');
       setFormOpen(false);
@@ -718,23 +753,42 @@ export const EvaluatorsPage: React.FC = () => {
 
   const openAddFormSkill = () => {
     const firstMasterSkill = skillMaster[0];
+    const nextRank = formSkills.length + 1;
     setEditingFormSkill(null);
     setFormSkillName(firstMasterSkill?.name ?? '');
     setFormSkillCategory((firstMasterSkill?.category as SkillCategory) ?? 'Backend');
     setFormSkillExperience(3);
     setFormSkillExpertise('Advanced');
-    setFormSkillPrimary(true);
+    setFormSkillPriority(nextRank <= 1 ? 'Primary' : nextRank === 2 ? 'Secondary' : 'Additional');
     setFormSkillDialogOpen(true);
   };
 
   const openEditFormSkill = (skill: EvaluatorSkillsetDto) => {
+    const ordered = [...formSkills].sort((a, b) => a.preferenceRank - b.preferenceRank);
+    const index = ordered.findIndex((item) => item.id === skill.id);
+    const priority =
+      skill.isPrimary || skill.preferenceRank === 1 || index === 0
+        ? 'Primary'
+        : skill.preferenceRank === 2 || index === 1
+          ? 'Secondary'
+          : 'Additional';
     setEditingFormSkill(skill);
     setFormSkillName(skill.skillName);
     setFormSkillCategory(skill.category as SkillCategory);
     setFormSkillExperience(skill.experienceYears);
     setFormSkillExpertise(skill.expertiseLevel);
-    setFormSkillPrimary(skill.isPrimary);
+    setFormSkillPriority(priority);
     setFormSkillDialogOpen(true);
+  };
+
+  const normalizeFormSkillRanks = (skills: EvaluatorSkillsetDto[]) => {
+    const ordered = [...skills].sort((a, b) => a.preferenceRank - b.preferenceRank);
+    const primaryIndex = Math.max(0, ordered.findIndex((skill) => skill.isPrimary));
+    return ordered.map((skill, rank) => ({
+      ...skill,
+      preferenceRank: rank + 1,
+      isPrimary: rank === primaryIndex,
+    }));
   };
 
   const handleSaveFormSkill = (event: React.FormEvent) => {
@@ -754,45 +808,52 @@ export const EvaluatorsPage: React.FC = () => {
       return;
     }
 
-    if (editingFormSkill) {
-      setFormSkills((skills) =>
-        skills.map((skill) =>
-          skill.id === editingFormSkill.id
-            ? {
-                ...skill,
-                skillName: formSkillName.trim(),
-                category: formSkillCategory,
-                experienceYears: Number(formSkillExperience),
-                expertiseLevel: formSkillExpertise,
-                isPrimary: formSkillPrimary,
-              }
-            : skill
-        )
+    const makePrimary = formSkillPriority === 'Primary';
+    const desiredRank =
+      formSkillPriority === 'Primary' ? 1 : formSkillPriority === 'Secondary' ? 2 : Math.max(3, formSkills.length + (editingFormSkill ? 0 : 1));
+
+    setFormSkills((skills) => {
+      const withoutCurrent = editingFormSkill
+        ? skills.filter((skill) => skill.id !== editingFormSkill.id)
+        : [...skills];
+
+      const nextSkill: EvaluatorSkillsetDto = {
+        id: editingFormSkill?.id ?? `NEW-${Date.now()}-${skills.length}`,
+        evaluatorId: editingFormSkill?.evaluatorId ?? editing?.id ?? '',
+        skillName: formSkillName.trim(),
+        category: formSkillCategory,
+        experienceYears: Number(formSkillExperience),
+        expertiseLevel: formSkillExpertise,
+        isPrimary: makePrimary,
+        preferenceRank: desiredRank,
+      };
+
+      const ordered = [...withoutCurrent]
+        .map((skill) => (makePrimary ? { ...skill, isPrimary: false } : skill))
+        .sort((a, b) => a.preferenceRank - b.preferenceRank);
+
+      const insertAt = Math.min(Math.max(desiredRank - 1, 0), ordered.length);
+      ordered.splice(insertAt, 0, nextSkill);
+
+      return normalizeFormSkillRanks(
+        ordered.map((skill, rank) => ({
+          ...skill,
+          preferenceRank: rank + 1,
+          isPrimary: makePrimary ? rank === insertAt : skill.isPrimary,
+        }))
       );
-    } else {
-      setFormSkills((skills) => [
-        ...skills,
-        {
-          id: `NEW-${Date.now()}-${skills.length}`,
-          evaluatorId: editing?.id ?? '',
-          skillName: formSkillName.trim(),
-          category: formSkillCategory,
-          experienceYears: Number(formSkillExperience),
-          expertiseLevel: formSkillExpertise,
-          isPrimary: formSkillPrimary,
-          preferenceRank: skills.length + 1,
-        },
-      ]);
-    }
+    });
 
     setFormSkillDialogOpen(false);
   };
 
   const removeFormSkill = (skillId: string) => {
     setFormSkills((skills) =>
-      skills
-        .filter((skill) => skill.id !== skillId)
-        .map((skill, index) => ({ ...skill, preferenceRank: index + 1 }))
+      normalizeFormSkillRanks(
+        skills
+          .filter((skill) => skill.id !== skillId)
+          .map((skill, index) => ({ ...skill, preferenceRank: index + 1 }))
+      )
     );
   };
 
@@ -805,11 +866,112 @@ export const EvaluatorsPage: React.FC = () => {
       if (sourceIndex < 0 || targetIndex < 0) return skills;
       const [moved] = ordered.splice(sourceIndex, 1);
       ordered.splice(targetIndex, 0, moved);
-      return ordered.map((skill, rank) => ({ ...skill, preferenceRank: rank + 1 }));
+      return normalizeFormSkillRanks(
+        ordered.map((skill, rank) => ({
+          ...skill,
+          preferenceRank: rank + 1,
+          isPrimary: rank === 0,
+        }))
+      );
     });
   };
 
   // Table columns
+  type SkillPriority = 'primary' | 'secondary' | 'additional';
+
+  const skillPriorityTone: Record<
+    SkillPriority,
+    { bg: string; border: string; text: string; meta: string; label: string }
+  > = {
+    primary: {
+      bg: 'var(--color-success-soft)',
+      border: 'var(--color-success-border)',
+      text: 'var(--color-success-text)',
+      meta: 'var(--color-success-text)',
+      label: 'Primary',
+    },
+    secondary: {
+      bg: 'color-mix(in srgb, #3B82F6 14%, var(--color-bg-card))',
+      border: 'color-mix(in srgb, #3B82F6 30%, transparent)',
+      text: 'color-mix(in srgb, #1D4ED8 72%, var(--color-text-primary))',
+      meta: 'color-mix(in srgb, #2563EB 58%, var(--color-text-secondary))',
+      label: 'Secondary',
+    },
+    additional: {
+      bg: 'color-mix(in srgb, #8B5CF6 12%, var(--color-bg-card))',
+      border: 'color-mix(in srgb, #8B5CF6 28%, transparent)',
+      text: 'color-mix(in srgb, #6D28D9 70%, var(--color-text-primary))',
+      meta: 'color-mix(in srgb, #7C3AED 55%, var(--color-text-secondary))',
+      label: 'Additional',
+    },
+  };
+
+  const resolveSkillPriority = (skill: EvaluatorSkillsetDto, index: number): SkillPriority => {
+    if (skill.isPrimary || skill.preferenceRank === 1 || index === 0) return 'primary';
+    if (skill.preferenceRank === 2 || index === 1) return 'secondary';
+    return 'additional';
+  };
+
+  const renderSkillChip = (skill: EvaluatorSkillsetDto, priority: SkillPriority, compact = false) => {
+    const tone = skillPriorityTone[priority];
+    return (
+      <Tooltip
+        key={skill.id}
+        title={`${tone.label} · ${skill.skillName} · ${skill.experienceYears}y · ${skill.expertiseLevel}`}
+        arrow
+        placement="top"
+      >
+        <Box
+          component="span"
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 0.4,
+            maxWidth: compact ? 168 : 196,
+            minWidth: 0,
+            px: 0.8,
+            py: 0.28,
+            borderRadius: '999px',
+            backgroundColor: tone.bg,
+            border: `1px solid ${tone.border}`,
+            verticalAlign: 'middle',
+          }}
+        >
+          <Typography
+            component="span"
+            sx={{
+              fontWeight: priority === 'primary' ? 700 : 600,
+              fontSize: '0.7rem',
+              lineHeight: 1.2,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              color: tone.text,
+            }}
+          >
+            {skill.skillName}
+          </Typography>
+          <Typography
+            component="span"
+            sx={{
+              flexShrink: 0,
+              fontSize: '0.62rem',
+              fontWeight: 600,
+              color: tone.meta,
+              fontVariantNumeric: 'tabular-nums',
+              whiteSpace: 'nowrap',
+              opacity: 0.9,
+            }}
+          >
+            {priority === 'primary'
+              ? `${skill.experienceYears}y · ${skill.expertiseLevel}`
+              : `${skill.experienceYears}y`}
+          </Typography>
+        </Box>
+      </Tooltip>
+    );
+  };
+
   const renderEvaluatorSkills = (evaluator: EvaluatorProfileDto) => {
     const orderedSkills = [...evaluator.skillsets].sort(
       (a, b) => a.preferenceRank - b.preferenceRank
@@ -835,64 +997,14 @@ export const EvaluatorsPage: React.FC = () => {
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
-          gap: 0.5,
+          gap: 0.55,
           width: '100%',
           minWidth: 0,
         }}
       >
-        {visibleSkills.map((skill, index) => {
-          const isPrimary = index === 0;
-          return (
-            <Box
-              key={skill.id}
-              sx={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 0.45,
-                maxWidth: '100%',
-                minWidth: 0,
-                px: 0.85,
-                py: 0.3,
-                borderRadius: '7px',
-                backgroundColor: isPrimary
-                  ? 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))'
-                  : 'var(--color-bg-subtle)',
-                border: isPrimary
-                  ? '1px solid color-mix(in srgb, var(--color-primary) 22%, var(--color-border))'
-                  : '1px solid var(--color-border-subtle)',
-                borderLeft: isPrimary ? '3px solid var(--color-primary)' : undefined,
-              }}
-            >
-              <Typography
-                sx={{
-                  fontWeight: isPrimary ? 700 : 600,
-                  fontSize: '0.72rem',
-                  lineHeight: 1.2,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  color: 'var(--color-text-primary)',
-                }}
-              >
-                {skill.skillName}
-              </Typography>
-              <Typography
-                sx={{
-                  flexShrink: 0,
-                  fontSize: '0.64rem',
-                  fontWeight: 600,
-                  color: 'var(--color-text-secondary)',
-                  fontVariantNumeric: 'tabular-nums',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {isPrimary
-                  ? `${skill.experienceYears}y · ${skill.expertiseLevel}`
-                  : `${skill.experienceYears}y`}
-              </Typography>
-            </Box>
-          );
-        })}
+        {visibleSkills.map((skill, index) =>
+          renderSkillChip(skill, resolveSkillPriority(skill, index), true)
+        )}
 
         {hiddenCount > 0 && (
           <Button
@@ -903,15 +1015,20 @@ export const EvaluatorsPage: React.FC = () => {
             }
             sx={{
               minWidth: 0,
-              px: 0.65,
-              py: 0.15,
-              fontSize: '0.68rem',
+              px: 0.7,
+              py: 0.2,
+              height: 24,
+              fontSize: '0.66rem',
               fontWeight: 700,
-              lineHeight: 1.2,
+              lineHeight: 1,
               textTransform: 'none',
-              color: 'var(--color-primary)',
-              borderRadius: '6px',
+              color: 'var(--color-text-secondary)',
+              borderRadius: '999px',
+              border: '1px solid var(--color-border-subtle)',
+              backgroundColor: 'var(--color-bg-subtle)',
               '&:hover': {
+                color: 'var(--color-primary)',
+                borderColor: 'var(--color-primary-soft-border)',
                 backgroundColor: 'var(--color-primary-soft-bg)',
               },
             }}
@@ -923,158 +1040,108 @@ export const EvaluatorsPage: React.FC = () => {
     );
   };
 
-  const columns: ColumnDef<EvaluatorProfileDto>[] = [
-    {
-      id: 'empId',
-      label: 'Employee ID',
-      sortable: true,
-      sortValue: (r) => r.employeeId,
-      minWidth: 108,
-      render: (r) => (
+  const directoryRows = useMemo(() => {
+    const q = directoryQuery.trim().toLowerCase();
+    let rows = filtered;
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.name.toLowerCase().includes(q) ||
+          (r.employeeId || '').toLowerCase().includes(q) ||
+          r.skillsets.some((s) => s.skillName.toLowerCase().includes(q))
+      );
+    }
+    if (directorySort.col) {
+      rows = [...rows].sort((a, b) => {
+        const av = directorySort.col === 'empId' ? (a.employeeId || '') : a.name;
+        const bv = directorySort.col === 'empId' ? (b.employeeId || '') : b.name;
+        if (av < bv) return directorySort.dir === 'asc' ? -1 : 1;
+        if (av > bv) return directorySort.dir === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+    return rows;
+  }, [filtered, directoryQuery, directorySort]);
+
+  useEffect(() => {
+    setVisibleEvaluators(directoryRows);
+  }, [directoryRows]);
+
+  useEffect(() => {
+    setDirectoryPage(0);
+  }, [statusFilter, appliedFromDate, appliedToDate, directoryQuery]);
+
+  const pagedDirectoryRows = useMemo(() => {
+    const start = directoryPage * directoryRowsPerPage;
+    return directoryRows.slice(start, start + directoryRowsPerPage);
+  }, [directoryRows, directoryPage, directoryRowsPerPage]);
+
+  const handleDirectorySort = (col: 'empId' | 'name') => {
+    setDirectorySort((prev) =>
+      prev.col === col
+        ? { col, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { col, dir: 'asc' }
+    );
+  };
+
+  const renderShiftCell = (r: EvaluatorProfileDto) => {
+    const shift = assignedShift(r);
+    const shiftLabel = shift?.name || r.shiftName || r.workingShift || 'Shift not assigned';
+    const timing = shift
+      ? shiftTimingGroups(shift)[0]?.timing || 'Timing not configured'
+      : `${format12h(r.workingHoursStart)} – ${format12h(r.workingHoursEnd)}`;
+
+    return (
+      <Box sx={{ minWidth: 0 }}>
         <Typography
-          variant="caption"
-          className="font-mono-tabular"
-          sx={{ fontWeight: 700, color: 'var(--color-primary)', whiteSpace: 'nowrap' }}
-        >
-          {r.employeeId || '—'}
-        </Typography>
-      ),
-    },
-    {
-      id: 'name',
-      label: 'Evaluator',
-      sortable: true,
-      sortValue: (r) => r.name,
-      minWidth: 128,
-      render: (r) => (
-        <Button
-          variant="text"
-          onClick={() => setSelectedEvaluator(r)}
           sx={{
-            p: 0,
-            minWidth: 0,
-            maxWidth: '100%',
-            textTransform: 'none',
             fontWeight: 700,
-            fontSize: '0.84rem',
-            lineHeight: 1.25,
-            justifyContent: 'flex-start',
-            textAlign: 'left',
-            whiteSpace: 'nowrap',
+            display: 'block',
+            color: 'var(--color-text-primary)',
+            lineHeight: 1.35,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
-            display: 'block',
+            whiteSpace: 'nowrap',
+            fontSize: '0.8rem',
           }}
         >
-          {r.name}
-        </Button>
-      ),
-    },
-    {
-      id: 'skills',
-      label: 'Technical Expertise',
-      minWidth: 280,
-      render: renderEvaluatorSkills,
-    },
-    {
-      id: 'schedule',
-      label: 'Working Shift',
-      minWidth: 148,
-      render: (r) => {
-        const shift = assignedShift(r);
-        const shiftName = shift?.name || r.shiftName || r.workingShift || 'Shift not assigned';
-        const timing = shift
-          ? shiftTimingGroups(shift)[0]?.timing || 'Timing not configured'
-          : `${format12h(r.workingHoursStart)} – ${format12h(r.workingHoursEnd)}`;
-
-        return (
-          <Box sx={{ minWidth: 0, maxWidth: 180 }}>
-            <Typography
-              variant="caption"
-              sx={{
-                fontWeight: 700,
-                display: 'block',
-                color: 'var(--color-primary)',
-                lineHeight: 1.25,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {shiftName}
-            </Typography>
-            <Typography
-              variant="caption"
-              sx={{
-                display: 'block',
-                fontWeight: 600,
-                lineHeight: 1.25,
-                color: 'var(--color-text-secondary)',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {timing}
-            </Typography>
-          </Box>
-        );
-      },
-    },
-    {
-      id: 'accountStatus',
-      label: 'Status',
-      minWidth: 100,
-      render: (r) => (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.35 }}>
-          <Switch
-            size="small"
-            checked={r.active}
-            disabled={updatingIds.includes(r.id)}
-            onChange={(_, active) => void toggleActive(r.id, active)}
-            slotProps={{
-              input: {
-                'aria-label': `${r.active ? 'Active' : 'Inactive'} account status for ${r.name}`,
-              },
-            }}
-          />
-          <Typography
-            variant="caption"
-            sx={{
-              fontWeight: 700,
-              color: r.active ? 'var(--color-success-text)' : 'var(--color-text-secondary)',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {r.active ? 'Active' : 'Inactive'}
-          </Typography>
-        </Box>
-      ),
-    },
-    {
-      id: 'actions',
-      label: 'Actions',
-      align: 'right',
-      minWidth: 52,
-      render: (r) => (
-        <Box
+          {shiftLabel}
+        </Typography>
+        <Typography
           sx={{
-            display: 'flex',
-            justifyContent: 'flex-end',
+            display: 'block',
+            fontWeight: 500,
+            lineHeight: 1.35,
+            color: 'var(--color-text-secondary)',
+            whiteSpace: 'nowrap',
+            fontSize: '0.7rem',
           }}
-          onClick={(e) => e.stopPropagation()}
         >
-          <Tooltip title="Edit evaluator">
-            <IconButton
-              size="small"
-              aria-label={`Edit ${r.name}`}
-              onClick={() => openForm(r)}
-            >
-              <EditOutlinedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        </Box>
-      ),
-    },
-  ];
+          {timing}
+        </Typography>
+      </Box>
+    );
+  };
+
+  const headCellSx = {
+    py: 1.35,
+    px: 2,
+    fontSize: '0.68rem',
+    fontWeight: 700,
+    letterSpacing: '0.06em',
+    textTransform: 'uppercase' as const,
+    color: 'var(--color-text-secondary)',
+    borderBottom: '1px solid var(--color-border)',
+    backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 92%, #3B82F6 4%)',
+    whiteSpace: 'nowrap' as const,
+  };
+
+  const bodyCellSx = {
+    py: 1.6,
+    px: 2,
+    verticalAlign: 'middle' as const,
+    borderBottom: '1px solid var(--color-border-subtle)',
+  };
 
   return (
     <PageTransition>
@@ -1084,36 +1151,43 @@ export const EvaluatorsPage: React.FC = () => {
           display: 'flex',
           flexWrap: 'wrap',
           justifyContent: 'space-between',
-          alignItems: 'center',
+          alignItems: 'flex-start',
           gap: 2,
-          mb: 2.5,
-          p: { xs: 2, md: 2.5 },
-          border: '1px solid var(--color-border)',
-          borderRadius: '12px',
-          background: 'var(--color-card-gloss)',
+          mb: 2,
+          p: { xs: 1.75, md: 2 },
+          borderRadius: '14px',
+          border: '1px solid var(--color-border-subtle)',
+          background:
+            'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
           boxShadow: 'var(--color-glass-shadow)',
         }}
       >
-        <Box>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            variant="overline"
+            sx={{
+              color: 'var(--color-success-text)',
+              fontWeight: 700,
+              letterSpacing: '0.08em',
+              fontSize: '0.68rem',
+            }}
+          >
+            Evaluator Operations
+          </Typography>
           <Typography
             variant="h4"
             sx={{
-              fontWeight: 700,
-              fontSize: { xs: '1.4rem', md: '1.7rem' },
+              fontWeight: 800,
+              fontSize: { xs: '1.35rem', md: '1.65rem' },
+              letterSpacing: '-0.025em',
+              lineHeight: 1.2,
             }}
           >
             Technical Evaluators Directory
           </Typography>
-
-          <Typography
-            variant="body2"
-            sx={{ color: 'var(--color-text-secondary)' }}
-          >
-            Manage evaluator profiles, ranked skills, and account status
-          </Typography>
         </Box>
 
-        <Box sx={{ display: 'flex', gap: 1 }}>
+        <Box sx={{ display: 'flex', gap: 1, flexShrink: 0, alignItems: 'center' }}>
           <ExportMenu onExport={handleExport} disabled={visibleEvaluators.length === 0} />
           <Button
             variant="contained"
@@ -1126,14 +1200,15 @@ export const EvaluatorsPage: React.FC = () => {
         </Box>
       </Box>
 
-      {/* Status Filter */}
+      {/* Filters */}
       <Paper
         sx={{
           mb: 2,
           p: { xs: 1.5, md: 1.75 },
-          border: '1px solid var(--color-border)',
-          borderRadius: '10px',
-          background: 'var(--color-card-gloss)',
+          border: '1px solid var(--color-border-subtle)',
+          borderRadius: '16px',
+          background: 'var(--color-bg-card)',
+          boxShadow: 'var(--color-glass-shadow)',
         }}
       >
         <Box
@@ -1145,18 +1220,52 @@ export const EvaluatorsPage: React.FC = () => {
             gap: 1.5,
           }}
         >
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-            {['All', 'Available', 'Busy', 'Unavailable'].map((status) => (
-              <Chip
-                key={status}
-                label={status}
-                clickable
-                color={statusFilter === status ? 'primary' : 'default'}
-                variant={statusFilter === status ? 'filled' : 'outlined'}
-                onClick={() => setStatusFilter(status)}
-                sx={{ fontWeight: 700, height: 30 }}
-              />
-            ))}
+          <Box>
+            <Typography
+              variant="caption"
+              sx={{
+                display: 'block',
+                mb: 0.75,
+                fontWeight: 700,
+                color: 'var(--color-text-secondary)',
+                letterSpacing: '0.04em',
+                textTransform: 'uppercase',
+                fontSize: '0.66rem',
+              }}
+            >
+              Availability
+            </Typography>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.7 }}>
+              {['All', 'Available', 'Busy', 'Unavailable'].map((status) => {
+                const active = statusFilter === status;
+                const tone =
+                  status === 'Available'
+                    ? { bg: 'var(--color-success-soft)', border: 'var(--color-success-border)', color: 'var(--color-success-text)' }
+                    : status === 'Busy'
+                      ? { bg: 'color-mix(in srgb, #3B82F6 12%, var(--color-bg-card))', border: 'color-mix(in srgb, #3B82F6 28%, transparent)', color: 'color-mix(in srgb, #1D4ED8 70%, var(--color-text-primary))' }
+                      : status === 'Unavailable'
+                        ? { bg: 'color-mix(in srgb, #8B5CF6 12%, var(--color-bg-card))', border: 'color-mix(in srgb, #8B5CF6 28%, transparent)', color: 'color-mix(in srgb, #6D28D9 70%, var(--color-text-primary))' }
+                        : { bg: 'var(--color-primary-soft-bg)', border: 'var(--color-primary-soft-border)', color: 'var(--color-primary)' };
+                return (
+                  <Chip
+                    key={status}
+                    label={status}
+                    clickable
+                    onClick={() => setStatusFilter(status)}
+                    sx={{
+                      height: 32,
+                      fontWeight: 700,
+                      fontSize: '0.74rem',
+                      borderRadius: '9px',
+                      border: `1px solid ${active ? tone.border : 'var(--color-border-subtle)'}`,
+                      background: active ? tone.bg : 'var(--color-bg-subtle)',
+                      color: active ? tone.color : 'var(--color-text-secondary)',
+                      '&:hover': { background: active ? tone.bg : 'var(--color-bg-hover)' },
+                    }}
+                  />
+                );
+              })}
+            </Box>
           </Box>
           <DateRangeFilter
             label="Joining / Creation Date"
@@ -1175,56 +1284,311 @@ export const EvaluatorsPage: React.FC = () => {
       </Paper>
 
       {/* Evaluator Table */}
-      <Box
-        sx={{
-          '& .MuiTableContainer-root': { overflowX: { xs: 'auto', lg: 'hidden' } },
-          '& table': {
-            width: '100%',
-            minWidth: { xs: 760, lg: 0 },
-            tableLayout: { lg: 'fixed' },
-          },
-          '& .MuiTableCell-root': {
-            py: 0.9,
-            px: { xs: 1, md: 1.1 },
-            verticalAlign: 'middle',
-          },
-          '& .MuiTableCell-head': {
-            whiteSpace: 'nowrap',
-          },
-          '& .MuiTableRow-root:hover': {
-            backgroundColor: 'var(--color-bg-hover)',
-          },
-          // Give Technical Expertise the remaining width; keep other cols tight
-          '& .MuiTableCell-root:nth-of-type(1)': { width: '12%' },
-          '& .MuiTableCell-root:nth-of-type(2)': { width: '14%' },
-          '& .MuiTableCell-root:nth-of-type(3)': { width: '38%' },
-          '& .MuiTableCell-root:nth-of-type(4)': { width: '18%' },
-          '& .MuiTableCell-root:nth-of-type(5)': { width: '12%' },
-          '& .MuiTableCell-root:nth-of-type(6)': { width: '6%' },
-        }}
-      >
-        {directoryError ? (
-          <Alert severity="error" action={<Button onClick={loadEvaluators}>Retry</Button>}>
-            Unable to load evaluators. {directoryError}
-          </Alert>
-        ) : (
-          <DataTable
-            loading={directoryLoading}
-            rows={filtered}
-            columns={columns}
-            getRowId={(r) => r.id}
-            searchPlaceholder="Search evaluator name, employee ID, or skillset..."
-            searchFilter={(r, q) =>
-              r.name.toLowerCase().includes(q) ||
-              (r.employeeId || '').toLowerCase().includes(q) ||
-              r.skillsets.some((s) =>
-                s.skillName.toLowerCase().includes(q)
-              )
-            }
-            onFilteredRowsChange={setVisibleEvaluators}
-          />
-        )}
-      </Box>
+      {directoryError ? (
+        <Alert severity="error" action={<Button onClick={loadEvaluators}>Retry</Button>}>
+          Unable to load evaluators. {directoryError}
+        </Alert>
+      ) : directoryLoading ? (
+        <TableSkeleton columns={6} />
+      ) : (
+        <Paper
+          sx={{
+            border: '1px solid var(--color-border-subtle)',
+            borderRadius: '16px',
+            overflow: 'hidden',
+            background: 'var(--color-bg-card)',
+            boxShadow: 'var(--color-glass-shadow)',
+          }}
+        >
+          <Box
+            sx={{
+              px: { xs: 1.5, md: 2 },
+              py: 1.5,
+              borderBottom: '1px solid var(--color-border-subtle)',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1.25,
+              background: 'color-mix(in srgb, var(--color-bg-subtle) 80%, transparent)',
+            }}
+          >
+            <TextField
+              size="small"
+              placeholder="Search evaluator name, employee ID, or skillset..."
+              value={directoryQuery}
+              onChange={(e) => setDirectoryQuery(e.target.value)}
+              sx={{
+                minWidth: { xs: '100%', sm: 340 },
+                flex: '1 1 280px',
+                '& .MuiOutlinedInput-root': {
+                  borderRadius: '11px',
+                  backgroundColor: 'var(--color-bg-card)',
+                  '& fieldset': { borderColor: 'var(--color-border-subtle)' },
+                  '&:hover fieldset': { borderColor: 'var(--color-border)' },
+                  '&.Mui-focused fieldset': { borderColor: 'var(--color-primary)' },
+                },
+              }}
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" sx={{ color: 'var(--color-text-secondary)' }} />
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+            <Chip
+              size="small"
+              label={`${directoryRows.length} evaluator${directoryRows.length === 1 ? '' : 's'}`}
+              sx={{
+                height: 28,
+                fontWeight: 700,
+                borderRadius: '8px',
+                backgroundColor: 'color-mix(in srgb, #3B82F6 10%, var(--color-bg-card))',
+                border: '1px solid color-mix(in srgb, #3B82F6 22%, transparent)',
+                color: 'color-mix(in srgb, #1D4ED8 70%, var(--color-text-primary))',
+              }}
+            />
+          </Box>
+
+          {directoryRows.length === 0 ? (
+            <Box sx={{ p: 3 }}>
+              <EmptyState
+                title="No matching evaluators"
+                description="Adjust your active filters or add a new evaluator to populate this directory."
+                actionLabel={hasPermission('Evaluations', 'create') ? 'Add Evaluator' : undefined}
+                onAction={hasPermission('Evaluations', 'create') ? () => openForm(null) : undefined}
+              />
+            </Box>
+          ) : (
+            <>
+              <TableContainer sx={{ overflowX: 'auto' }}>
+                <Table sx={{ minWidth: 920, tableLayout: { lg: 'fixed' } }}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell sx={{ ...headCellSx, width: '12%' }}>
+                        <TableSortLabel
+                          active={directorySort.col === 'empId'}
+                          direction={directorySort.col === 'empId' ? directorySort.dir : 'asc'}
+                          onClick={() => handleDirectorySort('empId')}
+                        >
+                          Employee ID
+                        </TableSortLabel>
+                      </TableCell>
+                      <TableCell sx={{ ...headCellSx, width: '16%' }}>
+                        <TableSortLabel
+                          active={directorySort.col === 'name'}
+                          direction={directorySort.col === 'name' ? directorySort.dir : 'asc'}
+                          onClick={() => handleDirectorySort('name')}
+                        >
+                          Evaluator
+                        </TableSortLabel>
+                      </TableCell>
+                      <TableCell sx={{ ...headCellSx, width: '34%' }}>Technical Expertise</TableCell>
+                      <TableCell sx={{ ...headCellSx, width: '16%' }}>Working Shift</TableCell>
+                      <TableCell align="center" sx={{ ...headCellSx, width: '8%' }}>Actions</TableCell>
+                      <TableCell sx={{ ...headCellSx, width: '14%' }}>Status</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {pagedDirectoryRows.map((r, rowIndex) => (
+                      <TableRow
+                        key={r.id}
+                        sx={{
+                          backgroundColor:
+                            rowIndex % 2 === 0
+                              ? 'transparent'
+                              : 'color-mix(in srgb, var(--color-bg-subtle) 55%, transparent)',
+                          transition: 'background-color 140ms ease',
+                          '&:hover': {
+                            backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg-hover))',
+                          },
+                        }}
+                      >
+                        <TableCell sx={bodyCellSx}>
+                          <Typography
+                            className="font-mono-tabular"
+                            sx={{
+                              fontWeight: 600,
+                              fontSize: '0.74rem',
+                              letterSpacing: '0.01em',
+                              color: 'var(--color-text-secondary)',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {r.employeeId || '—'}
+                          </Typography>
+                        </TableCell>
+                        <TableCell sx={bodyCellSx}>
+                          <Button
+                            variant="text"
+                            onClick={() => setSelectedEvaluator(r)}
+                            sx={{
+                              p: 0,
+                              minWidth: 0,
+                              maxWidth: '100%',
+                              textTransform: 'none',
+                              fontWeight: 700,
+                              fontSize: '0.9rem',
+                              lineHeight: 1.3,
+                              letterSpacing: '-0.015em',
+                              justifyContent: 'flex-start',
+                              textAlign: 'left',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              display: 'block',
+                              color: 'var(--color-text-primary)',
+                              '&:hover': { color: 'var(--color-primary)', backgroundColor: 'transparent' },
+                            }}
+                          >
+                            {r.name}
+                          </Button>
+                          <Typography
+                            sx={{
+                              mt: 0.2,
+                              fontSize: '0.68rem',
+                              color: 'var(--color-text-muted)',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {r.department || r.email}
+                          </Typography>
+                        </TableCell>
+                        <TableCell sx={bodyCellSx}>{renderEvaluatorSkills(r)}</TableCell>
+                        <TableCell sx={bodyCellSx}>{renderShiftCell(r)}</TableCell>
+                        <TableCell align="center" sx={bodyCellSx}>
+                          <Tooltip title="Edit evaluator" arrow>
+                            <IconButton
+                              size="small"
+                              aria-label={`Edit ${r.name}`}
+                              onClick={() => openForm(r)}
+                              sx={{
+                                width: 34,
+                                height: 34,
+                                borderRadius: '10px',
+                                border: '1px solid color-mix(in srgb, #3B82F6 22%, var(--color-border-subtle))',
+                                backgroundColor: 'color-mix(in srgb, #3B82F6 8%, var(--color-bg-card))',
+                                color: 'color-mix(in srgb, #1D4ED8 65%, var(--color-text-secondary))',
+                                '&:hover': {
+                                  backgroundColor: 'color-mix(in srgb, #3B82F6 16%, var(--color-bg-card))',
+                                  borderColor: 'color-mix(in srgb, #3B82F6 40%, transparent)',
+                                  color: '#1D4ED8',
+                                },
+                              }}
+                            >
+                              <EditOutlinedIcon sx={{ fontSize: 17 }} />
+                            </IconButton>
+                          </Tooltip>
+                        </TableCell>
+                        <TableCell sx={bodyCellSx}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85 }}>
+                            <Switch
+                              size="small"
+                              checked={r.active}
+                              disabled={updatingIds.includes(r.id)}
+                              onChange={(_, active) => void toggleActive(r.id, active)}
+                              slotProps={{
+                                input: {
+                                  'aria-label': `${r.active ? 'Active' : 'Inactive'} account status for ${r.name}`,
+                                },
+                              }}
+                              sx={{
+                                '& .MuiSwitch-switchBase.Mui-checked': { color: 'var(--color-success)' },
+                                '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': {
+                                  backgroundColor: 'var(--color-success)',
+                                },
+                              }}
+                            />
+                            <Box
+                              component="span"
+                              sx={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 0.55,
+                                px: 1,
+                                py: 0.35,
+                                borderRadius: '999px',
+                                border: r.active
+                                  ? '1px solid var(--color-success-border)'
+                                  : '1px solid color-mix(in srgb, #8B5CF6 24%, var(--color-border-subtle))',
+                                backgroundColor: r.active
+                                  ? 'var(--color-success-soft)'
+                                  : 'color-mix(in srgb, #8B5CF6 10%, var(--color-bg-card))',
+                              }}
+                            >
+                              <Box
+                                component="span"
+                                sx={{
+                                  width: 6,
+                                  height: 6,
+                                  borderRadius: '50%',
+                                  backgroundColor: r.active
+                                    ? 'var(--color-success)'
+                                    : 'color-mix(in srgb, #7C3AED 80%, var(--color-text-muted))',
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <Typography
+                                sx={{
+                                  fontWeight: 700,
+                                  fontSize: '0.68rem',
+                                  letterSpacing: '0.02em',
+                                  color: r.active
+                                    ? 'var(--color-success-text)'
+                                    : 'color-mix(in srgb, #6D28D9 70%, var(--color-text-secondary))',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {r.active ? 'Active' : 'Inactive'}
+                              </Typography>
+                            </Box>
+                          </Box>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  px: 2,
+                  borderTop: '1px solid var(--color-border-subtle)',
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, transparent)',
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  className="tabular-nums"
+                  sx={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}
+                >
+                  Showing {directoryRows.length} record{directoryRows.length === 1 ? '' : 's'}
+                </Typography>
+                <TablePagination
+                  component="div"
+                  count={directoryRows.length}
+                  page={directoryPage}
+                  onPageChange={(_, newPage) => setDirectoryPage(newPage)}
+                  rowsPerPage={directoryRowsPerPage}
+                  onRowsPerPageChange={(e) => {
+                    setDirectoryRowsPerPage(parseInt(e.target.value, 10));
+                    setDirectoryPage(0);
+                  }}
+                  rowsPerPageOptions={[5, 8, 12, 25]}
+                />
+              </Box>
+            </>
+          )}
+        </Paper>
+      )}
 
       <Popover
         open={Boolean(skillPopover)}
@@ -1247,9 +1611,10 @@ export const EvaluatorsPage: React.FC = () => {
         }}
       >
         {skillPopover && (() => {
-          const remainingSkills = [...skillPopover.evaluator.skillsets]
-            .sort((a, b) => a.preferenceRank - b.preferenceRank)
-            .slice(3);
+          const ordered = [...skillPopover.evaluator.skillsets].sort(
+            (a, b) => a.preferenceRank - b.preferenceRank
+          );
+          const remainingSkills = ordered.slice(3);
 
           return (
             <Box>
@@ -1268,43 +1633,68 @@ export const EvaluatorsPage: React.FC = () => {
                   {skillPopover.evaluator.name} · {remainingSkills.length} more
                 </Typography>
               </Box>
-              <Box sx={{ px: 1.25, py: 1.1, display: 'flex', flexDirection: 'column', gap: 0.65, maxHeight: 280, overflowY: 'auto' }}>
-                {remainingSkills.map((skill) => (
-                  <Box
-                    key={skill.id}
-                    sx={{
-                      px: 1.15,
-                      py: 0.9,
-                      borderRadius: '9px',
-                      backgroundColor: 'var(--color-bg-card)',
-                      border: '1px solid var(--color-border-subtle)',
-                    }}
-                  >
-                    <Typography
+              <Box sx={{ px: 1.25, py: 1.1, display: 'flex', flexDirection: 'column', gap: 0.75, maxHeight: 280, overflowY: 'auto' }}>
+                {remainingSkills.map((skill) => {
+                  const absoluteIndex = ordered.findIndex((item) => item.id === skill.id);
+                  const priority = resolveSkillPriority(skill, absoluteIndex);
+                  const tone = skillPriorityTone[priority];
+                  return (
+                    <Box
+                      key={skill.id}
                       sx={{
-                        fontWeight: 700,
-                        fontSize: '0.78rem',
-                        letterSpacing: '-0.01em',
-                        lineHeight: 1.3,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 1,
+                        px: 1.15,
+                        py: 0.85,
+                        borderRadius: '10px',
+                        backgroundColor: 'var(--color-bg-card)',
+                        border: '1px solid var(--color-border-subtle)',
                       }}
                     >
-                      {skill.skillName}
-                    </Typography>
-                    <Typography
-                      sx={{
-                        mt: 0.3,
-                        fontSize: '0.68rem',
-                        color: 'var(--color-text-secondary)',
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
-                      {skill.experienceYears} yrs · {skill.expertiseLevel}
-                    </Typography>
-                  </Box>
-                ))}
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography
+                          sx={{
+                            fontWeight: 700,
+                            fontSize: '0.78rem',
+                            letterSpacing: '-0.01em',
+                            lineHeight: 1.3,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {skill.skillName}
+                        </Typography>
+                        <Typography
+                          sx={{
+                            mt: 0.25,
+                            fontSize: '0.66rem',
+                            color: 'var(--color-text-secondary)',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {skill.experienceYears} yrs · {skill.expertiseLevel}
+                        </Typography>
+                      </Box>
+                      <Chip
+                        size="small"
+                        label={tone.label}
+                        sx={{
+                          height: 20,
+                          flexShrink: 0,
+                          fontSize: '0.62rem',
+                          fontWeight: 700,
+                          backgroundColor: tone.bg,
+                          border: `1px solid ${tone.border}`,
+                          color: tone.text,
+                          '& .MuiChip-label': { px: 0.75 },
+                        }}
+                      />
+                    </Box>
+                  );
+                })}
               </Box>
             </Box>
           );
@@ -1447,108 +1837,122 @@ export const EvaluatorsPage: React.FC = () => {
               </Box>
             </Box>
 
-            {editing && (
-              <>
-                <Divider />
+            <Divider />
 
-                <Box
-                  sx={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 1,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <Box>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                      Skill Management / Skill Preferences
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      Assign multiple skills and drag them to set matching preference.
-                    </Typography>
-                  </Box>
+            <Box
+              sx={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 1,
+                flexWrap: 'wrap',
+              }}
+            >
+              <Box>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  Skill Management / Skill Preferences
+                </Typography>
+               
+              </Box>
 
-                  <Button
-                    size="small"
-                    variant="contained"
-                    startIcon={<AddIcon />}
-                    onClick={openAddFormSkill}
-                  >
-                    Add Skill
-                  </Button>
-                </Box>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={openAddFormSkill}
+              >
+                Add Skill
+              </Button>
+            </Box>
 
-                {formSkills.length === 0 ? (
-                  <Typography variant="caption" color="text.secondary">
-                    No skills assigned. Add one or more skills to improve evaluator matching.
-                  </Typography>
-                ) : (
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                    {[...formSkills]
-                      .sort((a, b) => a.preferenceRank - b.preferenceRank)
-                      .map((skill) => (
-                        <Box
-                          key={skill.id}
-                          draggable
-                          onDragStart={() => setDraggedFormSkillId(skill.id)}
-                          onDragEnd={() => setDraggedFormSkillId(null)}
-                          onDragOver={(event) => event.preventDefault()}
-                          onDrop={() => {
-                            if (draggedFormSkillId) reorderFormSkill(draggedFormSkillId, skill.id);
-                            setDraggedFormSkillId(null);
-                          }}
-                          sx={{
-                            p: 1.25,
-                            borderRadius: '8px',
-                            border: '1px solid var(--color-border-subtle)',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-start',
-                            gap: 1,
-                            cursor: 'grab',
-                            opacity: draggedFormSkillId === skill.id ? 0.55 : 1,
-                            transition: 'opacity 120ms ease',
-                          }}
-                        >
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
-                            <DragIndicatorIcon fontSize="small" sx={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} />
-                            <Box>
-                              <Typography variant="body2" sx={{ fontWeight: 700 }}>
+            {formSkills.length === 0 ? (
+              <Typography variant="caption" color="text.secondary">
+                No skills assigned. Add one or more skills to improve evaluator matching.
+              </Typography>
+            ) : (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                {[...formSkills]
+                  .sort((a, b) => a.preferenceRank - b.preferenceRank)
+                  .map((skill, index) => {
+                    const priority = resolveSkillPriority(skill, index);
+                    const tone = skillPriorityTone[priority];
+                    return (
+                      <Box
+                        key={skill.id}
+                        draggable
+                        onDragStart={() => setDraggedFormSkillId(skill.id)}
+                        onDragEnd={() => setDraggedFormSkillId(null)}
+                        onDragOver={(event) => event.preventDefault()}
+                        onDrop={() => {
+                          if (draggedFormSkillId) reorderFormSkill(draggedFormSkillId, skill.id);
+                          setDraggedFormSkillId(null);
+                        }}
+                        sx={{
+                          p: 1.25,
+                          borderRadius: '10px',
+                          border: `1px solid ${tone.border}`,
+                          backgroundColor: tone.bg,
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: 1,
+                          cursor: 'grab',
+                          opacity: draggedFormSkillId === skill.id ? 0.55 : 1,
+                          transition: 'opacity 120ms ease',
+                        }}
+                      >
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                          <DragIndicatorIcon fontSize="small" sx={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} />
+                          <Box sx={{ minWidth: 0 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                              <Typography variant="body2" sx={{ fontWeight: 700, color: tone.text }}>
                                 #{skill.preferenceRank} {skill.skillName}
                               </Typography>
-                              <Typography variant="caption" color="text.secondary">
-                                {skill.category} · {skill.isPrimary ? 'Primary' : 'Secondary'} · {skill.expertiseLevel} · {skill.experienceYears} years
-                              </Typography>
+                              <Chip
+                                size="small"
+                                label={tone.label}
+                                sx={{
+                                  height: 18,
+                                  fontSize: '0.62rem',
+                                  fontWeight: 700,
+                                  backgroundColor: 'color-mix(in srgb, var(--color-bg-card) 70%, transparent)',
+                                  color: tone.text,
+                                  border: `1px solid ${tone.border}`,
+                                  '& .MuiChip-label': { px: 0.7 },
+                                }}
+                              />
                             </Box>
-                          </Box>
-
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
-                            <Tooltip title="Edit skill">
-                              <IconButton
-                                size="small"
-                                onClick={() => openEditFormSkill(skill)}
-                                aria-label={`Edit ${skill.skillName}`}
-                              >
-                                <EditOutlinedIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Remove skill">
-                              <IconButton
-                                size="small"
-                                color="error"
-                                onClick={() => removeFormSkill(skill.id)}
-                                aria-label={`Remove ${skill.skillName}`}
-                              >
-                                <DeleteOutlineIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
+                            <Typography variant="caption" color="text.secondary">
+                              {skill.category} · {skill.expertiseLevel} · {skill.experienceYears} years
+                            </Typography>
                           </Box>
                         </Box>
-                      ))}
-                  </Box>
-                )}
-              </>
+
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+                          <Tooltip title="Edit skill">
+                            <IconButton
+                              size="small"
+                              onClick={() => openEditFormSkill(skill)}
+                              aria-label={`Edit ${skill.skillName}`}
+                            >
+                              <EditOutlinedIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Remove skill">
+                            <IconButton
+                              size="small"
+                              color="error"
+                              onClick={() => removeFormSkill(skill.id)}
+                              aria-label={`Remove ${skill.skillName}`}
+                            >
+                              <DeleteOutlineIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
+                      </Box>
+                    );
+                  })}
+              </Box>
             )}
 
             <Divider sx={{ my: 0.5 }} />
@@ -2167,12 +2571,15 @@ export const EvaluatorsPage: React.FC = () => {
 
             <TextField
               select
-              label="Skill Classification"
-              value={formSkillPrimary ? 'Primary' : 'Secondary'}
-              onChange={(event) => setFormSkillPrimary(event.target.value === 'Primary')}
+              label="Skill Priority"
+              value={formSkillPriority}
+              onChange={(event) =>
+                setFormSkillPriority(event.target.value as 'Primary' | 'Secondary' | 'Additional')
+              }
             >
               <MenuItem value="Primary">Primary</MenuItem>
               <MenuItem value="Secondary">Secondary</MenuItem>
+              <MenuItem value="Additional">Additional</MenuItem>
             </TextField>
           </DialogContent>
 
