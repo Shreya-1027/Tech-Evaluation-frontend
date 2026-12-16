@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Box,
@@ -332,7 +333,7 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
           {candidate.name}
         </Typography>
         <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mt: 0.5 }}>
-          {candidate.appliedPosition || 'Candidate Profile'} · {candidate.clientName || 'No client assigned'}
+          {candidate.appliedPosition || 'Candidate Profile'} · {candidate.clientName ? <ClientName name={candidate.clientName} /> : 'No client assigned'}
         </Typography>
       </Paper>
 
@@ -361,7 +362,9 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
               ].map(([label, value]) => (
                 <Box key={label} sx={{ minWidth: 0 }}>
                   <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>{label}</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{valueOrUnavailable(value)}</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+                    {label === 'Client Name' ? <ClientName name={String(value || '')} /> : valueOrUnavailable(value)}
+                  </Typography>
                 </Box>
               ))}
             </Box>

@@ -32,6 +32,7 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { ColumnDef, DataTable } from './DataTable';
 import { StatusBadge } from './StatusBadge';
 import { feedbackApi } from '../services/apiClient';
+import { ClientName } from './ClientName';
 import { useToast } from '../context/ToastContext';
 import { TechEvaluationSheetCriterion, TechEvaluationSheetImage, TechEvaluationSheetRecord } from '../types';
 import { formatDateOnly, formatDateTime } from '../utils/formatters';
@@ -409,7 +410,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
       render: (sheet) => (
         <Box>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>{sheet.candidateName}</Typography>
-          <Typography variant="caption" color="text.secondary">{sheet.clientName} · {sheet.market}</Typography>
+          <Typography variant="caption" color="text.secondary"><ClientName name={sheet.clientName} /> · {sheet.market}</Typography>
         </Box>
       ),
     },
@@ -471,7 +472,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
       render: (fb) => (
         <Box>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>{fb.candidateName}</Typography>
-          <Typography variant="caption" color="text.secondary">{fb.clientName} · {fb.appliedPosition}</Typography>
+          <Typography variant="caption" color="text.secondary"><ClientName name={fb.clientName} /> · {fb.appliedPosition}</Typography>
         </Box>
       ),
     },
@@ -719,7 +720,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
             <DialogTitle sx={{ fontWeight: 700 }}>
               Technical Evaluation Sheet — {selectedSheet.candidateName}
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                {selectedSheet.evaluationId} · Evaluator: {selectedSheet.evaluatorName} · Client: {selectedSheet.clientName}
+                {selectedSheet.evaluationId} · Evaluator: {selectedSheet.evaluatorName} · Client: <ClientName name={selectedSheet.clientName} />
               </Typography>
             </DialogTitle>
             <Divider />
@@ -771,7 +772,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
                   Evaluation Feedback — {selectedFeedback.candidateName}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {selectedFeedback.interviewId} · Evaluator: {selectedFeedback.evaluatorName} · Client: {selectedFeedback.clientName}
+                  {selectedFeedback.interviewId} · Evaluator: {selectedFeedback.evaluatorName} · Client: <ClientName name={selectedFeedback.clientName} />
                 </Typography>
               </Box>
               <StatusBadge status={selectedFeedback.status} />

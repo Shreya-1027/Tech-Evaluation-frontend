@@ -19,6 +19,7 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { PageTransition } from '../../components/PageTransition';
+import { ClientName } from '../../components/ClientName';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
@@ -143,7 +144,7 @@ export const ClientsManagementPage: React.FC = () => {
                 <Box>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                     <Box sx={{ width: 10, height: 28, borderRadius: 1, backgroundColor: cl.displayColor || '#64748B' }} />
-                    <Typography variant="h6" sx={{ fontWeight: 700 }}>{cl.name}</Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 700 }}><ClientName name={cl.name} /></Typography>
                   </Box>
                   <Typography variant="caption" color="text.secondary">
                     {cl.industry} · {cl.market}
@@ -203,7 +204,7 @@ export const ClientsManagementPage: React.FC = () => {
 
       <Dialog open={Boolean(selectedClient)} onClose={() => setSelectedClient(null)} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ fontWeight: 700 }}>
-          Candidates — {selectedClient?.name}
+          Candidates — <ClientName name={selectedClient?.name} />
         </DialogTitle>
         <DialogContent>
           {candidates.filter((c) => c.clientId === selectedClient?.id).length === 0 ? (

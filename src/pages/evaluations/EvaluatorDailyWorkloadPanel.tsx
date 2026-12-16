@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Box,
@@ -349,7 +350,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
           <TextField select size="small" label="Client" value={clientFilter} onChange={(event) => setClientFilter(event.target.value)}>
             <MenuItem value="All">All Clients</MenuItem>
             {clients.map((client) => (
-              <MenuItem key={client.id} value={client.id}>{client.name}</MenuItem>
+              <MenuItem key={client.id} value={client.id}><ClientName name={client.name} /></MenuItem>
             ))}
           </TextField>
           <TextField size="small" label="Job Role" placeholder="Filter by role" value={jobRoleFilter} onChange={(event) => setJobRoleFilter(event.target.value)} />
@@ -434,7 +435,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
                           {item.candidateId} · {item.appliedPosition || 'Role not specified'}
                         </Typography>
                         <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                          {item.clientName} · Exp {item.requiredExperienceYears}y
+                          <ClientName name={item.clientName} /> · Exp {item.requiredExperienceYears}y
                         </Typography>
                       </Box>
                       <Box>
@@ -478,7 +479,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC = () => {
             <DialogTitle sx={{ fontWeight: 700 }}>Candidate Assignment Details</DialogTitle>
             <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
               <Typography variant="body2"><strong>Candidate:</strong> {selectedInterview.candidateName} ({selectedInterview.candidateId})</Typography>
-              <Typography variant="body2"><strong>Client / Role:</strong> {selectedInterview.clientName} · {selectedInterview.appliedPosition || '—'}</Typography>
+              <Typography variant="body2"><strong>Client / Role:</strong> <ClientName name={selectedInterview.clientName} /> · {selectedInterview.appliedPosition || '—'}</Typography>
               <Typography variant="body2"><strong>Required experience:</strong> {selectedInterview.requiredExperienceYears} years</Typography>
               <Divider />
               <Typography variant="body2"><strong>Assigned evaluator:</strong> {selectedEvaluator.evaluatorName} ({selectedEvaluator.employeeId || '—'})</Typography>

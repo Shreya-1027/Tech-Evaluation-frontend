@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Box,
   Button,
@@ -433,7 +434,7 @@ export const EvaluatorHistoryPage: React.FC = () => {
           >
             <MenuItem value="All">All Clients</MenuItem>
             {availableClients.map((cl) => (
-              <MenuItem key={cl} value={cl}>{cl}</MenuItem>
+              <MenuItem key={cl} value={cl}><ClientName name={cl} /></MenuItem>
             ))}
           </TextField>
 
@@ -566,7 +567,7 @@ export const EvaluatorHistoryPage: React.FC = () => {
                     </TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>{item.candidateName}</TableCell>
                     <TableCell>{item.appliedPosition}</TableCell>
-                    <TableCell>{item.clientName}</TableCell>
+                    <TableCell><ClientName name={item.clientName} /></TableCell>
                     <TableCell className="font-mono-tabular">{formatDateTime(item.dateIso, tz)}</TableCell>
                     <TableCell>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>

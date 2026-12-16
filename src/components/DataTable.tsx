@@ -211,7 +211,7 @@ export function DataTable<T>({
       ) : (
         <>
           <TableContainer sx={{ overflowX: 'auto' }}>
-            <Table size="small">
+            <Table size="medium">
               <TableHead>
                 <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
                   {renderExpandedRow && <TableCell sx={{ width: 42, borderBottom: '1px solid var(--color-border)' }} />}
@@ -260,7 +260,7 @@ export function DataTable<T>({
                         sx={{
                           cursor: onRowClick ? 'pointer' : 'default',
                           '&:hover': { backgroundColor: 'var(--color-bg-hover)' },
-                          '& td': { borderBottom: isExpanded ? 'none' : '1px solid var(--color-border-subtle)', py: density === 'compact' ? 0.65 : 1.35 },
+                          '& td': { borderBottom: isExpanded ? 'none' : '1px solid var(--color-border-subtle)', py: density === 'compact' ? 0.75 : 1.55 },
                         }}
                       >
                         {renderExpandedRow && (
@@ -278,7 +278,7 @@ export function DataTable<T>({
                           <TableCell
                             key={col.id}
                             align={col.align || 'left'}
-                            sx={{ fontSize: '0.825rem', color: 'var(--color-text-primary)' }}
+                            sx={{ fontSize: '0.85rem', color: 'var(--color-text-primary)' }}
                           >
                             {col.render(row)}
                           </TableCell>

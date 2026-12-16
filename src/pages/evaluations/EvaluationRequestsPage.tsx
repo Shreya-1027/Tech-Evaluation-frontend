@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Box,
   Button,
@@ -255,7 +256,7 @@ export const EvaluationRequestsPage: React.FC = () => {
       render: (r) => (
         <Box>
           <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>{r.department}</Typography>
-          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>{r.clientName} · {r.market}</Typography>
+          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}><ClientName name={r.clientName} /> · {r.market}</Typography>
         </Box>
       ),
     },
@@ -423,13 +424,13 @@ export const EvaluationRequestsPage: React.FC = () => {
             >
               {eligibleCandidates.map((c) => (
                 <MenuItem key={c.id} value={c.id}>
-                  {c.name} — {c.appliedPosition} ({c.clientName})
+                  {c.name} — {c.appliedPosition} (<ClientName name={c.clientName} />)
                 </MenuItem>
               ))}
             </TextField>
             {selectedCandidate && <>
               <TextField label="Candidate Email" value={selectedCandidate.email} type="email" required slotProps={{ input: { readOnly: true } }} />
-              <TextField label="Client Name" value={selectedCandidate.clientName} slotProps={{ input: { readOnly: true } }} />
+              <TextField label="Client Name" value={selectedCandidate.clientName} slotProps={{ input: { readOnly: true, startAdornment: <ClientName name={selectedCandidate.clientName} showName={false} /> } }} />
               <TextField label="Role / Applied Position" value={selectedCandidate.appliedPosition} slotProps={{ input: { readOnly: true } }} />
               <TextField label="Department" value={selectedCandidate.department} slotProps={{ input: { readOnly: true } }} />
               <TextField label="Work Location" value={location || selectedCandidate.location} onChange={(e) => setLocation(e.target.value)} />

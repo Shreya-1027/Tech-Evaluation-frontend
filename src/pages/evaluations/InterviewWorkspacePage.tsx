@@ -1,5 +1,6 @@
 import { useMeetingPlatforms } from '../../services/useMeetingPlatforms';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Box,
@@ -290,7 +291,7 @@ const AdminInterviewWorkspaceView: React.FC = () => {
                     <StatusBadge status={iv.status} />
                   </Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    {iv.appliedPosition} · <strong>{iv.clientName}</strong>
+                    {iv.appliedPosition} · <strong><ClientName name={iv.clientName} /></strong>
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                     Evaluator: {iv.evaluatorName || 'Pending'} · {iv.meetingPlatform || 'Platform TBD'}
@@ -331,7 +332,7 @@ const AdminInterviewWorkspaceView: React.FC = () => {
                       <StatusBadge status={activeInterview.status} size="md" />
                     </Box>
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                      {activeInterview.id} · {activeInterview.appliedPosition} · Client: <strong>{activeInterview.clientName}</strong>
+                      {activeInterview.id} · {activeInterview.appliedPosition} · Client: <strong><ClientName name={activeInterview.clientName} /></strong>
                     </Typography>
                   </Box>
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Autocomplete,
@@ -466,7 +467,7 @@ export const FeedbackSubmitPage: React.FC = () => {
                         <Typography variant="body2" sx={{ fontWeight: 700 }}>{ev.candidateName}</Typography>
                         <Typography variant="caption" color="text.secondary">{ev.appliedPosition}</Typography>
                       </TableCell>
-                      <TableCell>{ev.clientName}</TableCell>
+                      <TableCell><ClientName name={ev.clientName} /></TableCell>
                       <TableCell className="font-mono-tabular">
                         {formatDateOnly(ev.scheduledStart || ev.requestedAt)}
                       </TableCell>
@@ -534,6 +535,11 @@ export const FeedbackSubmitPage: React.FC = () => {
             }}
             getOptionLabel={(ev) => `${ev.id} — ${ev.candidateName} (${ev.clientName})`}
             isOptionEqualToValue={(option, value) => option.id === value.id}
+            renderOption={(props, ev) => (
+              <Box component="li" {...props}>
+                {ev.id} — {ev.candidateName} (<ClientName name={ev.clientName} />)
+              </Box>
+            )}
             filterOptions={(options, { inputValue }) => {
               const q = inputValue.trim().toLowerCase();
               if (!q) return options;

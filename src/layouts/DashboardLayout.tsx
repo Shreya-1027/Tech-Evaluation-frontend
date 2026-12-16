@@ -8,10 +8,7 @@ import {
   Divider,
   Drawer,
   IconButton,
-  List,
-  ListItemButton,
   ListItemIcon,
-  ListItemText,
   Menu,
   MenuItem,
   Tooltip,
@@ -35,8 +32,6 @@ import PlaylistAddCheckOutlinedIcon from '@mui/icons-material/PlaylistAddCheckOu
 import NotificationsNoneOutlinedIcon from '@mui/icons-material/NotificationsNoneOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import MenuIcon from '@mui/icons-material/Menu';
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlineOutlined';
 import TimerOffOutlinedIcon from '@mui/icons-material/TimerOffOutlined';
@@ -50,6 +45,7 @@ import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
 import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined';
+import { SidebarNav, SidebarNavItem } from '../components/SidebarNav';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useAppState } from '../context/AppStateContext';
@@ -60,13 +56,7 @@ import { NotificationDrawer } from '../components/NotificationDrawer';
 import { GlobalSearchModal } from '../components/GlobalSearchModal';
 import { formatMarketScopes } from '../utils/markets';
 
-interface NavItem {
-  label: string;
-  path: string;
-  icon: React.ReactNode;
-}
-
-function getNavItemsForRole(role: UserRole): NavItem[] {
+function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
   switch (role) {
     case UserRole.MAIN_ADMIN:
       return [
@@ -167,17 +157,16 @@ export const DashboardLayout: React.FC = () => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
-  const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [profileAnchor, setProfileAnchor] = useState<null | HTMLElement>(null);
 
-  const sidebarWidth = collapsed && !isMobile ? 72 : 248;
+  const sidebarWidth = 260;
 
   const navItems = useMemo(() => {
     if (!currentUser) return [];
-    const visible = ({ path }: NavItem) =>
+    const visible = ({ path }: SidebarNavItem) =>
       path === '/dashboard' || canAccessRoute(routePermissions[path] ?? [], hasPermission);
 
     // Technical Evaluation Admin: keep dedicated Admin menu only (no portal merge).
@@ -211,206 +200,26 @@ export const DashboardLayout: React.FC = () => {
   const pathSegments = location.pathname.split('/').filter(Boolean);
 
   const sidebarContent = (
-    <Box
-      sx={{
-        height: '100%',
-        background: tokens.sidebarGloss,
-        backdropFilter: 'blur(24px) saturate(175%)',
-        WebkitBackdropFilter: 'blur(24px) saturate(175%)',
-        color: tokens.sidebarText,
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        borderRight: `1px solid ${tokens.sidebarBorder}`,
-        boxShadow:
-          mode === 'dark'
-            ? '4px 0 24px rgba(0, 0, 0, 0.28)'
-            : 'inset -1px 0 0 rgba(255,255,255,0.6), 4px 0 24px rgba(21, 56, 72, 0.06)',
+    <SidebarNav
+      items={navItems}
+      pathname={location.pathname}
+      mobile={isMobile}
+      user={currentUser ? {
+        avatarInitials: currentUser.avatarInitials,
+        roleLabel: ROLE_LABELS[currentUser.role],
+        assignedMarkets: currentUser.assignedMarkets,
+        timezone: currentUser.timezone,
+      } : null}
+      onNavigate={(path) => {
+        navigate(path);
+        if (isMobile) setMobileOpen(false);
       }}
-    >
-      {/* Brand header */}
-      <Box
-        sx={{
-          height: 60,
-          px: collapsed && !isMobile ? 1.5 : 2,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: collapsed && !isMobile ? 'center' : 'space-between',
-          borderBottom: `1px solid ${tokens.sidebarBorder}`,
-          flexShrink: 0,
-        }}
-      >
-        <Box
-          onClick={() => navigate('/dashboard')}
-          sx={{ display: 'flex', alignItems: 'center', gap: 1.25, cursor: 'pointer', overflow: 'hidden' }}
-        >
-          <Box
-            sx={{
-              width: 34,
-              height: 34,
-              borderRadius: '8px',
-              background: tokens.primaryGloss,
-              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.3), 0 3px 8px rgba(0,0,0,0.14)',
-              border: '1px solid rgba(255, 255, 255, 0.24)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-              color: '#FFFFFF',
-              flexShrink: 0,
-            }}
-          >
-            TE
-          </Box>
-          {(!collapsed || isMobile) && (
-            <Box sx={{ overflow: 'hidden' }}>
-              <Typography variant="subtitle1" sx={{ fontWeight: 700, color: tokens.sidebarText, lineHeight: 1.2 }} noWrap>
-                SylvaEval
-              </Typography>
-              <Typography variant="caption" sx={{ color: tokens.sidebarMuted, fontSize: '0.68rem', display: 'block' }} noWrap>
-                {currentUser ? ROLE_LABELS[currentUser.role] : ''}
-              </Typography>
-            </Box>
-          )}
-        </Box>
-
-        {!isMobile && !collapsed && (
-          <IconButton
-            size="small"
-            onClick={() => setCollapsed(true)}
-            aria-label="Collapse sidebar"
-            sx={{
-              color: tokens.sidebarMuted,
-              '&:hover': { color: tokens.sidebarText, backgroundColor: tokens.sidebarHover },
-            }}
-          >
-            <ChevronLeftIcon fontSize="small" />
-          </IconButton>
-        )}
-      </Box>
-
-      {/* Expand button when collapsed */}
-      {!isMobile && collapsed && (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 1 }}>
-          <IconButton
-            size="small"
-            onClick={() => setCollapsed(false)}
-            aria-label="Expand sidebar"
-            sx={{
-              color: tokens.sidebarMuted,
-              '&:hover': { color: tokens.sidebarText, backgroundColor: tokens.sidebarHover },
-            }}
-          >
-            <ChevronRightIcon fontSize="small" />
-          </IconButton>
-        </Box>
-      )}
-
-      {/* Navigation items — compact, fixed-height tabs */}
-      <List
-        sx={{
-          flex: '1 1 auto',
-          overflowY: 'auto',
-          px: 1.1,
-          py: 1.15,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'flex-start',
-          alignItems: 'stretch',
-          gap: 0.4,
-        }}
-      >
-        {navItems.map((item) => {
-          const isActive =
-            location.pathname === item.path ||
-            (item.path !== '/dashboard' && item.path !== '/billing' && location.pathname.startsWith(`${item.path}/`));
-
-          const btn = (
-            <ListItemButton
-              key={item.path}
-              onClick={() => {
-                navigate(item.path);
-                if (isMobile) setMobileOpen(false);
-              }}
-              sx={{
-                flex: '0 0 auto',
-                flexGrow: 0,
-                borderRadius: '8px',
-                minHeight: 34,
-                py: 0.55,
-                px: collapsed && !isMobile ? 1 : 1.25,
-                justifyContent: collapsed && !isMobile ? 'center' : 'flex-start',
-                background: isActive ? tokens.sidebarActive : 'transparent',
-                backdropFilter: isActive ? 'blur(10px)' : 'none',
-                boxShadow: isActive ? 'inset 0 1px 0 rgba(255,255,255,0.26), 0 4px 12px rgba(21, 56, 72, 0.18)' : 'none',
-                border: isActive ? '1px solid rgba(255, 255, 255, 0.24)' : '1px solid transparent',
-                color: isActive ? tokens.sidebarActiveText : tokens.sidebarText,
-                '&:hover': {
-                  background: isActive ? tokens.sidebarActive : tokens.sidebarHover,
-                  color: isActive ? tokens.sidebarActiveText : tokens.primary,
-                },
-                transition: 'all 140ms ease',
-              }}
-            >
-              <ListItemIcon
-                sx={{
-                  minWidth: collapsed && !isMobile ? 0 : 28,
-                  color: isActive ? tokens.sidebarActiveText : tokens.sidebarMuted,
-                  justifyContent: 'center',
-                  '& svg': { fontSize: '1.05rem' },
-                }}
-              >
-                {item.icon}
-              </ListItemIcon>
-              {(!collapsed || isMobile) && (
-                <ListItemText
-                  primary={item.label}
-                  slotProps={{
-                    primary: {
-                      noWrap: true,
-                      sx: {
-                        fontSize: '0.8125rem',
-                        lineHeight: 1.3,
-                        fontWeight: isActive ? 700 : 500,
-                      },
-                    },
-                  }}
-                />
-              )}
-            </ListItemButton>
-          );
-
-          return collapsed && !isMobile ? (
-            <Tooltip key={item.path} title={item.label} placement="right" arrow>
-              {btn}
-            </Tooltip>
-          ) : (
-            btn
-          );
-        })}
-      </List>
-
-      {/* Sidebar Bottom User Scope Indicator */}
-      {(!collapsed || isMobile) && currentUser && (
-        <Box
-          sx={{
-            px: 1.5,
-            py: 1.15,
-            borderTop: `1px solid ${tokens.sidebarBorder}`,
-            backgroundColor: tokens.sidebarFooterBg,
-            flexShrink: 0,
-          }}
-        >
-          <Typography variant="caption" sx={{ color: tokens.sidebarMuted, display: 'block', fontWeight: 600, fontSize: '0.7rem' }}>
-            Markets: {currentUser.assignedMarkets.join(', ')}
-          </Typography>
-          <Typography variant="caption" sx={{ color: tokens.sidebarText, fontSize: '0.68rem', display: 'block' }} noWrap>
-            Timezone: {currentUser.timezone}
-          </Typography>
-        </Box>
-      )}
-    </Box>
+      onProfile={() => {
+        navigate('/profile');
+        if (isMobile) setMobileOpen(false);
+      }}
+      onHelp={() => showToast('For assistance, contact your system administrator.', 'info')}
+    />
   );
 
   return (
@@ -423,19 +232,19 @@ export const DashboardLayout: React.FC = () => {
         backgroundAttachment: 'fixed',
       }}
     >
-      {/* Desktop Collapsible Sidebar */}
+      {/* Compact Desktop Sidebar */}
       {!isMobile && (
         <Box
           component="aside"
           sx={{
             width: sidebarWidth,
             flexShrink: 0,
-            transition: 'width 200ms cubic-bezier(0.16, 1, 0.3, 1)',
             position: 'fixed',
             top: 0,
             left: 0,
             bottom: 0,
             zIndex: 1100,
+            height: '100vh',
           }}
         >
           {sidebarContent}
@@ -468,12 +277,29 @@ export const DashboardLayout: React.FC = () => {
         sx={{
           flex: 1,
           ml: isMobile ? 0 : `${sidebarWidth}px`,
-          transition: 'margin-left 200ms cubic-bezier(0.16, 1, 0.3, 1)',
           display: 'flex',
           flexDirection: 'column',
           minWidth: 0,
+          p: { xs: 0, sm: 1.25, lg: 1.75 },
         }}
       >
+        <Box
+          className="app-main-shell"
+          sx={{
+            flex: 1,
+            minHeight: { xs: '100vh', sm: 'calc(100vh - 24px)' },
+            minWidth: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            backgroundColor: 'var(--color-bg-card)',
+            backdropFilter: 'blur(18px) saturate(145%)',
+            WebkitBackdropFilter: 'blur(18px) saturate(145%)',
+            border: { xs: 'none', sm: '1px solid var(--color-glass-border)' },
+            borderRadius: { xs: 0, sm: '22px' },
+            overflow: 'hidden',
+            boxShadow: 'var(--color-glass-shadow)',
+          }}
+        >
         {/* Fixed Frosted Glass Top Navigation Bar */}
         <Box
           component="header"
@@ -727,8 +553,9 @@ export const DashboardLayout: React.FC = () => {
         </Box>
 
         {/* Page Main Content */}
-        <Box component="main" sx={{ flex: 1, p: { xs: 2, sm: 3 }, maxWidth: 1520, width: '100%', mx: 'auto' }}>
+        <Box component="main" sx={{ flex: 1, p: { xs: 2, sm: 2.5, lg: 3 }, minWidth: 0, width: '100%' }}>
           <Outlet />
+        </Box>
         </Box>
       </Box>
 

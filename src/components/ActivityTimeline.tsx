@@ -5,7 +5,7 @@ import { formatDateTime } from '../utils/formatters';
 export interface TimelineItem {
   id: string;
   title: string;
-  subtitle?: string;
+  subtitle?: React.ReactNode;
   actor: string;
   timestamp: string;
   tone?: 'forest' | 'success' | 'pending' | 'error';

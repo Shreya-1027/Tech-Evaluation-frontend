@@ -1,5 +1,6 @@
 import { useMeetingPlatforms } from '../../services/useMeetingPlatforms';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Box,
@@ -317,7 +318,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
           />
           <TextField select size="small" label="Client" value={clientFilter} onChange={(event) => setClientFilter(event.target.value)}>
             <MenuItem value="All">All Clients</MenuItem>
-            {clients.map((client) => <MenuItem key={client.id} value={client.id}>{client.name}</MenuItem>)}
+            {clients.map((client) => <MenuItem key={client.id} value={client.id}><ClientName name={client.name} /></MenuItem>)}
           </TextField>
           <TextField select size="small" label="Evaluation Status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
             {['All', 'Scheduled', 'In Progress', 'Completed', 'Pending', 'Pending Assignment', 'Evaluation Requested', 'Rescheduled', 'Cancelled'].map((status) => (
@@ -416,7 +417,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
                   </Typography>
                   {record.clientName && (
                     <Typography component="span" variant="caption" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {record.clientName}
+                      <ClientName name={record.clientName} />
                     </Typography>
                   )}
                 </Box>
@@ -486,7 +487,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
                     {event.appliedPosition || 'Position not specified'}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                    {event.clientName || 'Client not specified'}
+                    {event.clientName ? <ClientName name={event.clientName} /> : 'Client not specified'}
                   </Typography>
                   {event.meetingLink && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, overflowWrap: 'anywhere' }}>Location / meeting link: {event.meetingLink}</Typography>}
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
@@ -518,7 +519,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
                 {selectedEvent.appliedPosition || 'Position not specified'}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 0.75 }}>
-                Client: {selectedEvent.clientName || 'Not specified'}
+                Client: {selectedEvent.clientName ? <ClientName name={selectedEvent.clientName} /> : 'Not specified'}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 0.75 }}>
                 Evaluator: {selectedEvent.evaluatorName || 'Not assigned'}
@@ -795,7 +796,6 @@ export const SchedulingCalendarPage: React.FC = () => {
 
     return [...visibleBase, ...breakEvents].map((ev) => {
       const pal = getStatusEventPalette(ev.eventType, ev.status, tokens, isEvaluator);
-      // Always include Client Name as text (never client-based colors)
       const label =
         ev.eventType === 'interview'
           ? isAdmin
@@ -1191,7 +1191,7 @@ export const SchedulingCalendarPage: React.FC = () => {
           <TextField select size="small" label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} sx={{ minWidth: 185 }}>
             <MenuItem value="All">All Clients</MenuItem>
             {clients.map((cl) => (
-              <MenuItem key={cl.id} value={cl.id}>{cl.name}</MenuItem>
+              <MenuItem key={cl.id} value={cl.id}><ClientName name={cl.name} /></MenuItem>
             ))}
           </TextField>
 
@@ -1366,6 +1366,24 @@ export const SchedulingCalendarPage: React.FC = () => {
                 !Number.isNaN(Date.parse(ev.start)) &&
                 !Number.isNaN(Date.parse(ev.end))
             )}
+            eventContent={(arg) => {
+              const record = arg.event.extendedProps.record as CalendarEventDto | undefined;
+              if (!record || record.eventType !== 'interview') return arg.event.title;
+
+              return (
+                <Box sx={{ overflow: 'hidden', lineHeight: 1.25 }}>
+                  <Typography component="span" variant="caption" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>
+                    {arg.timeText} {record.candidateName || record.title}
+                  </Typography>
+                  {record.clientName && (
+                    <Typography component="span" variant="caption" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      Client: <ClientName name={record.clientName} />
+                      {isAdmin ? ` · ${record.evaluatorName} [${record.status}]` : ` [${record.status}]`}
+                    </Typography>
+                  )}
+                </Box>
+              );
+            }}
             // Avoid passing undefined FullCalendar duration/format props — they wipe defaults and crash.
             {...(isEvaluator
               ? {
@@ -1519,7 +1537,7 @@ export const SchedulingCalendarPage: React.FC = () => {
                     <StatusBadge status={ev.status} />
                   </Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    {ev.appliedPosition} · Client: <strong>{ev.clientName}</strong>
+                    {ev.appliedPosition} · Client: <strong><ClientName name={ev.clientName} /></strong>
                   </Typography>
                   <Typography variant="caption" className="font-mono-tabular" sx={{ display: 'block', fontWeight: 600, mt: 0.4 }}>
                     {formatDateTime(ev.start, timezone)} ({ev.durationMins || 60}m)
@@ -1615,7 +1633,7 @@ export const SchedulingCalendarPage: React.FC = () => {
               </DialogTitle>
               <DialogContent>
                 {selectedEvent.clientName && (
-                  <Chip label={`Client: ${selectedEvent.clientName}`} sx={{ mb: 1.5, fontWeight: 700 }} />
+                  <Chip label={<>Client: <ClientName name={selectedEvent.clientName} /></>} sx={{ mb: 1.5, fontWeight: 700 }} />
                 )}
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
                   Evaluator: <strong>{selectedEvent.evaluatorName}</strong>

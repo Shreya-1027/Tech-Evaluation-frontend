@@ -26,6 +26,7 @@ import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import WorkOutlineOutlinedIcon from '@mui/icons-material/WorkOutlineOutlined';
 import { useNavigate } from 'react-router-dom';
+import { ClientName } from './ClientName';
 import { StatusBadge } from './StatusBadge';
 import { formatDateTime } from '../utils/formatters';
 import {
@@ -259,7 +260,7 @@ React.useEffect(() => {
             <StatusBadge status={data.status} size={compact ? 'sm' : 'md'} />
           </Box>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            Client Name: <strong>{data.clientName}</strong> · Role: {data.appliedPosition}
+            Client Name: <strong><ClientName name={data.clientName} /></strong> · Role: {data.appliedPosition}
           </Typography>
           {data.scheduledStart && (
             <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-primary)', fontWeight: 600, display: 'block', mt: 0.4 }}>
@@ -628,7 +629,7 @@ React.useEffect(() => {
                     Job Description
                   </Typography>
                   <Typography variant="caption" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-                    {data.appliedPosition} · {data.clientName}
+                    {data.appliedPosition} · <ClientName name={data.clientName} />
                   </Typography>
                 </Box>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
@@ -717,7 +718,7 @@ React.useEffect(() => {
           <DialogTitle sx={{ fontWeight: 700 }}>Request Evaluator Swap</DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, pt: '12px !important' }}>
             <Alert severity="info">
-              This sends a swap request for <strong>{data.candidateName}</strong> ({data.clientName}) to the Tech Evaluator Admin.
+              This sends a swap request for <strong>{data.candidateName}</strong> (<ClientName name={data.clientName} />) to the Tech Evaluator Admin.
             </Alert>
             <TextField select label="Requested replacement evaluator" value={requestedEvaluatorId} onChange={(event) => setRequestedEvaluatorId(event.target.value)} required>
               {evaluators.map((evaluator) => <MenuItem key={evaluator.id} value={evaluator.id}>{evaluator.name} · {evaluator.department}</MenuItem>)}

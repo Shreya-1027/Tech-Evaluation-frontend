@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Box,
@@ -516,7 +517,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                             {sheet.candidateName}
                           </Typography>
                           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                            {sheet.clientName}
+                            <ClientName name={sheet.clientName} />
                           </Typography>
                           <Typography variant="caption" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
                             {sheet.id}
@@ -634,7 +635,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                       <Box sx={{ minWidth: 0 }}>
                         <Typography variant="body2" sx={{ fontWeight: 700 }}>{String(row.candidateName || '—')}</Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {String(row.appliedPosition || '')} · {String(row.clientName || '')}
+                          {String(row.appliedPosition || '')} · <ClientName name={String(row.clientName || '')} />
                         </Typography>
                       </Box>
                     ),
@@ -736,7 +737,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           <DialogTitle sx={{ fontWeight: 700 }}>Evaluator Feedback Review · {String(selectedFeedback.candidateName)}</DialogTitle>
           <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <Paper variant="outlined" sx={{ p: 2 }}>
-              <Typography variant="body2"><strong>Candidate:</strong> {String(selectedFeedback.candidateName)} · {String(selectedFeedback.candidateId)} · {String(selectedFeedback.appliedPosition)} · {String(selectedFeedback.clientName)}</Typography>
+              <Typography variant="body2"><strong>Candidate:</strong> {String(selectedFeedback.candidateName)} · {String(selectedFeedback.candidateId)} · {String(selectedFeedback.appliedPosition)} · <ClientName name={String(selectedFeedback.clientName)} /></Typography>
               <Typography variant="body2"><strong>Evaluator:</strong> {String(selectedFeedback.evaluatorName)} · <strong>Submitted by:</strong> {String(selectedFeedback.submittedBy || selectedFeedback.evaluatorName)}</Typography>
               <Typography variant="body2"><strong>Interview:</strong> {String(selectedFeedback.interviewId)} · {selectedFeedback.interviewDate ? formatDateTime(String(selectedFeedback.interviewDate)) : 'Date unavailable'} · {String(selectedFeedback.durationMins)} mins · {String(selectedFeedback.interviewStatus)}</Typography>
               <Typography variant="body2"><strong>Submission:</strong> {selectedFeedback.submittedAt ? formatDateTime(String(selectedFeedback.submittedAt)) : 'Unknown'} · <strong>Approval:</strong> {String(selectedFeedback.status)} · <strong>Forwarding:</strong> {selectedFeedback.forwardedAt ? `Forwarded by ${String(selectedFeedback.forwardedBy)} on ${formatDateTime(String(selectedFeedback.forwardedAt))}` : 'Not forwarded'}</Typography>
@@ -767,7 +768,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               <Box>
                 <Typography variant="h6" sx={{ fontWeight: 700 }}>Technical Evaluation Sheet — {selectedSheet.candidateName}</Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {selectedSheet.evaluationId} · Evaluator: {selectedSheet.evaluatorName} · Client: {selectedSheet.clientName}
+                  {selectedSheet.evaluationId} · Evaluator: {selectedSheet.evaluatorName} · Client: <ClientName name={selectedSheet.clientName} />
                 </Typography>
               </Box>
               <StatusBadge status={String((selectedSheet as unknown as Record<string,unknown>).reportStatus || 'Submitted')} size="md" />

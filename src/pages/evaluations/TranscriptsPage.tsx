@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Box,
@@ -332,7 +333,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
           >
             {filteredTranscripts.map((t) => (
               <MenuItem key={t.interview_id} value={t.interview_id}>
-                {t.interview_id} — {t.candidate_name} ({t.client_name}) · {t.questions.length} Qs [{t.status}]
+                {t.interview_id} — {t.candidate_name} (<ClientName name={t.client_name} />) · {t.questions.length} Qs [{t.status}]
               </MenuItem>
             ))}
           </TextField>
@@ -374,7 +375,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
               </Box>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
                 Evaluator: <strong>{activeTranscript.evaluator_name || 'Unassigned'}</strong> · Client:{' '}
-                <strong>{activeTranscript.client_name}</strong> · Date:{' '}
+                <strong><ClientName name={activeTranscript.client_name} /></strong> · Date:{' '}
                 <strong>{activeTranscript.scheduled_start ? formatDateTime(activeTranscript.scheduled_start) : 'Unscheduled'}</strong> · Duration:{' '}
                 <strong>{activeTranscript.duration_mins} mins</strong> · Provider: <strong>{activeTranscript.provider}</strong>
               </Typography>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Autocomplete,
@@ -345,7 +346,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
           <Box>
             <Typography variant="body2" sx={{ fontWeight: 700 }}>{sheet.candidateName}</Typography>
             <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-              {sheet.clientName} · {sheet.market}
+              <ClientName name={sheet.clientName} /> · {sheet.market}
             </Typography>
           </Box>
         ),
@@ -664,7 +665,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
                         <Typography variant="body2" sx={{ fontWeight: 700 }}>{ev.candidateName}</Typography>
                         <Typography variant="caption" color="text.secondary">{ev.appliedPosition}</Typography>
                       </TableCell>
-                      <TableCell>{ev.clientName}</TableCell>
+                      <TableCell><ClientName name={ev.clientName} /></TableCell>
                       <TableCell className="font-mono-tabular">
                         {formatDateOnly(ev.scheduledStart || ev.requestedAt)}
                       </TableCell>
@@ -754,6 +755,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
             }}
             getOptionLabel={(option) => `${option.id} — ${option.candidateName} (${option.clientName})`}
             isOptionEqualToValue={(option, value) => option.id === value.id}
+            renderOption={(props, option) => (
+              <Box component="li" {...props}>
+                {option.id} — {option.candidateName} (<ClientName name={option.clientName} />)
+              </Box>
+            )}
             filterOptions={(options, { inputValue }) => {
               const q = inputValue.trim().toLowerCase();
               if (!q) return options;

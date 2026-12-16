@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import { Box, Button, Chip, Paper, Typography } from '@mui/material';
 import SupervisorAccountOutlinedIcon from '@mui/icons-material/SupervisorAccountOutlined';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
@@ -204,7 +205,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                   <Box>
                     <Typography variant="body2" sx={{ fontWeight: 700 }}>{c.name}</Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {c.appliedPosition} · <strong>{c.clientName}</strong> · {c.primarySkills.join(', ')}
+                      {c.appliedPosition} · <strong><ClientName name={c.clientName} /></strong> · {c.primarySkills.join(', ')}
                     </Typography>
                   </Box>
                   <Button size="small" variant="contained" onClick={() => navigate(`/matching?candidateId=${c.id}`)}>
@@ -243,7 +244,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                   <Box>
                     <Typography variant="body2" sx={{ fontWeight: 700 }}>{item.candidateName}</Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                      Evaluator: <strong>{item.evaluatorName || 'TBD'}</strong> · Client: <strong>{item.clientName}</strong>
+                      Evaluator: <strong>{item.evaluatorName || 'TBD'}</strong> · Client: <strong><ClientName name={item.clientName} /></strong>
                     </Typography>
                     <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-primary)' }}>
                       {item.scheduledStart ? formatDateTime(item.scheduledStart, item.timezone) : 'TBD'} · {item.meetingPlatform}

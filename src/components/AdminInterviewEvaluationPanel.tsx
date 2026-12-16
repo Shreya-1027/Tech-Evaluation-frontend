@@ -18,6 +18,7 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
+import { ClientName } from './ClientName';
 import { ConfirmDialog } from './ConfirmDialog';
 import { StatusBadge } from './StatusBadge';
 import { useAuth } from '../context/AuthContext';
@@ -456,7 +457,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
         <Box sx={{ mb: 2, p: 1.75, borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-success-soft)' }}>
           <Typography variant="body2"><strong>Candidate:</strong> {interview.candidateName}</Typography>
           <Typography variant="body2"><strong>Position:</strong> {interview.appliedPosition}</Typography>
-          <Typography variant="body2"><strong>Client:</strong> {interview.clientName}</Typography>
+          <Typography variant="body2"><strong>Client:</strong> <ClientName name={interview.clientName} /></Typography>
           <Typography variant="body2"><strong>Skills:</strong> {interview.requiredSkills.join(', ') || '—'}</Typography>
           <Typography variant="body2"><strong>Interview / Evaluation Date:</strong> {evaluationDate || '—'}</Typography>
           <Typography variant="body2"><strong>Interview ID:</strong> {interview.interviewId}</Typography>

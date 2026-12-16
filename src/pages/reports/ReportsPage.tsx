@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Box,
   Button,
@@ -694,7 +695,7 @@ const LegacyReportsPage: React.FC = () => {
               >
                 <MenuItem value="All Clients">All Clients</MenuItem>
                 {clients.map((c) => (
-                  <MenuItem key={c.id} value={c.name}>{c.name}</MenuItem>
+                  <MenuItem key={c.id} value={c.name}><ClientName name={c.name} /></MenuItem>
                 ))}
               </TextField>
               <TextField

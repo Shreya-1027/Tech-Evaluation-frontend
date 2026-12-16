@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Box,
   Button,
@@ -87,7 +88,7 @@ export const CandidateProfilePage: React.FC = () => {
               <StatusBadge status={candidate.evaluationStatus} size="md" />
             </Box>
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-              <span className="font-mono-tabular">{candidate.id}</span> · {candidate.appliedPosition} · {candidate.clientName} ({candidate.market})
+              <span className="font-mono-tabular">{candidate.id}</span> · {candidate.appliedPosition} · <ClientName name={candidate.clientName} /> ({candidate.market})
             </Typography>
           </Box>
 
@@ -234,7 +235,7 @@ export const CandidateProfilePage: React.FC = () => {
               </Box>
               <Box>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Target Client</Typography>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>{candidate.clientName}</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}><ClientName name={candidate.clientName} /></Typography>
               </Box>
               <Box>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Technical Skills</Typography>
@@ -394,7 +395,7 @@ export const CandidateProfilePage: React.FC = () => {
                 {
                   id: 'created-evt',
                   title: 'Candidate Profile Created',
-                  subtitle: `Added to ${candidate.clientName} pipeline (${candidate.market})`,
+                  subtitle: <>Added to <ClientName name={candidate.clientName} /> pipeline ({candidate.market})</>,
                   actor: candidate.recruiterName,
                   timestamp: candidate.createdDate,
                   tone: 'success',

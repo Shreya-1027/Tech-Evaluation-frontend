@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Box,
   Button,
@@ -114,7 +115,7 @@ export const OrgManagementPage: React.FC<OrgManagementPageProps> = ({ mode }) =>
           {clients.map((c) => (
             <Paper key={c.id} sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{c.name}</Typography>
+                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}><ClientName name={c.name} /></Typography>
                 <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>{c.market}</Typography>
               </Box>
               <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mb: 1 }}>

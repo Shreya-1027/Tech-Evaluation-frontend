@@ -15,6 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAppState } from '../context/AppStateContext';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
+import { ClientName } from './ClientName';
 import { StatusBadge } from './StatusBadge';
 
 interface GlobalSearchModalProps {
@@ -33,7 +34,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
     const term = q.trim().toLowerCase();
     if (!term) return [];
 
-    const items: { id: string; title: string; subtitle: string; badge: string; path: string }[] = [];
+    const items: { id: string; title: string; subtitle: string; badge: string; path: string; clientName?: string }[] = [];
 
     candidates
       .filter(
@@ -47,7 +48,8 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
         items.push({
           id: c.id,
           title: c.name,
-          subtitle: `Candidate · ${c.appliedPosition} · ${c.clientName}`,
+          subtitle: `Candidate · ${c.appliedPosition}`,
+          clientName: c.clientName,
           badge: c.evaluationStatus,
           path: `/candidates/${c.id}`,
         });
@@ -155,7 +157,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
                     }
                     secondary={
                       <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-                        {item.subtitle}
+                        {item.subtitle}{item.clientName && <> · <ClientName name={item.clientName} /></>}
                       </Typography>
                     }
                   />

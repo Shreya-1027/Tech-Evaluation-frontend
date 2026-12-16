@@ -143,6 +143,48 @@ a {
   color: var(--color-primary);
 }
 
+.app-sidebar-nav::-webkit-scrollbar {
+  width: 4px;
+}
+
+.app-sidebar-nav::-webkit-scrollbar-thumb {
+  background: var(--color-scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.MuiTable-root {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.MuiTableHead-root .MuiTableCell-root {
+  color: var(--color-text-secondary);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  border-bottom-color: var(--color-border);
+}
+
+.MuiTableBody-root .MuiTableCell-root {
+  border-bottom-color: var(--color-border-subtle);
+}
+
+.MuiTableBody-root .MuiTableRow-root {
+  transition: background-color 140ms ease;
+}
+
+.MuiTableBody-root .MuiTableRow-root:hover > .MuiTableCell-root {
+  background-color: var(--color-bg-hover);
+}
+
+.MuiOutlinedInput-root {
+  border-radius: 10px;
+}
+
+.MuiTablePagination-toolbar {
+  min-height: 56px;
+}
+
 /* FullCalendar dynamic dual-mode glass styling */
 .fc {
   font-family: "Manrope", sans-serif;
@@ -238,6 +280,11 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .motion-svg-animated * {
     animation: none !important;
+    transition: none !important;
+  }
+
+  .app-sidebar *,
+  .MuiTableBody-root .MuiTableRow-root {
     transition: none !important;
   }
 }

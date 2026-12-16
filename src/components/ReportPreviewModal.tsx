@@ -17,6 +17,7 @@ import { buildSimplePdfBytes, triggerPdfDownload } from '../utils/pdfExport';
 import { buildWordDocxBytes, downloadWordDocx } from '../utils/evaluationSheet';
 import { formatDateTime } from '../utils/formatters';
 import { StatusBadge } from './StatusBadge';
+import { ClientName } from './ClientName';
 import { useAppState } from '../context/AppStateContext';
 import { useToast } from '../context/ToastContext';
 
@@ -137,7 +138,7 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({ report, 
             </Box>
             <Box>
               <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Market & Client</Typography>
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>{report.market} · {report.clientName}</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>{report.market} · <ClientName name={report.clientName} /></Typography>
             </Box>
             <Box>
               <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Generated At</Typography>

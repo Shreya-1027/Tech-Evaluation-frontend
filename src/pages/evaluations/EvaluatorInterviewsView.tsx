@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Accordion,
   AccordionDetails,
@@ -638,7 +639,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                       <Typography variant="body2">{iv.appliedPosition}</Typography>
                     </TableCell>
                     <TableCell>
-                      <Typography variant="body2">{iv.clientName}</Typography>
+                      <Typography variant="body2"><ClientName name={iv.clientName} /></Typography>
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2" className="font-mono-tabular">

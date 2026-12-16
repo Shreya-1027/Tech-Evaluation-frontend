@@ -1,5 +1,6 @@
 import { useMeetingPlatforms } from '../../services/useMeetingPlatforms';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Box,
@@ -445,7 +446,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
                   return (
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
                       <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {selected.name} — {selected.clientName}
+                        {selected.name} — <ClientName name={selected.clientName} />
                       </Typography>
                       <StatusBadge status={selected.evaluationStatus} />
                     </Box>
@@ -480,7 +481,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
                     {c.name}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-                    {c.clientName}
+                    <ClientName name={c.clientName} />
                   </Typography>
                 </Box>
                 <StatusBadge status={c.evaluationStatus} />
@@ -553,7 +554,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
           <Box sx={{ mt: 2.5, pt: 2, borderTop: '1px solid var(--color-border-subtle)', display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center', justifyContent: 'space-between' }}>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
               <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
-                {activeCandidate.appliedPosition} · Client: <strong>{activeCandidate.clientName}</strong> · Required Exp: <strong>{activeCandidate.requiredExperienceYears} yrs</strong> ·
+                {activeCandidate.appliedPosition} · Client: <strong><ClientName name={activeCandidate.clientName} /></strong> · Required Exp: <strong>{activeCandidate.requiredExperienceYears} yrs</strong> ·
               </Typography>
               {activeCandidate.primarySkills.map((s) => (
                 <Chip key={s} size="small" color="primary" label={`Primary: ${s}`} />
@@ -788,7 +789,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
             <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <Paper variant="outlined" sx={{ p: 2 }}>
                 <Typography variant="body2"><strong>Candidate:</strong> {String(selectedSwitchRequest.candidateName)} · {String(selectedSwitchRequest.candidateId)}</Typography>
-                <Typography variant="body2"><strong>Position:</strong> {String(selectedSwitchRequest.appliedPosition)} · <strong>Client:</strong> {String(selectedSwitchRequest.clientName)}</Typography>
+                <Typography variant="body2"><strong>Position:</strong> {String(selectedSwitchRequest.appliedPosition)} · <strong>Client:</strong> <ClientName name={String(selectedSwitchRequest.clientName)} /></Typography>
                 <Typography variant="body2"><strong>Current evaluator:</strong> {String(selectedSwitchRequest.requestedByEvaluatorName)}</Typography>
                 <Typography variant="body2"><strong>Requested evaluator:</strong> {String(selectedSwitchRequest.requestedEvaluatorName || 'Admin selection required')}</Typography>
                 <Typography variant="body2"><strong>Request date:</strong> {formatDateTime(String(selectedSwitchRequest.createdAt))}</Typography>
@@ -925,7 +926,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
             {activeCandidate && (
               <Alert severity="info">
-                Candidate: <strong>{activeCandidate.name}</strong> ({activeCandidate.clientName} · {activeCandidate.appliedPosition})
+                Candidate: <strong>{activeCandidate.name}</strong> (<ClientName name={activeCandidate.clientName} /> · {activeCandidate.appliedPosition})
               </Alert>
             )}
             {isTechEvaluatorAdmin && (

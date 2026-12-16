@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Box,
@@ -777,7 +778,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
               {selectedCalendarEvent.clientName && (
                 <Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>Client</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{String(selectedCalendarEvent.clientName)}</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}><ClientName name={String(selectedCalendarEvent.clientName)} /></Typography>
                 </Box>
               )}
               {selectedCalendarEvent.jobRole && (

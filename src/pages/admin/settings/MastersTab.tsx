@@ -1,5 +1,6 @@
 import { adminApi } from '../../../services/apiClient';
 import React, { useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../../components/ClientName';
 import {
   Box,
   Button,
@@ -619,7 +620,7 @@ export const MastersTab: React.FC = () => {
                   <TableCell className="font-mono-tabular" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
                     {c.id}
                   </TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>{c.name}</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}><ClientName name={c.name} /></TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{c.market}</TableCell>
                   <TableCell>{c.industry}</TableCell>
                   <TableCell>{c.accountManager}</TableCell>

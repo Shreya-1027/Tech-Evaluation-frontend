@@ -1,5 +1,6 @@
 import { useMeetingPlatforms } from '../../services/useMeetingPlatforms';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Box,
@@ -324,7 +325,7 @@ export const AssignmentManagementPage: React.FC = () => {
       render: (r) => (
         <Box>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.candidateName}</Typography>
-          <Typography variant="caption" color="text.secondary">{r.appliedPosition} · <strong>{r.clientName}</strong></Typography>
+          <Typography variant="caption" color="text.secondary">{r.appliedPosition} · <strong><ClientName name={r.clientName} /></strong></Typography>
         </Box>
       ),
     },
@@ -416,7 +417,7 @@ export const AssignmentManagementPage: React.FC = () => {
       render: (row) => (
         <Box>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.appliedPosition}</Typography>
-          <Typography variant="caption" color="text.secondary">{row.clientName}</Typography>
+          <Typography variant="caption" color="text.secondary"><ClientName name={row.clientName} /></Typography>
         </Box>
       ),
     },
@@ -469,7 +470,7 @@ export const AssignmentManagementPage: React.FC = () => {
       render: (row) => (
         <Box>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>{row.candidateName}</Typography>
-          <Typography variant="caption" color="text.secondary">{row.candidateId} · {row.clientName}</Typography>
+          <Typography variant="caption" color="text.secondary">{row.candidateId} · <ClientName name={row.clientName} /></Typography>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{row.appliedPosition}</Typography>
         </Box>
       ),
@@ -735,7 +736,7 @@ export const AssignmentManagementPage: React.FC = () => {
                 >
                   <MenuItem value="All">All Clients</MenuItem>
                   {[...new Map(assignmentHistory.map((record) => [record.clientId, record])).values()].map((record) => (
-                    <MenuItem key={record.clientId} value={record.clientId}>{record.clientName}</MenuItem>
+                    <MenuItem key={record.clientId} value={record.clientId}><ClientName name={record.clientName} /></MenuItem>
                   ))}
                 </TextField>
                 <TextField
@@ -840,7 +841,7 @@ export const AssignmentManagementPage: React.FC = () => {
                 {historyDialogCandidate.candidateId} · {historyDialogCandidate.appliedPosition}
               </Typography>
               <Typography variant="caption" color="text.secondary">
-                {historyDialogCandidate.clientName}
+                <ClientName name={historyDialogCandidate.clientName} />
               </Typography>
             </Box>
           )}

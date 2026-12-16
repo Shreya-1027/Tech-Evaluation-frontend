@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import { Box, Button, Paper, Typography } from '@mui/material';
 import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
@@ -135,7 +136,7 @@ export const EvaluatorDashboard: React.FC = () => {
                     {ev.candidateName} — {ev.appliedPosition}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    Client: <strong>{ev.clientName}</strong> · Skills: {ev.requiredSkills.join(', ')}
+                    Client: <strong><ClientName name={ev.clientName} /></strong> · Skills: {ev.requiredSkills.join(', ')}
                   </Typography>
                   <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
                     {ev.scheduledStart ? formatDateTime(ev.scheduledStart, profile?.timezone || ev.timezone) : 'Awaiting Slot'}

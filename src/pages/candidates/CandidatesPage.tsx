@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Box,
@@ -775,7 +776,7 @@ export const CandidatesPage: React.FC = () => {
       label: 'Client Name',
       sortable: true,
       sortValue: (r) => r.clientName,
-      render: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.clientName}</Typography>,
+      render: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}><ClientName name={r.clientName} /></Typography>,
     },
     {
       id: 'location',
@@ -967,6 +968,7 @@ export const CandidatesPage: React.FC = () => {
       : isAdmin
         ? id !== 'evaluator' && id !== 'candidateExperience'
         : id !== 'location' && id !== 'recruiter' && id !== 'jd' && id !== 'candidateExperience')
+    .filter(({ id }) => currentUser?.role !== UserRole.MAIN_ADMIN || id !== 'actions')
     .map((column) => isRecruiter && column.id === 'jd' ? { ...column, label: 'JD' } : column);
 
   const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
@@ -1047,7 +1049,7 @@ export const CandidatesPage: React.FC = () => {
       <TextField select size="small" label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} sx={{ minWidth: 180 }}>
         <MenuItem value="All">All Clients</MenuItem>
         {clients.map((cl) => (
-          <MenuItem key={cl.id} value={cl.id}>{cl.name}</MenuItem>
+          <MenuItem key={cl.id} value={cl.id}><ClientName name={cl.name} /></MenuItem>
         ))}
       </TextField>
 
@@ -1335,7 +1337,7 @@ export const CandidatesPage: React.FC = () => {
               )}
               <TextField select label="Client" value={clientId} onChange={(e) => setClientId(e.target.value)} required>
                 {clients.filter((c) => c.active || c.id === clientId).map((cl) => (
-                  <MenuItem key={cl.id} value={cl.id}>{cl.name}</MenuItem>
+                  <MenuItem key={cl.id} value={cl.id}><ClientName name={cl.name} /></MenuItem>
                 ))}
               </TextField>
               <TextField

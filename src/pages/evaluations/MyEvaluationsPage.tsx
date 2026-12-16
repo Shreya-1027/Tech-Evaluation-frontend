@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ClientName } from '../../components/ClientName';
 import {
   Box,
   Button,
@@ -78,7 +79,7 @@ export const MyEvaluationsPage: React.FC<MyEvaluationsPageProps> = ({ historyOnl
                     <StatusBadge status={ev.status} />
                   </Box>
                   <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>
-                    {ev.appliedPosition} · {ev.clientName}
+                    {ev.appliedPosition} · <ClientName name={ev.clientName} />
                   </Typography>
                   <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
                     {ev.scheduledStart ? formatDateTime(ev.scheduledStart, myEvaluator.timezone) : 'Awaiting Slot'}
@@ -99,7 +100,7 @@ export const MyEvaluationsPage: React.FC<MyEvaluationsPageProps> = ({ historyOnl
                 <Box>
                   <Typography variant="h5" sx={{ fontWeight: 700 }}>{activeEval.candidateName}</Typography>
                   <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-                    {activeEval.id} · {activeEval.appliedPosition} · {activeEval.clientName}
+                    {activeEval.id} · {activeEval.appliedPosition} · <ClientName name={activeEval.clientName} />
                   </Typography>
                 </Box>
                 <StatusBadge status={activeEval.status} size="md" />
