@@ -13,6 +13,7 @@ import {
   MeetingPlatformType,
   PermissionMatrixEntry,
   RoleDefinition,
+  ReportRecord,
   SchedulingConfigDto,
   TranscriptBundleDto,
   User,
@@ -29,33 +30,45 @@ import {
   validateAccountAssignment,
 } from './accountDataStore';
 import { IS_FRONTEND_MOCK_LAYER, mockHandleRequest } from './mockBackend';
+import { demoAccount, demoRoomLink, directoryAction } from './demoDirectory';
 import * as XLSX from 'xlsx';
 
-/** Frontend-only mock layer — paths are logical, not HTTP. */
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+const useFrontendMockLayer = IS_FRONTEND_MOCK_LAYER && !configuredApiBaseUrl;
+
 export const API_CONFIG = {
-  baseUrl: '/api/v1',
+  baseUrl: configuredApiBaseUrl || '/api/v1',
   timeoutMs: 15000,
-  withCredentials: false,
-  mock: IS_FRONTEND_MOCK_LAYER,
+  withCredentials: !useFrontendMockLayer,
+  mock: useFrontendMockLayer,
 };
 
 const TOKEN_STORAGE_KEY = 'sylvaeval_api_token';
 const ACCOUNT_TOKEN_PREFIX = 'sylvaeval_api_token_account_';
+const LEGACY_TOKEN_STORAGE_KEY = 'sylvaeval_demo_id';
+const LEGACY_ACCOUNT_TOKEN_PREFIX = 'sylvaeval_demo_id_account_';
 
 function accountTokenKey(accountId: string): string {
   return `${ACCOUNT_TOKEN_PREFIX}${encodeURIComponent(accountId)}`;
+}
+
+function legacyAccountTokenKey(accountId: string): string {
+  return `${LEGACY_ACCOUNT_TOKEN_PREFIX}${encodeURIComponent(accountId)}`;
 }
 
 export function getStoredToken(): string | null {
   try {
     const tabToken = sessionStorage.getItem(TOKEN_STORAGE_KEY);
     if (tabToken) return tabToken;
+    const legacyTabToken = sessionStorage.getItem(LEGACY_TOKEN_STORAGE_KEY);
+    if (legacyTabToken) return legacyTabToken;
     const accountId = getRememberedApiAccountId();
     if (accountId) {
-      const rememberedToken = localStorage.getItem(accountTokenKey(accountId));
+      const rememberedToken = localStorage.getItem(accountTokenKey(accountId))
+        || localStorage.getItem(legacyAccountTokenKey(accountId));
       if (rememberedToken) return rememberedToken;
     }
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
+    return localStorage.getItem(TOKEN_STORAGE_KEY) || localStorage.getItem(LEGACY_TOKEN_STORAGE_KEY);
   } catch {
     return null;
   }
@@ -64,13 +77,21 @@ export function getStoredToken(): string | null {
 export function setStoredToken(token: string | null, keepSignedIn = true, accountId?: string | null): void {
   try {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
     if (token) {
       sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
       if (accountId && keepSignedIn) localStorage.setItem(accountTokenKey(accountId), token);
-      else if (accountId) localStorage.removeItem(accountTokenKey(accountId));
+      else if (accountId) {
+        localStorage.removeItem(accountTokenKey(accountId));
+        localStorage.removeItem(legacyAccountTokenKey(accountId));
+      }
     } else {
       sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-      if (accountId) localStorage.removeItem(accountTokenKey(accountId));
+      sessionStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
+      if (accountId) {
+        localStorage.removeItem(accountTokenKey(accountId));
+        localStorage.removeItem(legacyAccountTokenKey(accountId));
+      }
     }
   } catch {
     // ignore storage errors
@@ -78,30 +99,66 @@ export function setStoredToken(token: string | null, keepSignedIn = true, accoun
 }
 
 async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
-  // Standalone frontend: never call a remote/backend server.
-  const res = await mockHandleRequest(path, init, getStoredToken());
-
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const errBody = (await res.json()) as { error?: string };
-      if (errBody?.error) message = errBody.error;
-    } catch {
-      // ignore json parse error
+  if (API_CONFIG.mock) {
+    const response = await mockHandleRequest(path, init, getStoredToken());
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try {
+        const body = await response.json() as { error?: string };
+        if (body.error) message = body.error;
+      } catch { /* ignore non-JSON errors */ }
+      throw new Error(message);
     }
-    throw new Error(message);
+    return response;
   }
 
-  return res;
+  const token = getStoredToken();
+  const headers = new Headers(init.headers);
+  if (!headers.has('Content-Type') && init.body) headers.set('Content-Type', 'application/json');
+  if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(`${API_CONFIG.baseUrl}${path}`, {
+    ...init,
+    headers,
+    credentials: API_CONFIG.withCredentials ? 'include' : 'same-origin',
+  });
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = await response.json() as { error?: string };
+      if (body.error) message = body.error;
+    } catch { /* ignore non-JSON errors */ }
+    throw new Error(message);
+  }
+  return response;
+}
+
+function isDemoSession(accountId: string | null): boolean {
+  return Boolean(accountId && getStoredToken() === accountId);
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method || 'GET').toUpperCase();
-  const isAuthenticationRequest = path.startsWith('/auth/');
   const accountId = getActiveApiAccountId();
+  const isAuthenticationRequest = path.startsWith('/auth/');
 
-  if (!accountId || isAuthenticationRequest) {
-    return (await apiRequest(path, init)).json() as Promise<T>;
+  // Explicitly configured backend sessions use HTTP for every operation. The frontend mock
+  // layer remains isolated from account-local demo snapshots and mutations.
+  if (!API_CONFIG.mock || isAuthenticationRequest || !isDemoSession(accountId)) {
+    const response = await apiRequest(path, init);
+    let data = await response.json() as T;
+    if (path.startsWith('/admin/audit-logs') && data && typeof data === 'object') {
+      const payload = data as { auditLogs?: AuditLogEntry[] };
+      const accountName = getActiveApiAccountName();
+      if (accountName && Array.isArray(payload.auditLogs)) {
+        data = { ...payload, auditLogs: payload.auditLogs.filter((entry) => entry.userName === accountName) } as T;
+      }
+    }
+    return data;
+  }
+
+  if (!accountId) throw new Error('Choose a demo account first.');
+  if (/^\/(rbac\/|admin\/(market-configs|audit-logs|integrations)|evaluators\/shifts)/.test(path)) {
+    return directoryAction(path, method, init.body) as T;
   }
 
   if (path.startsWith('/matching/recommendations/')) {
@@ -134,10 +191,18 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     return (result.valid ? result : { ...result, conflictType: 'INTERVIEW' }) as T;
   }
 
+  if (path.endsWith('/assign')) {
+    const assignment = JSON.parse(String(init.body || '{}')) as Record<string, unknown>;
+    assignment.manualMeetingLink ||= demoRoomLink(String(assignment.meetingPlatform || ''));
+    return saveLocalApiMutation(path, method, JSON.stringify(assignment)) as T;
+  }
   return saveLocalApiMutation(path, method, init.body) as T;
 }
 
 async function getOrLoadAccountSnapshot<T>(path: string): Promise<T> {
+  if (!API_CONFIG.mock || !isDemoSession(getActiveApiAccountId())) {
+    return await (await apiRequest(path)).json() as T;
+  }
   const saved = getAccountSnapshot<T>(path);
   if (saved !== undefined) return saved;
   const response = await (await apiRequest(path)).json() as T;
@@ -259,9 +324,8 @@ function getContentDispositionFileName(header: string | null): string {
       return encodedName.replace(/^"|"$/g, '');
     }
   }
-  const quotedName = header.match(/filename\s*=\s*"([^"]+)"/i)?.[1];
-  if (quotedName) return quotedName;
-  return header.match(/filename\s*=\s*([^;]+)/i)?.[1]?.trim() || '';
+  return header.match(/filename\s*=\s*"([^"]+)"/i)?.[1]
+    || header.match(/filename\s*=\s*([^;]+)/i)?.[1]?.trim() || '';
 }
 
 export async function simulateApiCall<T>(payload: T, delayMs = 120): Promise<ApiResponse<T>> {
@@ -305,13 +369,29 @@ export interface RbacUserDto extends User {
 export type PermissionOverride = { module: string } & Record<'view' | 'create' | 'edit' | 'approve' | 'exportData', boolean | null>;
 
 export const authApi = {
-  login: (identifier: string, password: string) =>
-    apiFetch<{ user: SessionUserDto; token: string; requiresMfa: boolean }>('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ identifier, password }),
-    }),
-  logout: () => apiFetch<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
-  me: () => apiFetch<{ user: SessionUserDto }>('/auth/me'),
+  login: async (identifier: string, password: string) => {
+    if (password === 'demo1234') {
+      try {
+        const user = demoAccount(identifier);
+        return { user, token: user.id, requiresMfa: false };
+      } catch { /* try the configured mock or server authentication */ }
+    }
+    return apiFetch<{ user: SessionUserDto; token: string; requiresMfa: boolean }>('/auth/login', {
+      method: 'POST', body: JSON.stringify({ identifier, password }),
+    });
+  },
+  logout: async () => {
+    if (isDemoSession(getActiveApiAccountId())) return { ok: true };
+    return apiFetch<{ ok: boolean }>('/auth/logout', { method: 'POST' });
+  },
+  me: async () => {
+    const token = getStoredToken();
+    if (isDemoSession(getRememberedApiAccountId())) {
+      try { return { user: demoAccount(token || '') }; }
+      catch { /* use configured mock or server authentication */ }
+    }
+    return apiFetch<{ user: SessionUserDto }>('/auth/me');
+  },
 };
 
 export const rbacApi = {
@@ -546,9 +626,15 @@ export const candidatesApi = {
       return { blob: new Blob([candidate.resumeText], { type: 'text/plain;charset=utf-8' }), fileName, contentType: 'text/plain' };
     }
     const response = await apiRequest(`/candidates/${encodeURIComponent(id)}/resume`);
-    const fileName = getContentDispositionFileName(response.headers.get('Content-Disposition')) || fallbackFileName || 'mock-resume.txt';
+    const fileName = getContentDispositionFileName(response.headers.get('Content-Disposition')) || fallbackFileName || 'resume.bin';
+    const responseType = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() || '';
+    const extension = fileName.toLowerCase().split('.').pop();
+    const contentType = responseType && responseType !== 'application/octet-stream' ? responseType
+      : extension === 'pdf' ? 'application/pdf'
+        : extension === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          : extension === 'doc' ? 'application/msword' : responseType || 'application/octet-stream';
     const blob = await response.blob();
-    return { blob, fileName, contentType: blob.type || 'text/plain' };
+    return { blob: blob.type === contentType ? blob : new Blob([blob], { type: contentType }), fileName, contentType };
   },
   list: () => apiFetch<{ candidates: CandidateDto[] }>('/candidates'),
   get: (id: string) => apiFetch<{ candidate: CandidateDto }>(`/candidates/${encodeURIComponent(id)}`),
@@ -960,6 +1046,7 @@ export const reportApi = {
     apiFetch<{ report: Record<string, unknown> }>('/reports/generate-forwardable', { method: 'POST', body: JSON.stringify(payload) }),
   forwardable: () => apiFetch<{ reports: Array<Record<string, unknown>> }>('/reports/forwardable'),
   forwardGenerated: (reportId: string) => apiFetch<{ ok: boolean; forwardedBy: string; forwardedAt: string }>(`/reports/forwardable/${encodeURIComponent(reportId)}/forward`, { method: 'POST' }),
+  listRecruiterReports: () => apiFetch<{ reports: ReportRecord[] }>('/reports/recruiter'),
   downloadExcel: async (
     type: 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback',
     filters?: Record<string, string>

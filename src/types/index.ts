@@ -52,7 +52,7 @@ export type RecommendationOption =
   | 'Recommended with Conditions'
   | 'Not Recommended';
 
-export type ReportJobStatus = 'Queued' | 'Processing' | 'Completed' | 'Failed';
+export type ReportJobStatus = 'Queued' | 'Processing' | 'Completed' | 'Failed' | 'Draft' | 'Report Pending' | 'Feedback Submitted' | 'Under Review' | 'Correction Required' | 'Additional Information Requested' | 'Approved';
 
 export type BillingStatus = 'Draft' | 'Pending Verification' | 'Verified' | 'Returned' | 'Approved';
 export type PaymentStatus = 'Pending' | 'Processing' | 'Paid';
@@ -316,6 +316,10 @@ export interface ReportRecord {
     | 'Pending Approval Report';
   evaluationId?: string;
   candidateName?: string;
+  candidateId?: string;
+  submittedBy?: string;
+  employeeId?: string;
+  employmentType?: 'Full-Time' | 'Freelance' | string;
   department: string;
   market: MarketScopeType | 'All';
   clientName: string;

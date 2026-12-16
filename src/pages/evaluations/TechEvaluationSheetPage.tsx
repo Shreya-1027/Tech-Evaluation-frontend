@@ -302,6 +302,21 @@ export const TechEvaluationSheetPage: React.FC = () => {
   }
 
   if (canViewSharedSheets) {
+    if (isRecruiter) {
+      return (
+        <PageTransition>
+          <Box sx={{ mb: 3 }}>
+            <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+              Feedback & Evaluation Sheets
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+              View approved technical evaluation sheets and submitted evaluation feedback.
+            </Typography>
+          </Box>
+          <SubmittedEvaluationOutputs showSheets showFeedbacks recruiterTabbedView />
+        </PageTransition>
+      );
+    }
     // Only completed & submitted sheets are shared with Tech Evaluator Admin and Recruiter
     const stateSubmittedSheets = techEvaluationSheets.filter((sheet) => sheet.status === 'Submitted' || (isTechAdmin && sheet.status === 'Draft'));
     const scopedSheetsById = new Map<string, TechEvaluationSheetRecord>();

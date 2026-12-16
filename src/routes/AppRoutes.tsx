@@ -212,7 +212,10 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="calendar"
           element={
-            <ProtectedRoute requiredPermissions={routePermissions['/calendar']}>
+            <ProtectedRoute
+              allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR]}
+              requiredPermissions={routePermissions['/calendar']}
+            >
               <SchedulingCalendarPage />
             </ProtectedRoute>
           }
@@ -228,7 +231,7 @@ export const AppRoutes: React.FC = () => {
           }
         />
 
-        {/* Existing Evaluation Sheet / Feedback / Reports routes preserved */}
+        {/* Existing Evaluation Sheet / Feedback routes preserved */}
         <Route
           path="submit-feedback"
           element={

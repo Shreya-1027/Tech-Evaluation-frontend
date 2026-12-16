@@ -32,6 +32,7 @@ import interactionPlugin from '@fullcalendar/react/interaction';
 import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import AddIcon from '@mui/icons-material/Add';
+import AutorenewIcon from '@mui/icons-material/Autorenew';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -42,12 +43,12 @@ import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
 import { evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
-import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, InterviewDto, UserRole, WeeklyAvailabilityDto } from '../../types';
+import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, InterviewDto, ShiftDayName, UserRole, WeeklyAvailabilityDto } from '../../types';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { useShiftMasterStore } from '../../services/shiftMasterStorage';
 import { RecruiterAvailabilityGrid } from './RecruiterAvailabilityGrid';
 
-const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const ALL_DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 interface CalendarEventDetail {
   title?: string;
@@ -83,6 +84,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   );
   const [timezone, setTimezone] = useState('Asia/Kolkata');
   const [availabilityStatus, setAvailabilityStatus] = useState<EvaluatorAvailabilityStatus>('Available');
+  const [selectedRecruiterShiftId, setSelectedRecruiterShiftId] = useState('');
   const [weeklyDays, setWeeklyDays] = useState<WeeklyAvailabilityDto[]>([]);
 
   // Add slot modal
@@ -125,10 +127,86 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
     [evaluators, selectedEvaluatorId]
   );
 
+  const recruiterShifts = useMemo(() => {
+    const validTime = (value: string | undefined) => Boolean(value && /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
+    const records: typeof shiftMaster = [];
+    for (const evaluator of evaluators) {
+      const shiftName = evaluator.shiftName || evaluator.workingShift;
+      const shiftId = evaluator.shiftId || shiftName;
+      if (!shiftName || !shiftId) continue;
+      const assignedMasterShift = shiftMaster.find((shift) => shift.id === evaluator.shiftId
+        || shift.id === evaluator.workingShift || shift.name === evaluator.shiftName || shift.name === evaluator.workingShift);
+      if (assignedMasterShift) {
+        if (!records.some((shift) => shift.id === assignedMasterShift.id)) records.push(assignedMasterShift);
+        continue;
+      }
+      if (records.some((shift) => shift.id === shiftId)) continue;
+
+      const hasProfileHours = validTime(evaluator.workingHoursStart) && validTime(evaluator.workingHoursEnd)
+        && evaluator.workingDays.length > 0;
+      const days = Object.fromEntries(ALL_DAYS.map((day) => {
+        const configured = evaluator.dayTimings?.[day];
+        const start = configured?.start || (hasProfileHours ? evaluator.workingHoursStart : '');
+        const end = configured?.end || (hasProfileHours ? evaluator.workingHoursEnd : '');
+        return [day, {
+          enabled: configured ? configured.enabled : evaluator.workingDays.includes(day),
+          start,
+          end,
+          type: configured?.type || 'Full Day',
+        }];
+      }));
+      const hasUsableHours = Object.values(days).some((day) => day.enabled && validTime(day.start) && validTime(day.end));
+      if (!hasUsableHours) continue;
+      records.push({
+        id: shiftId,
+        code: evaluator.shiftCode || shiftId,
+        name: shiftName,
+        market: evaluator.market,
+        timezone: evaluator.timezone,
+        active: evaluator.active && evaluator.profileStatus === 'Active',
+        days: days as typeof shiftMaster[number]['days'],
+        breaks: evaluator.breakTimes
+          .filter((item) => validTime(item.startTime) && validTime(item.endTime))
+          .map((item, index) => ({
+            id: item.id || `${shiftId}-break-${index}`,
+            name: item.name || item.label || 'Break',
+            start: item.startTime,
+            end: item.endTime,
+            type: item.type || 'Other',
+            days: (item.days?.length ? item.days : evaluator.workingDays) as typeof shiftMaster[number]['breaks'][number]['days'],
+          })),
+      });
+    }
+    return records.filter((shift, index, all) => all.findIndex((candidate) => candidate.id === shift.id) === index
+      && Object.values(shift.days).some((day) => day.enabled && validTime(day.start) && validTime(day.end)));
+  }, [evaluators, shiftMaster]);
+
+  useEffect(() => {
+    if (recruiterShifts.length && !recruiterShifts.some((shift) => shift.id === selectedRecruiterShiftId)) {
+      setSelectedRecruiterShiftId(recruiterShifts[0].id);
+    }
+  }, [recruiterShifts, selectedRecruiterShiftId]);
+
+  const selectedRecruiterShift = recruiterShifts.find((shift) => shift.id === selectedRecruiterShiftId);
+  const recruiterShiftEvaluators = useMemo(() => {
+    if (!selectedRecruiterShift) return [];
+    return evaluators.filter((evaluator) => {
+      const assignedShift = shiftMaster.find((shift) => shift.id === evaluator.shiftId
+        || shift.id === evaluator.workingShift || shift.name === evaluator.shiftName || shift.name === evaluator.workingShift);
+      const matchesShift = assignedShift?.id === selectedRecruiterShift.id
+        || evaluator.shiftId === selectedRecruiterShift.id
+        || evaluator.shiftName === selectedRecruiterShift.name
+        || evaluator.workingShift === selectedRecruiterShift.name;
+      return matchesShift && evaluator.availabilityStatus === availabilityStatus;
+    });
+  }, [availabilityStatus, evaluators, selectedRecruiterShift, shiftMaster]);
+
   useEffect(() => {
     if (!activeEvaluator) return;
-    setTimezone(activeEvaluator.timezone);
-    setAvailabilityStatus(activeEvaluator.availabilityStatus);
+    if (currentUser?.role !== UserRole.RECRUITER) {
+      setTimezone(activeEvaluator.timezone);
+      setAvailabilityStatus(activeEvaluator.availabilityStatus);
+    }
     const ordered = ALL_DAYS.map((day) => {
       const found = activeEvaluator.weeklyAvailability.find((w) => w.dayOfWeek === day);
       return (
@@ -143,7 +221,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       );
     });
     setWeeklyDays(ordered);
-  }, [activeEvaluator]);
+  }, [activeEvaluator, currentUser?.role]);
 
   const calendarEvents = useMemo(() => {
     if (!activeEvaluator) return [];
@@ -294,47 +372,65 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       <PageTransition>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
           <Box>
-            <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>My Availability &amp; Working Hours</Typography>
-            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>Configure working days, hours, available slots, blocked windows, leave periods, and holidays with automatic buffer synchronization</Typography>
+            <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>Evaluator Availability</Typography>
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>Check evaluator availability by shift, including available slots, busy periods, breaks, blocked time and leave.</Typography>
           </Box>
         </Box>
 
-        <Paper sx={{ p: 2, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
+        <Paper sx={{ p: 2, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexWrap: { xs: 'wrap', xl: 'nowrap' }, gap: 1.5, alignItems: 'center' }}>
+          <TextField
+            select
+            size="small"
+            label="Shift"
+            value={selectedRecruiterShiftId}
+            onChange={(e) => setSelectedRecruiterShiftId(e.target.value)}
+            sx={{ flex: '1 1 300px', minWidth: { xs: '100%', sm: 260, xl: 280 } }}
+            disabled={!recruiterShifts.length}
+          >
+            {recruiterShifts.map((shift) => {
+              const firstDay = ALL_DAYS.map((day) => shift.days[day]).find((day) => day.enabled);
+              const hours = firstDay ? `${firstDay.start}–${firstDay.end}` : '';
+              return <MenuItem key={shift.id} value={shift.id}>{shift.name} · {hours} · {shift.timezone}</MenuItem>;
+            })}
+          </TextField>
+
           <TextField
             select
             size="small"
             label="Availability Status"
             value={availabilityStatus}
             onChange={(e) => setAvailabilityStatus(e.target.value as EvaluatorAvailabilityStatus)}
-            sx={{ minWidth: 180 }}
+            sx={{ flex: '0 1 180px', minWidth: 160 }}
           >
             <MenuItem value="Available">Available</MenuItem>
             <MenuItem value="Unavailable">Unavailable</MenuItem>
             <MenuItem value="Busy">Busy</MenuItem>
           </TextField>
 
-          <TextField
-            select
-            size="small"
-            label="Time Zone"
-            value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-            sx={{ minWidth: 230 }}
-          >
-            {ALL_TIMEZONES.map((tz) => <MenuItem key={tz.iana} value={tz.iana}>{tz.label}</MenuItem>)}
-          </TextField>
+          <Box sx={{
+            flex: '1 1 520px',
+            minWidth: { xs: '100%', md: 500 },
+            '& > .MuiBox-root': { flexWrap: 'nowrap', gap: 1, width: '100%' },
+            '& .MuiTextField-root': { flex: '1 1 145px', minWidth: { xs: 110, md: 125 } },
+            '& .MuiButton-root': { flex: '0 0 auto', whiteSpace: 'nowrap' },
+          }}>
+            <DateRangeFilter
+              label=""
+              autoApply
+              appliedFrom={appliedFromDate}
+              appliedTo={appliedToDate}
+              clearIcon={<AutorenewIcon fontSize="small" />}
+              clearTooltip="Clear filters"
+              onApply={(from, to) => { setAppliedFromDate(from); setAppliedToDate(to); }}
+              onClear={() => {
+                setAppliedFromDate('');
+                setAppliedToDate('');
+                setSelectedRecruiterShiftId(recruiterShifts[0]?.id || '');
+                setAvailabilityStatus('Available');
+              }}
+            />
+          </Box>
 
-          <DateRangeFilter
-            label="Availability / Blocked Slot Date"
-            appliedFrom={appliedFromDate}
-            appliedTo={appliedToDate}
-            onApply={(from, to) => { setAppliedFromDate(from); setAppliedToDate(to); }}
-            onClear={() => { setAppliedFromDate(''); setAppliedToDate(''); }}
-          />
-
-          <Button variant="contained" startIcon={<SaveOutlinedIcon />} onClick={handleSaveWeeklySchedule} disabled={!activeEvaluator}>
-            Save Working Schedule
-          </Button>
         </Paper>
 
         {availabilityStatus === 'Unavailable' && (
@@ -343,14 +439,24 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           </Alert>
         )}
 
-        <RecruiterAvailabilityGrid
-          evaluators={evaluators}
-          interviews={interviews}
-          shifts={shiftMaster}
-          fromDate={appliedFromDate}
-          toDate={appliedToDate}
-          onSelectAvailableSlot={(selectedAvailability) => navigate('/evaluation-requests', { state: { selectedAvailability } })}
-        />
+        {!recruiterShifts.length ? (
+          <Paper sx={{ p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px', color: 'var(--color-text-secondary)' }}>
+            Shift information is not available for recruiter viewing.
+          </Paper>
+        ) : recruiterShiftEvaluators.length === 0 ? (
+          <Paper sx={{ p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px', color: 'var(--color-text-secondary)' }}>
+            No evaluator availability matches this shift and status filter.
+          </Paper>
+        ) : (
+          <RecruiterAvailabilityGrid
+            evaluators={recruiterShiftEvaluators}
+            interviews={interviews}
+            shifts={recruiterShifts}
+            fromDate={appliedFromDate}
+            toDate={appliedToDate}
+            onSelectAvailableSlot={(selectedAvailability) => navigate('/evaluation-requests', { state: { selectedAvailability } })}
+          />
+        )}
       </PageTransition>
     );
   }

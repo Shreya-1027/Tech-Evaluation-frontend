@@ -49,6 +49,9 @@ interface DataTableProps<T> {
   onEmptyAction?: () => void;
   defaultRowsPerPage?: number;
   onFilteredRowsChange?: (rows: T[]) => void;
+  searchResetKey?: number;
+  searchQuery?: string;
+  onSearchQueryChange?: (query: string) => void;
 }
 
 export function DataTable<T>({
@@ -67,14 +70,27 @@ export function DataTable<T>({
   onEmptyAction,
   defaultRowsPerPage = 8,
   onFilteredRowsChange,
+  searchResetKey,
+  searchQuery,
+  onSearchQueryChange,
 }: DataTableProps<T>) {
   const { density } = useAppTheme();
-  const [query, setQuery] = useState('');
+  const [internalQuery, setInternalQuery] = useState('');
+  const query = searchQuery ?? internalQuery;
   const [sortCol, setSortCol] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(defaultRowsPerPage);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const previousSearchResetKey = React.useRef(searchResetKey);
+
+  React.useEffect(() => {
+    if (searchResetKey === undefined || previousSearchResetKey.current === searchResetKey) return;
+    previousSearchResetKey.current = searchResetKey;
+    if (onSearchQueryChange) onSearchQueryChange('');
+    else setInternalQuery('');
+    setPage(0);
+  }, [searchResetKey, onSearchQueryChange]);
 
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -156,7 +172,8 @@ export function DataTable<T>({
               placeholder={searchPlaceholder}
               value={query}
               onChange={(e) => {
-                setQuery(e.target.value);
+                if (onSearchQueryChange) onSearchQueryChange(e.target.value);
+                else setInternalQuery(e.target.value);
                 setPage(0);
               }}
               sx={{ minWidth: { xs: '100%', sm: 280 } }}

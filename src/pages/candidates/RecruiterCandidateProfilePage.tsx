@@ -18,11 +18,11 @@ import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { PageTransition } from '../../components/PageTransition';
 import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { candidatesApi } from '../../services/apiClient';
-import { CandidateDto } from '../../types';
+import { CandidateDto, UserRole } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import {
@@ -113,6 +113,18 @@ interface PreviewDocument {
   url: string;
 }
 
+interface CandidateListViewState {
+  clientFilter: string;
+  statusFilter: string;
+  appliedFromDate: string;
+  appliedToDate: string;
+  searchQuery: string;
+}
+
+interface CandidateProfileRouteState {
+  candidateListState?: CandidateListViewState;
+}
+
 const valueOrUnavailable = (value?: string | number | null) =>
   value === undefined || value === null || value === '' ? '—' : String(value);
 
@@ -144,8 +156,12 @@ const openBlobSeparately = (blob: Blob) => {
 
 export const RecruiterCandidateProfilePage: React.FC = () => {
   const { id = '' } = useParams<{ id: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   const { currentUser } = useAuth();
+  const isRecruiter = currentUser?.role === UserRole.RECRUITER;
+  const routeState = location.state as CandidateProfileRouteState | null;
+  const candidateListState = isRecruiter ? routeState?.candidateListState : undefined;
   const canEditCandidate = currentUser?.role !== 'EVALUATOR_ADMIN';
   const [candidate, setCandidate] = useState<CandidateDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -158,25 +174,44 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
   const [jdError, setJdError] = useState('');
   const [previewDocument, setPreviewDocument] = useState<PreviewDocument | null>(null);
 
+  const backToCandidates = () => {
+    if (candidateListState) {
+      navigate('/candidates', { state: { candidateListState } });
+      return;
+    }
+    navigate('/candidates');
+  };
+
   useEffect(() => {
     let active = true;
     setLoading(true);
     setLoadError('');
-    candidatesApi.get(id)
-      .then(({ candidate: result }) => {
+    setCandidate(null);
+    const loadCandidate = async () => {
+      try {
+        let result: CandidateDto;
+        if (isRecruiter) {
+          const { candidates } = await candidatesApi.list();
+          const matchingCandidate = candidates.find((candidate) => candidate.id === id);
+          if (!matchingCandidate) throw new Error('Candidate not found.');
+          result = matchingCandidate;
+        } else {
+          const response = await candidatesApi.get(id);
+          result = response.candidate;
+        }
         if (active) setCandidate(result);
-      })
-      .catch((error: unknown) => {
+      } catch (error) {
         if (active) setLoadError(error instanceof Error ? error.message : 'Unable to load candidate profile.');
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+    void loadCandidate();
 
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, isRecruiter]);
 
   useEffect(() => {
     if (!candidate) return undefined;
@@ -244,7 +279,7 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
   if (loadError || !candidate) {
     return (
       <PageTransition>
-        <Button startIcon={<ArrowBackOutlinedIcon />} onClick={() => navigate('/candidates')} sx={{ mb: 2 }}>
+        <Button startIcon={<ArrowBackOutlinedIcon />} onClick={backToCandidates} sx={{ mb: 2 }}>
           Back to Candidates
         </Button>
         <Alert severity="error">{loadError || 'Candidate not found.'}</Alert>
@@ -280,13 +315,13 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
   return (
     <PageTransition>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 2.5 }}>
-        <Button startIcon={<ArrowBackOutlinedIcon />} onClick={() => navigate('/candidates')} sx={{ color: 'var(--color-primary)' }}>
+        <Button startIcon={<ArrowBackOutlinedIcon />} onClick={backToCandidates} sx={{ color: 'var(--color-primary)' }}>
           Back to Candidates
         </Button>
         {canEditCandidate && <Button
           variant="contained"
           startIcon={<EditOutlinedIcon />}
-          onClick={() => navigate('/candidates', { state: { editCandidate: candidate } })}
+          onClick={() => navigate('/candidates', { state: { editCandidate: candidate, candidateListState } })}
         >
           Edit Candidate
         </Button>}

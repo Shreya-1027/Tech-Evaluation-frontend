@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, Button, Paper, Typography } from '@mui/material';
+import { Box, Button, Typography } from '@mui/material';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import HourglassTopOutlinedIcon from '@mui/icons-material/HourglassTopOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
@@ -10,9 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { StatCard } from '../../components/StatCard';
-import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
-import { formatDateTime } from '../../utils/formatters';
 
 export const RecruiterDashboard: React.FC = () => {
   const { currentUser } = useAuth();
@@ -37,7 +35,7 @@ export const RecruiterDashboard: React.FC = () => {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            Recruiter Workspace
+            Recruiter Dashboard
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             Track candidate evaluation progress, request interviews, and download approved client reports
@@ -99,52 +97,6 @@ export const RecruiterDashboard: React.FC = () => {
         />
       </Box>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 2.5 }}>
-        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-              Upcoming Candidate Evaluations
-            </Typography>
-            <Button size="small" onClick={() => navigate('/calendar')}>
-              Open Calendar
-            </Button>
-          </Box>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-            {upcomingEvals.slice(0, 6).map((ev) => (
-              <Box
-                key={ev.id}
-                onClick={() => navigate(`/candidates/${ev.candidateId}`)}
-                sx={{
-                  p: 1.5,
-                  borderRadius: '8px',
-                  border: '1px solid var(--color-border-subtle)',
-                  backgroundColor: 'var(--color-bg-subtle)',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 1,
-                  cursor: 'pointer',
-                  '&:hover': { borderColor: 'var(--color-secondary)' },
-                }}
-              >
-                <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{ev.candidateName}</Typography>
-                  <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-                    {ev.appliedPosition} · {ev.clientName} · Evaluator: {ev.evaluatorName}
-                  </Typography>
-                </Box>
-                <Box sx={{ textAlign: 'right' }}>
-                  <StatusBadge status={ev.status} />
-                  <Typography variant="caption" className="font-mono-tabular" sx={{ display: 'block', color: 'var(--color-primary)', mt: 0.4 }}>
-                    {formatDateTime(ev.scheduledStart, ev.timezone)}
-                  </Typography>
-                </Box>
-              </Box>
-            ))}
-          </Box>
-        </Paper>
-      </Box>
     </PageTransition>
   );
 };

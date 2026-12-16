@@ -6,11 +6,14 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  IconButton,
   MenuItem,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import AutorenewIcon from '@mui/icons-material/Autorenew';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
@@ -45,10 +48,14 @@ export const EvaluationRequestsPage: React.FC = () => {
   const { currentUser } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const routeLocation = useLocation();
   const selectedAvailability = (routeLocation.state as { selectedAvailability?: { evaluatorId: string; evaluatorName: string; date: string; startTime: string; endTime: string; timezone: string; startIso: string; endIso: string } } | null)?.selectedAvailability;
 
   const [statusFilter, setStatusFilter] = useState('All');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [searchResetKey, setSearchResetKey] = useState(0);
   const [newReqOpen, setNewReqOpen] = useState(false);
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
   const [priority, setPriority] = useState<'Standard' | 'Priority' | 'Urgent'>('Standard');
@@ -147,9 +154,19 @@ export const EvaluationRequestsPage: React.FC = () => {
         return false;
       }
       if (statusFilter !== 'All' && ev.status !== statusFilter) return false;
+      if (isRecruiter && (fromDate || toDate)) {
+        const requestedDate = ev.requestedAt.slice(0, 10);
+        if (
+          !requestedDate ||
+          (fromDate && requestedDate < fromDate) ||
+          (toDate && requestedDate > toDate)
+        ) {
+          return false;
+        }
+      }
       return true;
     });
-  }, [evaluations, currentUser, statusFilter]);
+  }, [evaluations, currentUser, statusFilter, isRecruiter, fromDate, toDate]);
 
   const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -297,7 +314,9 @@ export const EvaluationRequestsPage: React.FC = () => {
             Evaluation Requests
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Submit and track technical evaluation requests across Domestic, US, and UK pipelines
+            {isRecruiter
+              ? 'Submit technical evaluation requests and track their progress, status and scheduling updates.'
+              : 'Submit and track technical evaluation requests across Domestic, US, and UK pipelines'}
           </Typography>
         </Box>
         <Button
@@ -323,6 +342,7 @@ export const EvaluationRequestsPage: React.FC = () => {
         rows={rows}
         columns={columns}
         getRowId={(r) => r.id}
+        searchResetKey={isRecruiter ? searchResetKey : undefined}
         searchPlaceholder="Search requests by candidate, client, or evaluator..."
         searchFilter={(r, q) =>
           r.candidateName.toLowerCase().includes(q) ||
@@ -331,22 +351,62 @@ export const EvaluationRequestsPage: React.FC = () => {
           (r.evaluatorName || '').toLowerCase().includes(q)
         }
         toolbarExtras={
-          <TextField
-            select
-            size="small"
-            label="Status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            sx={{ minWidth: 170 }}
-          >
-            <MenuItem value="All">All Statuses</MenuItem>
-            <MenuItem value="Evaluation Requested">Evaluation Requested</MenuItem>
-            <MenuItem value="Pending Assignment">Pending Assignment</MenuItem>
-            <MenuItem value="Scheduled">Scheduled</MenuItem>
-            <MenuItem value="Awaiting Feedback">Awaiting Feedback</MenuItem>
-            <MenuItem value="Feedback Submitted">Feedback Submitted</MenuItem>
-            <MenuItem value="Approved">Approved</MenuItem>
-          </TextField>
+          <>
+            {isRecruiter && (
+              <>
+                <TextField
+                  type="date"
+                  size="small"
+                  label="From Date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ minWidth: 145 }}
+                />
+                <TextField
+                  type="date"
+                  size="small"
+                  label="To Date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ minWidth: 145 }}
+                />
+              </>
+            )}
+            <TextField
+              select
+              size="small"
+              label="Status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              sx={{ minWidth: 170 }}
+            >
+              <MenuItem value="All">All Statuses</MenuItem>
+              <MenuItem value="Evaluation Requested">Evaluation Requested</MenuItem>
+              <MenuItem value="Pending Assignment">Pending Assignment</MenuItem>
+              <MenuItem value="Scheduled">Scheduled</MenuItem>
+              <MenuItem value="Awaiting Feedback">Awaiting Feedback</MenuItem>
+              <MenuItem value="Feedback Submitted">Feedback Submitted</MenuItem>
+              <MenuItem value="Approved">Approved</MenuItem>
+            </TextField>
+            {isRecruiter && (
+              <Tooltip title="Clear filters">
+                <IconButton
+                  size="small"
+                  aria-label="Clear filters"
+                  onClick={() => {
+                    setFromDate('');
+                    setToDate('');
+                    setStatusFilter('All');
+                    setSearchResetKey((currentKey) => currentKey + 1);
+                  }}
+                >
+                  <AutorenewIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
+          </>
         }
       />
 

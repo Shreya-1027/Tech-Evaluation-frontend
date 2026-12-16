@@ -66,6 +66,19 @@ interface JobDescriptionPreview {
   location: string;
 }
 
+interface CandidateListViewState {
+  clientFilter: string;
+  statusFilter: string;
+  appliedFromDate: string;
+  appliedToDate: string;
+  searchQuery: string;
+}
+
+interface CandidatesPageNavigationState {
+  editCandidate?: CandidateDto;
+  candidateListState?: CandidateListViewState;
+}
+
 type ExtractionState = 'idle' | 'processing' | 'success';
 
 const simulateResumeExtraction = async (_file: File): Promise<ExtractedCandidateDetails> => {
@@ -131,7 +144,7 @@ interface DocumentUploadSectionProps {
   file: File | null;
   error: string;
   extractionState: ExtractionState;
-  successMessage: string;
+  successMessage?: string;
   onFileSelected: (file: File) => void;
   onRemove: () => void;
 }
@@ -247,7 +260,7 @@ const DocumentUploadSection: React.FC<DocumentUploadSectionProps> = ({
             : 'JD uploaded successfully. Extracting job requirements...'}
         </Alert>
       )}
-      {extractionState === 'success' && <Alert severity="success">{successMessage}</Alert>}
+      {extractionState === 'success' && successMessage && <Alert severity="success">{successMessage}</Alert>}
     </Box>
   );
 };
@@ -259,14 +272,18 @@ export const CandidatesPage: React.FC = () => {
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const canEditCandidates = currentUser?.role !== UserRole.EVALUATOR_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
+  const routeState = routerLocation.state as CandidatesPageNavigationState | null;
+  const recruiterListState = isRecruiter ? routeState?.candidateListState : undefined;
   const { showToast } = useToast();
   const canRegisterCandidates = currentUser?.role !== UserRole.MAIN_ADMIN && (hasPermission('Candidates', 'create') || hasPermission('Evaluations', 'create'));
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
   const [clients, setClients] = useState<ClientDto[]>([]);
-  const [clientFilter, setClientFilter] = useState('All');
-  const [statusFilter, setStatusFilter] = useState('All');
-  const [appliedFromDate, setAppliedFromDate] = useState('');
-  const [appliedToDate, setAppliedToDate] = useState('');
+  const [clientFilter, setClientFilter] = useState(recruiterListState?.clientFilter || 'All');
+  const [statusFilter, setStatusFilter] = useState(recruiterListState?.statusFilter || 'All');
+  const [appliedFromDate, setAppliedFromDate] = useState(recruiterListState?.appliedFromDate || '');
+  const [appliedToDate, setAppliedToDate] = useState(recruiterListState?.appliedToDate || '');
+  const [searchResetKey, setSearchResetKey] = useState(0);
+  const [candidateSearch, setCandidateSearch] = useState(recruiterListState?.searchQuery || '');
   const [visibleCandidates, setVisibleCandidates] = useState<CandidateDto[]>([]);
 
   // Add / Edit Candidate Dialog
@@ -447,7 +464,6 @@ export const CandidatesPage: React.FC = () => {
   }, [editing, formOpen]);
 
   useEffect(() => {
-    const routeState = routerLocation.state as { editCandidate?: CandidateDto } | null;
     if (!routeState?.editCandidate) return;
     openEditDialog(routeState.editCandidate);
     navigate('/candidates', { replace: true, state: null });
@@ -709,6 +725,26 @@ export const CandidatesPage: React.FC = () => {
     }
   };
 
+  const openCandidateProfile = (candidate: CandidateDto) => {
+    const path = `/candidates/${encodeURIComponent(candidate.id)}/profile`;
+    if (!isRecruiter) {
+      navigate(path);
+      return;
+    }
+
+    navigate(path, {
+      state: {
+        candidateListState: {
+          clientFilter,
+          statusFilter,
+          appliedFromDate,
+          appliedToDate,
+          searchQuery: candidateSearch,
+        },
+      },
+    });
+  };
+
   const columns: ColumnDef<CandidateDto>[] = [
     {
       id: 'name',
@@ -867,7 +903,7 @@ export const CandidatesPage: React.FC = () => {
               <IconButton
                 size="small"
                 aria-label={`View profile for ${r.name}`}
-                onClick={() => navigate(`/candidates/${encodeURIComponent(r.id)}/profile`)}
+                onClick={() => openCandidateProfile(r)}
               >
                 <VisibilityOutlinedIcon fontSize="small" />
               </IconButton>
@@ -967,10 +1003,14 @@ export const CandidatesPage: React.FC = () => {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            Candidate & Technical Requirement Management
+            {isRecruiter ? 'Candidate Management' : 'Candidate & Technical Requirement Management'}
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            {isAdmin ? 'Review candidate details submitted by recruiters' : 'Register candidates, analyze required skills, and launch evaluator matching'}
+            {isRecruiter
+              ? 'Register candidates, upload resumes and job descriptions, and submit technical evaluation requests.'
+              : isAdmin
+                ? 'Review candidate details submitted by recruiters'
+                : 'Register candidates, analyze required skills, and launch evaluator matching'}
           </Typography>
         </Box>
 
@@ -999,6 +1039,9 @@ export const CandidatesPage: React.FC = () => {
     [...r.primarySkills, ...r.secondarySkills].some((s) => s.toLowerCase().includes(q))
   }
   onFilteredRowsChange={currentUser?.role === UserRole.EVALUATOR_ADMIN ? setVisibleCandidates : undefined}
+  searchResetKey={isRecruiter ? searchResetKey : undefined}
+  searchQuery={isRecruiter ? candidateSearch : undefined}
+  onSearchQueryChange={isRecruiter ? setCandidateSearch : undefined}
   toolbarExtras={
     <Box sx={{ display: 'flex', gap: 1.25 }}>
       <TextField select size="small" label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} sx={{ minWidth: 180 }}>
@@ -1017,9 +1060,12 @@ export const CandidatesPage: React.FC = () => {
       )}
       {!isAdmin && (
         <DateRangeFilter
-          label="Registration Date"
+          label={isRecruiter ? '' : 'Registration Date'}
+          autoApply={isRecruiter}
           appliedFrom={appliedFromDate}
           appliedTo={appliedToDate}
+          clearIcon={isRecruiter ? <AutorenewIcon fontSize="small" /> : undefined}
+          clearTooltip={isRecruiter ? 'Clear filters' : undefined}
           onApply={(from, to) => {
             setAppliedFromDate(from);
             setAppliedToDate(to);
@@ -1027,6 +1073,12 @@ export const CandidatesPage: React.FC = () => {
           onClear={() => {
             setAppliedFromDate('');
             setAppliedToDate('');
+            if (isRecruiter) {
+              setClientFilter('All');
+              setStatusFilter('All');
+              setCandidateSearch('');
+              setSearchResetKey((currentKey) => currentKey + 1);
+            }
           }}
         />
       )}
@@ -1142,7 +1194,7 @@ export const CandidatesPage: React.FC = () => {
                   file={resumeFile}
                   error={resumeError}
                   extractionState={extractionState}
-                  successMessage="Resume details extracted (mock preview). Highlighted candidate fields were populated from the resume and can be edited."
+                  successMessage={!isRecruiter ? "Resume details extracted (mock preview). Highlighted candidate fields were populated from the resume and can be edited." : undefined}
                   onFileSelected={(file) => void populateFromResume(file)}
                   onRemove={removeResume}
                 />
@@ -1152,16 +1204,32 @@ export const CandidatesPage: React.FC = () => {
                   file={jdFile}
                   error={jdError}
                   extractionState={jdExtractionState}
-                  successMessage="JD requirements extracted (mock preview). These values remain separate from candidate information."
+                  successMessage={!isRecruiter ? "JD requirements extracted (mock preview). These values remain separate from candidate information." : undefined}
                   onFileSelected={(file) => void populateFromJobDescription(file)}
                   onRemove={removeJobDescription}
                 />
+                {isRecruiter && (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>3. Job Description</Typography>
+                    <TextField
+                      label="Job Description"
+                      multiline
+                      minRows={4}
+                      value={jobDescription}
+                      onChange={(e) => setJobDescription(e.target.value)}
+                      sx={jdExtractedFieldSx('description')}
+                      helperText="Enter a job description manually or upload a JD above."
+                    />
+                  </Box>
+                )}
                 {jdFile && jdExtractionState !== 'processing' && (
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, p: 1.5, border: '1px solid var(--color-border)', borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
                     <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Extracted JD Requirements</Typography>
-                    <Alert severity="info">
-                      These are job requirements, not candidate details. They will not populate or overwrite candidate fields.
-                    </Alert>
+                    {!isRecruiter && (
+                      <Alert severity="info">
+                        These are job requirements, not candidate details. They will not populate or overwrite candidate fields.
+                      </Alert>
+                    )}
                     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
                       <TextField
                         label="Job Title"
@@ -1207,7 +1275,7 @@ export const CandidatesPage: React.FC = () => {
             )}
 
             <Divider />
-            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{editing ? 'Candidate Information' : '3. Candidate Information'}</Typography>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{editing ? 'Candidate Information' : isRecruiter ? '4. Candidate Information' : '3. Candidate Information'}</Typography>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
               <TextField
                 label="Full Name"
@@ -1255,14 +1323,16 @@ export const CandidatesPage: React.FC = () => {
                 sx={extractedFieldSx('position')}
                 helperText={extractionState === 'success' && !appliedPosition ? 'Not found in resume — enter manually' : undefined}
               />
-              <TextField
-                label="Current Company"
-                value={currentCompany}
-                onChange={(e) => setCurrentCompany(e.target.value)}
-                disabled={extractionState === 'processing'}
-                sx={extractedFieldSx('company')}
-                helperText={extractionState === 'success' && !currentCompany ? 'Not found in resume — enter manually' : undefined}
-              />
+              {(!isRecruiter || editing) && (
+                <TextField
+                  label="Current Company"
+                  value={currentCompany}
+                  onChange={(e) => setCurrentCompany(e.target.value)}
+                  disabled={extractionState === 'processing'}
+                  sx={extractedFieldSx('company')}
+                  helperText={extractionState === 'success' && !currentCompany ? 'Not found in resume — enter manually' : undefined}
+                />
+              )}
               <TextField select label="Client" value={clientId} onChange={(e) => setClientId(e.target.value)} required>
                 {clients.filter((c) => c.active || c.id === clientId).map((cl) => (
                   <MenuItem key={cl.id} value={cl.id}>{cl.name}</MenuItem>
@@ -1348,17 +1418,19 @@ export const CandidatesPage: React.FC = () => {
               </Box>
             )}
 
-            <TextField
-              label="Job Description"
-              multiline
-              minRows={4}
-              value={jobDescription}
-              onChange={(e) => setJobDescription(e.target.value)}
-              sx={jdExtractedFieldSx('description')}
-              helperText={jdFile
-                ? 'Mock-extracted from the uploaded JD. Review and edit as needed.'
-                : 'Enter a job description manually or upload a JD above.'}
-            />
+            {(!isRecruiter || editing) && (
+              <TextField
+                label="Job Description"
+                multiline
+                minRows={4}
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+                sx={jdExtractedFieldSx('description')}
+                helperText={jdFile
+                  ? 'Mock-extracted from the uploaded JD. Review and edit as needed.'
+                  : 'Enter a job description manually or upload a JD above.'}
+              />
+            )}
 
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>

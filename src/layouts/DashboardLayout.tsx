@@ -81,11 +81,9 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
       return [
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
         { label: 'Candidates', path: '/candidates', icon: <BadgeOutlinedIcon fontSize="small" /> },
-        { label: 'Evaluation Requests', path: '/evaluation-requests', icon: <PlaylistAddCheckOutlinedIcon fontSize="small" /> },
         { label: 'Evaluator Availability', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
-        { label: 'Evaluation Schedule', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
+        { label: 'Evaluation Requests', path: '/evaluation-requests', icon: <PlaylistAddCheckOutlinedIcon fontSize="small" /> },
         { label: 'Feedback & Evaluation Sheets', path: '/tech-evaluation-sheet', icon: <RateReviewOutlinedIcon fontSize="small" /> },
-        { label: 'Reports', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.EVALUATOR_ADMIN:
       // Preserve Technical Evaluation Admin navigation (do not merge other portals).
@@ -122,6 +120,10 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
       ];
   }
 }
+
+const ROLE_HIDDEN_NAV_PATHS: Partial<Record<UserRole, readonly string[]>> = {
+  [UserRole.RECRUITER]: ['/audit-logs', '/calendar', '/reports'],
+};
 
 const BREADCRUMB_TITLES: Record<string, string> = {
   dashboard: 'Dashboard',
@@ -197,7 +199,8 @@ export const DashboardLayout: React.FC = () => {
         if (!items.has(item.path)) items.set(item.path, item);
       }
     }
-    return [...items.values()].filter(visible);
+    const hiddenPaths = new Set(ROLE_HIDDEN_NAV_PATHS[currentUser.role] || []);
+    return [...items.values()].filter(item => !hiddenPaths.has(item.path) && visible(item));
   }, [currentUser, hasPermission]);
 
   const unreadCount = useMemo(() => {
@@ -673,7 +676,11 @@ export const DashboardLayout: React.FC = () => {
                   <PersonOutlineIcon fontSize="small" />
                 </ListItemIcon>
                 <Typography variant="body2">
-                  {currentUser?.role === UserRole.EVALUATOR ? 'Profile' : 'My Profile & Preferences'}
+                  {currentUser?.role === UserRole.EVALUATOR
+                    ? 'Profile'
+                    : currentUser?.role === UserRole.RECRUITER
+                      ? 'My Profile'
+                      : 'My Profile & Preferences'}
                 </Typography>
               </MenuItem>
               <MenuItem

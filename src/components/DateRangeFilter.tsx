@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Box, Button, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, IconButton, TextField, Tooltip, Typography } from '@mui/material';
 
 interface DateRangeFilterProps {
   appliedFrom?: string;
   appliedTo?: string;
   label?: string;
   autoApply?: boolean;
+  clearIcon?: React.ReactNode;
+  clearTooltip?: string;
   onApply: (from: string, to: string) => void;
   onClear: () => void;
 }
@@ -15,6 +17,8 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   appliedTo = '',
   label = 'Date Range',
   autoApply = false,
+  clearIcon,
+  clearTooltip = 'Clear filter',
   onApply,
   onClear,
 }) => {
@@ -87,9 +91,17 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
           Apply Filter
         </Button>
       )}
-      <Button size="small" variant={autoApply ? 'outlined' : 'text'} onClick={clear} disabled={!from && !to}>
-        Clear Filter
-      </Button>
+      {clearIcon ? (
+        <Tooltip title={clearTooltip}>
+          <IconButton size="small" aria-label={clearTooltip} onClick={clear}>
+            {clearIcon}
+          </IconButton>
+        </Tooltip>
+      ) : (
+        <Button size="small" variant={autoApply ? 'outlined' : 'text'} onClick={clear} disabled={!from && !to}>
+          Clear Filter
+        </Button>
+      )}
       {error && (
         <Alert severity="error" sx={{ py: 0, width: '100%' }}>
           {error}
