@@ -297,7 +297,7 @@ export const LoginPage: React.FC = () => {
                 ))}
               </Box>
               <Typography variant="caption" sx={{ display: 'block', color: 'var(--color-text-secondary)', mb: 2 }}>
-                Local demo only. Select an account to fill the form. Password: demo1234
+                Frontend-only mock data (no backend). Select an account to fill the form. Password: demo1234
               </Typography>
 
               {infoMessage && (

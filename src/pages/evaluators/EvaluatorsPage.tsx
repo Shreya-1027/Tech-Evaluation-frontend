@@ -13,6 +13,8 @@ import {
   Drawer,
   IconButton,
   MenuItem,
+  Paper,
+  Popover,
   Switch,
   TextField,
   Tooltip,
@@ -25,13 +27,15 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
+import { ExportMenu } from '../../components/ExportMenu';
 import { PageTransition } from '../../components/PageTransition';
-import { evaluatorsApi } from '../../services/apiClient';
+import { adminApi, evaluatorsApi } from '../../services/apiClient';
 import {
   CurrencyType,
   EvaluatorPayrollType,
@@ -41,12 +45,14 @@ import {
   MarketType,
   ShiftBreakTimeDto,
   UserRole,
+  SkillCategory,
   WorkingShiftDto,
 } from '../../types';
 import { ALL_TIMEZONES } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { useShiftMasterStore } from '../../services/shiftMasterStorage';
 import { useEmployeeTypeStore } from '../../services/employeeTypeStorage';
+import { exportRows } from '../../utils/exportData';
 import { ShiftDayName, ShiftMasterRecord } from '../../types';
 
 const SHIFT_DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -85,6 +91,14 @@ const shiftDaysSummary = (shift: ShiftMasterRecord) => compactDayList(shiftWorki
 const shiftBreakSummary = (shift: ShiftMasterRecord) => shift.breaks.map((item) => `${item.name}: ${formatShiftTime(item.start)} – ${formatShiftTime(item.end)} (${item.days.map((day) => SHIFT_DAY_SHORT[day]).join(', ')})`).join('; ');
 
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+const SKILL_CATEGORIES: SkillCategory[] = [
+  'Backend',
+  'Frontend',
+  'Cloud & DevOps',
+  'Data & AI',
+  'Security & QA',
+  'Architecture',
+];
 
 const format12h = (hhmm: string): string => {
   const [hStr, mStr] = (hhmm || '09:30').split(':');
@@ -117,6 +131,11 @@ export const EvaluatorsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('All');
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
+  const [visibleEvaluators, setVisibleEvaluators] = useState<EvaluatorProfileDto[]>([]);
+  const [skillPopover, setSkillPopover] = useState<{
+    anchorEl: HTMLElement;
+    evaluator: EvaluatorProfileDto;
+  } | null>(null);
 
   // Profile dialog states
   const [formOpen, setFormOpen] = useState(false);
@@ -176,6 +195,20 @@ export const EvaluatorsPage: React.FC = () => {
   const [directoryError, setDirectoryError] = useState('');
   const [directoryLoading, setDirectoryLoading] = useState(true);
   const canViewShifts = hasPermission('Scheduling', 'view');
+
+  // Edit-form skill management
+  const [skillMaster, setSkillMaster] = useState<Array<{ id: string; name: string; category: string; proficiencyLevels: string[] }>>([]);
+  const [formSkills, setFormSkills] = useState<EvaluatorSkillsetDto[]>([]);
+  const [formSkillDialogOpen, setFormSkillDialogOpen] = useState(false);
+  const [editingFormSkill, setEditingFormSkill] = useState<EvaluatorSkillsetDto | null>(null);
+  const [formSkillName, setFormSkillName] = useState('');
+  const [formSkillCategory, setFormSkillCategory] = useState<SkillCategory>('Backend');
+  const [formSkillExperience, setFormSkillExperience] = useState(3);
+  const [formSkillExpertise, setFormSkillExpertise] = useState<ExpertiseLevel>('Advanced');
+  const [formSkillPrimary, setFormSkillPrimary] = useState(true);
+  const [draggedFormSkillId, setDraggedFormSkillId] = useState<string | null>(null);
+
+  // Load evaluators
   const loadEvaluators = useCallback(async () => {
     setDirectoryLoading(true);
     setDirectoryError('');
@@ -207,6 +240,18 @@ export const EvaluatorsPage: React.FC = () => {
     });
     return () => { active = false; };
   }, [canViewShifts, showToast]);
+
+  useEffect(() => {
+    adminApi
+      .getSkillsMaster()
+      .then((res) => setSkillMaster(res.skills))
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to load skill categories',
+          'error'
+        );
+      });
+  }, [showToast]);
 
   const applyShiftPreset = (selectedId: string) => {
     setShiftId(selectedId);
@@ -254,16 +299,50 @@ export const EvaluatorsPage: React.FC = () => {
     () =>
       evaluators.filter(
         (ev) =>
-          (isAdmin || statusFilter === 'All' || ev.availabilityStatus === statusFilter) &&
+          (statusFilter === 'All' || ev.availabilityStatus === statusFilter) &&
           (!appliedFromDate || !ev.createdAt || ev.createdAt.slice(0, 10) >= appliedFromDate) &&
           (!appliedToDate || !ev.createdAt || ev.createdAt.slice(0, 10) <= appliedToDate)
       ),
-    [evaluators, isAdmin, statusFilter, appliedFromDate, appliedToDate]
+    [evaluators, statusFilter, appliedFromDate, appliedToDate]
   );
+
+  const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
+    try {
+      exportRows(
+        'Technical Evaluator Admin Evaluators',
+        visibleEvaluators.map((evaluator) => ({
+          'Employee ID': evaluator.employeeId,
+          Evaluator: evaluator.name,
+          Email: evaluator.email,
+          'Contact Number': evaluator.contactNumber,
+          Department: evaluator.department,
+          Market: evaluator.market,
+          'Employment Type': evaluator.employmentType,
+          'Overall Experience (Years)': evaluator.overallExperienceYears,
+          'Expertise Level': evaluator.expertiseLevel,
+          Skills: evaluator.skillsets.map((skill) => `#${skill.preferenceRank} ${skill.skillName} (${skill.experienceYears}y, ${skill.expertiseLevel})`),
+          'Availability Status': evaluator.availabilityStatus,
+          'Profile Status': evaluator.profileStatus,
+          'Working Shift': evaluator.shiftName || evaluator.workingShift,
+          Timezone: evaluator.timezone,
+          'Max Interviews / Day': evaluator.maxInterviewsPerDay,
+          'Payroll Type': evaluator.payrollType,
+          Currency: evaluator.currency,
+          'Rate / Evaluation': evaluator.ratePerEvaluation,
+          'Monthly Salary': evaluator.monthlySalary,
+        })),
+        format
+      );
+      showToast(`Exported ${visibleEvaluators.length} filtered evaluators`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Evaluator export failed', 'error');
+    }
+  };
 
   // Open Add/Edit form
   const openForm = (evaluator: EvaluatorProfileDto | null) => {
     setEditing(evaluator);
+    setFormSkills(evaluator ? evaluator.skillsets.map((skill) => ({ ...skill })) : []);
 
     setName(evaluator?.name ?? '');
     setEmail(evaluator?.email ?? '');
@@ -374,10 +453,66 @@ export const EvaluatorsPage: React.FC = () => {
 
     try {
       if (editing) {
-        const { evaluator } = await evaluatorsApi.updateProfile(
+        const profileResult = await evaluatorsApi.updateProfile(
           editing.id,
           profile
         );
+
+        let evaluator = profileResult.evaluator;
+        const originalSkills = new Map(editing.skillsets.map((skill) => [skill.id, skill]));
+        const draftSkills = [...formSkills].sort((a, b) => a.preferenceRank - b.preferenceRank);
+        const draftIds = new Set(draftSkills.map((skill) => skill.id));
+        const persistedIds = new Map<string, string>();
+
+        for (const skill of editing.skillsets) {
+          if (!draftIds.has(skill.id)) {
+            evaluator = (await evaluatorsApi.deleteSkillset(editing.id, skill.id)).evaluator;
+          }
+        }
+
+        for (const skill of draftSkills) {
+          const original = originalSkills.get(skill.id);
+          if (original) {
+            if (
+              original.skillName !== skill.skillName ||
+              original.category !== skill.category ||
+              original.experienceYears !== skill.experienceYears ||
+              original.expertiseLevel !== skill.expertiseLevel ||
+              original.isPrimary !== skill.isPrimary
+            ) {
+              evaluator = (
+                await evaluatorsApi.updateSkillset(editing.id, skill.id, {
+                  skillName: skill.skillName,
+                  category: skill.category,
+                  experienceYears: skill.experienceYears,
+                  expertiseLevel: skill.expertiseLevel,
+                  isPrimary: skill.isPrimary,
+                })
+              ).evaluator;
+            }
+            persistedIds.set(skill.id, skill.id);
+          } else {
+            const result = await evaluatorsApi.addSkillset(editing.id, {
+              skillName: skill.skillName,
+              category: skill.category,
+              experienceYears: skill.experienceYears,
+              expertiseLevel: skill.expertiseLevel,
+              isPrimary: skill.isPrimary,
+              preferenceRank: skill.preferenceRank,
+            });
+            evaluator = result.evaluator;
+            persistedIds.set(skill.id, result.skillId);
+          }
+        }
+
+        if (draftSkills.length > 0) {
+          evaluator = (
+            await evaluatorsApi.reorderPreferences(
+              editing.id,
+              draftSkills.map((skill) => persistedIds.get(skill.id)!).filter(Boolean)
+            )
+          ).evaluator;
+        }
 
         const updated = {
           ...evaluator,
@@ -449,19 +584,6 @@ export const EvaluatorsPage: React.FC = () => {
       setUpdatingIds((ids) =>
         ids.filter((pendingId) => pendingId !== id)
       );
-    }
-  };
-
-  const toggleCandidateSwitch = async (id: string, enabled: boolean) => {
-    setUpdatingIds((ids) => [...ids, id]);
-    try {
-      const res = await evaluatorsApi.setCandidateSwitchPermission(id, enabled);
-      setEvaluators((rows) => rows.map((row) => (row.id === id ? res.evaluator : row)));
-      showToast(`Candidate switching ${enabled ? 'enabled' : 'disabled'} for ${res.evaluator.name}`, 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to update candidate switching permission', 'error');
-    } finally {
-      setUpdatingIds((ids) => ids.filter((pendingId) => pendingId !== id));
     }
   };
 
@@ -594,18 +716,225 @@ export const EvaluatorsPage: React.FC = () => {
     }
   };
 
+  const openAddFormSkill = () => {
+    const firstMasterSkill = skillMaster[0];
+    setEditingFormSkill(null);
+    setFormSkillName(firstMasterSkill?.name ?? '');
+    setFormSkillCategory((firstMasterSkill?.category as SkillCategory) ?? 'Backend');
+    setFormSkillExperience(3);
+    setFormSkillExpertise('Advanced');
+    setFormSkillPrimary(true);
+    setFormSkillDialogOpen(true);
+  };
+
+  const openEditFormSkill = (skill: EvaluatorSkillsetDto) => {
+    setEditingFormSkill(skill);
+    setFormSkillName(skill.skillName);
+    setFormSkillCategory(skill.category as SkillCategory);
+    setFormSkillExperience(skill.experienceYears);
+    setFormSkillExpertise(skill.expertiseLevel);
+    setFormSkillPrimary(skill.isPrimary);
+    setFormSkillDialogOpen(true);
+  };
+
+  const handleSaveFormSkill = (event: React.FormEvent) => {
+    event.preventDefault();
+
+    const normalizedName = formSkillName.trim().toLowerCase();
+    const duplicate = formSkills.some(
+      (skill) =>
+        skill.id !== editingFormSkill?.id &&
+        skill.skillName.trim().toLowerCase() === normalizedName
+    );
+    if (!normalizedName || duplicate) {
+      showToast(
+        duplicate ? 'This skill is already assigned to the evaluator' : 'Enter a skill name',
+        'error'
+      );
+      return;
+    }
+
+    if (editingFormSkill) {
+      setFormSkills((skills) =>
+        skills.map((skill) =>
+          skill.id === editingFormSkill.id
+            ? {
+                ...skill,
+                skillName: formSkillName.trim(),
+                category: formSkillCategory,
+                experienceYears: Number(formSkillExperience),
+                expertiseLevel: formSkillExpertise,
+                isPrimary: formSkillPrimary,
+              }
+            : skill
+        )
+      );
+    } else {
+      setFormSkills((skills) => [
+        ...skills,
+        {
+          id: `NEW-${Date.now()}-${skills.length}`,
+          evaluatorId: editing?.id ?? '',
+          skillName: formSkillName.trim(),
+          category: formSkillCategory,
+          experienceYears: Number(formSkillExperience),
+          expertiseLevel: formSkillExpertise,
+          isPrimary: formSkillPrimary,
+          preferenceRank: skills.length + 1,
+        },
+      ]);
+    }
+
+    setFormSkillDialogOpen(false);
+  };
+
+  const removeFormSkill = (skillId: string) => {
+    setFormSkills((skills) =>
+      skills
+        .filter((skill) => skill.id !== skillId)
+        .map((skill, index) => ({ ...skill, preferenceRank: index + 1 }))
+    );
+  };
+
+  const reorderFormSkill = (sourceId: string, targetId: string) => {
+    if (sourceId === targetId) return;
+    setFormSkills((skills) => {
+      const ordered = [...skills].sort((a, b) => a.preferenceRank - b.preferenceRank);
+      const sourceIndex = ordered.findIndex((skill) => skill.id === sourceId);
+      const targetIndex = ordered.findIndex((skill) => skill.id === targetId);
+      if (sourceIndex < 0 || targetIndex < 0) return skills;
+      const [moved] = ordered.splice(sourceIndex, 1);
+      ordered.splice(targetIndex, 0, moved);
+      return ordered.map((skill, rank) => ({ ...skill, preferenceRank: rank + 1 }));
+    });
+  };
+
   // Table columns
+  const renderEvaluatorSkills = (evaluator: EvaluatorProfileDto) => {
+    const orderedSkills = [...evaluator.skillsets].sort(
+      (a, b) => a.preferenceRank - b.preferenceRank
+    );
+    const visibleSkills = orderedSkills.slice(0, 3);
+    const hiddenCount = Math.max(0, orderedSkills.length - 3);
+
+    if (visibleSkills.length === 0) {
+      return (
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ display: 'block', letterSpacing: '0.01em' }}
+        >
+          No skills assigned
+        </Typography>
+      );
+    }
+
+    return (
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 0.5,
+          width: '100%',
+          minWidth: 0,
+        }}
+      >
+        {visibleSkills.map((skill, index) => {
+          const isPrimary = index === 0;
+          return (
+            <Box
+              key={skill.id}
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 0.45,
+                maxWidth: '100%',
+                minWidth: 0,
+                px: 0.85,
+                py: 0.3,
+                borderRadius: '7px',
+                backgroundColor: isPrimary
+                  ? 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))'
+                  : 'var(--color-bg-subtle)',
+                border: isPrimary
+                  ? '1px solid color-mix(in srgb, var(--color-primary) 22%, var(--color-border))'
+                  : '1px solid var(--color-border-subtle)',
+                borderLeft: isPrimary ? '3px solid var(--color-primary)' : undefined,
+              }}
+            >
+              <Typography
+                sx={{
+                  fontWeight: isPrimary ? 700 : 600,
+                  fontSize: '0.72rem',
+                  lineHeight: 1.2,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  color: 'var(--color-text-primary)',
+                }}
+              >
+                {skill.skillName}
+              </Typography>
+              <Typography
+                sx={{
+                  flexShrink: 0,
+                  fontSize: '0.64rem',
+                  fontWeight: 600,
+                  color: 'var(--color-text-secondary)',
+                  fontVariantNumeric: 'tabular-nums',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {isPrimary
+                  ? `${skill.experienceYears}y · ${skill.expertiseLevel}`
+                  : `${skill.experienceYears}y`}
+              </Typography>
+            </Box>
+          );
+        })}
+
+        {hiddenCount > 0 && (
+          <Button
+            size="small"
+            variant="text"
+            onClick={(event) =>
+              setSkillPopover({ anchorEl: event.currentTarget, evaluator })
+            }
+            sx={{
+              minWidth: 0,
+              px: 0.65,
+              py: 0.15,
+              fontSize: '0.68rem',
+              fontWeight: 700,
+              lineHeight: 1.2,
+              textTransform: 'none',
+              color: 'var(--color-primary)',
+              borderRadius: '6px',
+              '&:hover': {
+                backgroundColor: 'var(--color-primary-soft-bg)',
+              },
+            }}
+          >
+            +{hiddenCount} more
+          </Button>
+        )}
+      </Box>
+    );
+  };
+
   const columns: ColumnDef<EvaluatorProfileDto>[] = [
     {
       id: 'empId',
       label: 'Employee ID',
       sortable: true,
       sortValue: (r) => r.employeeId,
+      minWidth: 108,
       render: (r) => (
         <Typography
           variant="caption"
           className="font-mono-tabular"
-          sx={{ fontWeight: 700, color: 'var(--color-primary)' }}
+          sx={{ fontWeight: 700, color: 'var(--color-primary)', whiteSpace: 'nowrap' }}
         >
           {r.employeeId || '—'}
         </Typography>
@@ -616,125 +945,120 @@ export const EvaluatorsPage: React.FC = () => {
       label: 'Evaluator',
       sortable: true,
       sortValue: (r) => r.name,
-      minWidth: 185,
+      minWidth: 128,
       render: (r) => (
-        <Box>
-          <Button
-            variant="text"
-            onClick={() => setSelectedEvaluator(r)}
-            sx={{
-              p: 0,
-              minWidth: 0,
-              textTransform: 'none',
-              fontWeight: 700,
-              justifyContent: 'flex-start',
-            }}
-          >
-            {r.name}
-          </Button>
-
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-            {r.email} · {r.contactNumber}
-          </Typography>
-        </Box>
+        <Button
+          variant="text"
+          onClick={() => setSelectedEvaluator(r)}
+          sx={{
+            p: 0,
+            minWidth: 0,
+            maxWidth: '100%',
+            textTransform: 'none',
+            fontWeight: 700,
+            fontSize: '0.84rem',
+            lineHeight: 1.25,
+            justifyContent: 'flex-start',
+            textAlign: 'left',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            display: 'block',
+          }}
+        >
+          {r.name}
+        </Button>
       ),
     },
     {
       id: 'skills',
-      label: 'Ranked Skillsets & Per-Skill Exp',
-      minWidth: 260,
-      render: (r) => (
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-          {r.skillsets.slice(0, 4).map((s) => (
-            <Chip
-              key={s.id}
-              size="small"
-              variant={s.preferenceRank === 1 ? 'filled' : 'outlined'}
-              color={s.preferenceRank === 1 ? 'primary' : 'default'}
-              label={`${s.preferenceRank} ${s.skillName} (${s.experienceYears}y)`}
-            />
-          ))}
-
-          {r.skillsets.length > 4 && (
-            <Chip
-              size="small"
-              variant="outlined"
-              label={`+${r.skillsets.length - 4}`}
-            />
-          )}
-        </Box>
-      ),
+      label: 'Technical Expertise',
+      minWidth: 280,
+      render: renderEvaluatorSkills,
     },
     {
       id: 'schedule',
-      label: 'Assigned Shift & Breaks',
-      minWidth: 230,
-      render: (r) => (
-        <Box>
-          {assignedShift(r) ? <>
-            <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', color: 'var(--color-primary)' }}>{assignedShift(r)!.name} ({assignedShift(r)!.code})</Typography>
-            <Typography variant="caption" sx={{ display: 'block' }}>{shiftTimingSummary(assignedShift(r)!)}</Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{assignedShift(r)!.timezone} · {shiftDaysSummary(assignedShift(r)!)}</Typography>
-            {assignedShift(r)!.breaks.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Breaks: {shiftBreakSummary(assignedShift(r)!)}</Typography>}
-          </> : <>
-            <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', color: 'var(--color-primary)' }}>{r.shiftName || r.workingShift || 'Shift not assigned'}</Typography>
-            <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>{format12h(r.workingHoursStart)} – {format12h(r.workingHoursEnd)} ({r.workingDays.length}d/wk) · {r.timezone}</Typography>
-            {r.breakTimes?.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Breaks: {r.breakTimes.map((item) => `${item.label} (${format12h(item.startTime)}–${format12h(item.endTime)})`).join(', ')}</Typography>}
-          </>}
-        </Box>
-      ),
+      label: 'Working Shift',
+      minWidth: 148,
+      render: (r) => {
+        const shift = assignedShift(r);
+        const shiftName = shift?.name || r.shiftName || r.workingShift || 'Shift not assigned';
+        const timing = shift
+          ? shiftTimingGroups(shift)[0]?.timing || 'Timing not configured'
+          : `${format12h(r.workingHoursStart)} – ${format12h(r.workingHoursEnd)}`;
+
+        return (
+          <Box sx={{ minWidth: 0, maxWidth: 180 }}>
+            <Typography
+              variant="caption"
+              sx={{
+                fontWeight: 700,
+                display: 'block',
+                color: 'var(--color-primary)',
+                lineHeight: 1.25,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {shiftName}
+            </Typography>
+            <Typography
+              variant="caption"
+              sx={{
+                display: 'block',
+                fontWeight: 600,
+                lineHeight: 1.25,
+                color: 'var(--color-text-secondary)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {timing}
+            </Typography>
+          </Box>
+        );
+      },
     },
     {
-      id: 'payroll',
-      label: 'Payroll',
-      minWidth: 165,
+      id: 'accountStatus',
+      label: 'Status',
+      minWidth: 100,
       render: (r) => (
-        <Box>
-          <Chip size="small" label={r.payrollType || 'Per Evaluation'} variant="outlined" sx={{ mb: 0.4, fontWeight: 600 }} />
-          <Typography variant="caption" className="font-mono-tabular" sx={{ display: 'block', fontWeight: 600 }}>
-            {r.payrollType === 'Monthly Fixed'
-              ? `${r.currency} ${Number(r.monthlySalary || 0).toLocaleString()} / mo`
-              : r.payrollType === 'Hybrid'
-              ? `${r.currency} ${Number(r.monthlySalary || 0).toLocaleString()} / mo + ${r.currency} ${Number(r.ratePerEvaluation || 0).toLocaleString()} / eval`
-              : `${r.currency} ${Number(r.ratePerEvaluation || 0).toLocaleString()} / eval`}
-          </Typography>
-        </Box>
-      ),
-    },
-    {
-      id: 'candidateSwitch',
-      label: 'Candidate Switching',
-      render: (r) => (
-        <Tooltip title={r.candidateSwitchPermission ? 'Switching Permission Enabled' : 'Switching Permission Disabled'}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.35 }}>
           <Switch
             size="small"
-            color={r.candidateSwitchPermission ? 'secondary' : 'default'}
-            checked={Boolean(r.candidateSwitchPermission)}
+            checked={r.active}
             disabled={updatingIds.includes(r.id)}
-            onChange={(_, enabled) => void toggleCandidateSwitch(r.id, enabled)}
-            sx={{
-              '& .MuiSwitch-switchBase.Mui-checked': {
-                color: 'var(--color-primary)',
-              },
-              '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': {
-                backgroundColor: 'var(--color-primary)',
+            onChange={(_, active) => void toggleActive(r.id, active)}
+            slotProps={{
+              input: {
+                'aria-label': `${r.active ? 'Active' : 'Inactive'} account status for ${r.name}`,
               },
             }}
-            slotProps={{ input: { 'aria-label': `Candidate switching permission for ${r.name}` } }}
           />
-        </Tooltip>
+          <Typography
+            variant="caption"
+            sx={{
+              fontWeight: 700,
+              color: r.active ? 'var(--color-success-text)' : 'var(--color-text-secondary)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {r.active ? 'Active' : 'Inactive'}
+          </Typography>
+        </Box>
       ),
     },
     {
       id: 'actions',
       label: 'Actions',
       align: 'right',
+      minWidth: 52,
       render: (r) => (
         <Box
           sx={{
             display: 'flex',
             justifyContent: 'flex-end',
-            gap: 0.5,
           }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -746,22 +1070,6 @@ export const EvaluatorsPage: React.FC = () => {
             >
               <EditOutlinedIcon fontSize="small" />
             </IconButton>
-          </Tooltip>
-
-          <Tooltip title={r.active ? 'Active' : 'Inactive'}>
-            <Switch
-              size="small"
-              checked={r.active}
-              disabled={updatingIds.includes(r.id)}
-              onChange={(_, active) =>
-                void toggleActive(r.id, active)
-              }
-              slotProps={{
-                input: {
-                  'aria-label': `${r.active ? 'Active' : 'Inactive'} status for ${r.name}`,
-                },
-              }}
-            />
           </Tooltip>
         </Box>
       ),
@@ -778,7 +1086,12 @@ export const EvaluatorsPage: React.FC = () => {
           justifyContent: 'space-between',
           alignItems: 'center',
           gap: 2,
-          mb: 3,
+          mb: 2.5,
+          p: { xs: 2, md: 2.5 },
+          border: '1px solid var(--color-border)',
+          borderRadius: '12px',
+          background: 'var(--color-card-gloss)',
+          boxShadow: 'var(--color-glass-shadow)',
         }}
       >
         <Box>
@@ -800,31 +1113,53 @@ export const EvaluatorsPage: React.FC = () => {
           </Typography>
         </Box>
 
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1.5, ml: 'auto' }}>
-          {!isAdmin && (
-            <Box
-              role="group"
-              aria-label="Filter by evaluator availability"
-              sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}
-            >
-              <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)', mr: 0.5 }}>
-                Availability
-              </Typography>
-              {['All', 'Available', 'Busy', 'Unavailable'].map((status) => (
-                <Chip
-                  key={status}
-                  label={status}
-                  clickable
-                  color={statusFilter === status ? 'primary' : 'default'}
-                  variant={statusFilter === status ? 'filled' : 'outlined'}
-                  onClick={() => setStatusFilter(status)}
-                />
-              ))}
-            </Box>
-          )}
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          <ExportMenu onExport={handleExport} disabled={visibleEvaluators.length === 0} />
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            disabled={!hasPermission('Evaluations', 'create')}
+            onClick={() => openForm(null)}
+          >
+            Add Evaluator
+          </Button>
+        </Box>
+      </Box>
 
+      {/* Status Filter */}
+      <Paper
+        sx={{
+          mb: 2,
+          p: { xs: 1.5, md: 1.75 },
+          border: '1px solid var(--color-border)',
+          borderRadius: '10px',
+          background: 'var(--color-card-gloss)',
+        }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            gap: 1.5,
+          }}
+        >
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+            {['All', 'Available', 'Busy', 'Unavailable'].map((status) => (
+              <Chip
+                key={status}
+                label={status}
+                clickable
+                color={statusFilter === status ? 'primary' : 'default'}
+                variant={statusFilter === status ? 'filled' : 'outlined'}
+                onClick={() => setStatusFilter(status)}
+                sx={{ fontWeight: 700, height: 30 }}
+              />
+            ))}
+          </Box>
           <DateRangeFilter
-            label=""
+            label="Joining / Creation Date"
             appliedFrom={appliedFromDate}
             appliedTo={appliedToDate}
             onApply={(from, to) => {
@@ -836,37 +1171,145 @@ export const EvaluatorsPage: React.FC = () => {
               setAppliedToDate('');
             }}
           />
-
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            disabled={!hasPermission('Evaluations', 'create')} onClick={() => openForm(null)}
-          >
-            Add Evaluator
-          </Button>
         </Box>
+      </Paper>
+
+      {/* Evaluator Table */}
+      <Box
+        sx={{
+          '& .MuiTableContainer-root': { overflowX: { xs: 'auto', lg: 'hidden' } },
+          '& table': {
+            width: '100%',
+            minWidth: { xs: 760, lg: 0 },
+            tableLayout: { lg: 'fixed' },
+          },
+          '& .MuiTableCell-root': {
+            py: 0.9,
+            px: { xs: 1, md: 1.1 },
+            verticalAlign: 'middle',
+          },
+          '& .MuiTableCell-head': {
+            whiteSpace: 'nowrap',
+          },
+          '& .MuiTableRow-root:hover': {
+            backgroundColor: 'var(--color-bg-hover)',
+          },
+          // Give Technical Expertise the remaining width; keep other cols tight
+          '& .MuiTableCell-root:nth-of-type(1)': { width: '12%' },
+          '& .MuiTableCell-root:nth-of-type(2)': { width: '14%' },
+          '& .MuiTableCell-root:nth-of-type(3)': { width: '38%' },
+          '& .MuiTableCell-root:nth-of-type(4)': { width: '18%' },
+          '& .MuiTableCell-root:nth-of-type(5)': { width: '12%' },
+          '& .MuiTableCell-root:nth-of-type(6)': { width: '6%' },
+        }}
+      >
+        {directoryError ? (
+          <Alert severity="error" action={<Button onClick={loadEvaluators}>Retry</Button>}>
+            Unable to load evaluators. {directoryError}
+          </Alert>
+        ) : (
+          <DataTable
+            loading={directoryLoading}
+            rows={filtered}
+            columns={columns}
+            getRowId={(r) => r.id}
+            searchPlaceholder="Search evaluator name, employee ID, or skillset..."
+            searchFilter={(r, q) =>
+              r.name.toLowerCase().includes(q) ||
+              (r.employeeId || '').toLowerCase().includes(q) ||
+              r.skillsets.some((s) =>
+                s.skillName.toLowerCase().includes(q)
+              )
+            }
+            onFilteredRowsChange={setVisibleEvaluators}
+          />
+        )}
       </Box>
 
-      {directoryError ? (
-        <Alert severity="error" action={<Button onClick={loadEvaluators}>Retry</Button>}>
-          Unable to load evaluators. {directoryError}
-        </Alert>
-      ) : (
-      <DataTable
-        loading={directoryLoading}
-        rows={filtered}
-        columns={columns.filter(({ id }) => !isAdmin || !['candidateSwitch', 'payroll'].includes(id))}
-        getRowId={(r) => r.id}
-        searchPlaceholder="Search evaluator name, employee ID, or skillset..."
-        searchFilter={(r, q) =>
-          r.name.toLowerCase().includes(q) ||
-          (r.employeeId || '').toLowerCase().includes(q) ||
-          r.skillsets.some((s) =>
-            s.skillName.toLowerCase().includes(q)
-          )
-        }
-      />
-      )}
+      <Popover
+        open={Boolean(skillPopover)}
+        anchorEl={skillPopover?.anchorEl}
+        onClose={() => setSkillPopover(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+        slotProps={{
+          paper: {
+            sx: {
+              p: 0,
+              width: 300,
+              maxWidth: 'calc(100vw - 32px)',
+              borderRadius: '12px',
+              border: '1px solid var(--color-border)',
+              boxShadow: '0 12px 32px color-mix(in srgb, var(--color-text-primary) 10%, transparent)',
+              overflow: 'hidden',
+            },
+          },
+        }}
+      >
+        {skillPopover && (() => {
+          const remainingSkills = [...skillPopover.evaluator.skillsets]
+            .sort((a, b) => a.preferenceRank - b.preferenceRank)
+            .slice(3);
+
+          return (
+            <Box>
+              <Box
+                sx={{
+                  px: 2,
+                  py: 1.5,
+                  borderBottom: '1px solid var(--color-border-subtle)',
+                  backgroundColor: 'var(--color-bg-subtle)',
+                }}
+              >
+                <Typography sx={{ fontWeight: 700, fontSize: '0.8125rem', letterSpacing: '-0.01em' }}>
+                  Additional skills
+                </Typography>
+                <Typography sx={{ mt: 0.25, fontSize: '0.7rem', color: 'var(--color-text-secondary)' }}>
+                  {skillPopover.evaluator.name} · {remainingSkills.length} more
+                </Typography>
+              </Box>
+              <Box sx={{ px: 1.25, py: 1.1, display: 'flex', flexDirection: 'column', gap: 0.65, maxHeight: 280, overflowY: 'auto' }}>
+                {remainingSkills.map((skill) => (
+                  <Box
+                    key={skill.id}
+                    sx={{
+                      px: 1.15,
+                      py: 0.9,
+                      borderRadius: '9px',
+                      backgroundColor: 'var(--color-bg-card)',
+                      border: '1px solid var(--color-border-subtle)',
+                    }}
+                  >
+                    <Typography
+                      sx={{
+                        fontWeight: 700,
+                        fontSize: '0.78rem',
+                        letterSpacing: '-0.01em',
+                        lineHeight: 1.3,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {skill.skillName}
+                    </Typography>
+                    <Typography
+                      sx={{
+                        mt: 0.3,
+                        fontSize: '0.68rem',
+                        color: 'var(--color-text-secondary)',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {skill.experienceYears} yrs · {skill.expertiseLevel}
+                    </Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          );
+        })()}
+      </Popover>
 
       {/* Add / Edit Evaluator Dialog */}
       <Dialog
@@ -903,6 +1346,15 @@ export const EvaluatorsPage: React.FC = () => {
               />
 
               <TextField
+                label="Employee ID (Optional)"
+                value={employeeId}
+                onChange={(e) => setEmployeeId(e.target.value)}
+                slotProps={{
+                  input: { readOnly: Boolean(editing) },
+                }}
+              />
+
+              <TextField
                 label="Email"
                 type="email"
                 value={email}
@@ -911,15 +1363,6 @@ export const EvaluatorsPage: React.FC = () => {
                   input: { readOnly: Boolean(editing) },
                 }}
                 required
-              />
-
-              <TextField
-                label="Employee ID (Optional)"
-                value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value)}
-                slotProps={{
-                  input: { readOnly: Boolean(editing) },
-                }}
               />
 
               <TextField
@@ -938,12 +1381,6 @@ export const EvaluatorsPage: React.FC = () => {
                 gap: 1.5,
               }}
             >
-              <TextField
-                label="Department"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-              />
-
               <TextField
                 select
                 label="Market"
@@ -1009,6 +1446,110 @@ export const EvaluatorsPage: React.FC = () => {
                 />
               </Box>
             </Box>
+
+            {editing && (
+              <>
+                <Divider />
+
+                <Box
+                  sx={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 1,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <Box>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                      Skill Management / Skill Preferences
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Assign multiple skills and drag them to set matching preference.
+                    </Typography>
+                  </Box>
+
+                  <Button
+                    size="small"
+                    variant="contained"
+                    startIcon={<AddIcon />}
+                    onClick={openAddFormSkill}
+                  >
+                    Add Skill
+                  </Button>
+                </Box>
+
+                {formSkills.length === 0 ? (
+                  <Typography variant="caption" color="text.secondary">
+                    No skills assigned. Add one or more skills to improve evaluator matching.
+                  </Typography>
+                ) : (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    {[...formSkills]
+                      .sort((a, b) => a.preferenceRank - b.preferenceRank)
+                      .map((skill) => (
+                        <Box
+                          key={skill.id}
+                          draggable
+                          onDragStart={() => setDraggedFormSkillId(skill.id)}
+                          onDragEnd={() => setDraggedFormSkillId(null)}
+                          onDragOver={(event) => event.preventDefault()}
+                          onDrop={() => {
+                            if (draggedFormSkillId) reorderFormSkill(draggedFormSkillId, skill.id);
+                            setDraggedFormSkillId(null);
+                          }}
+                          sx={{
+                            p: 1.25,
+                            borderRadius: '8px',
+                            border: '1px solid var(--color-border-subtle)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            gap: 1,
+                            cursor: 'grab',
+                            opacity: draggedFormSkillId === skill.id ? 0.55 : 1,
+                            transition: 'opacity 120ms ease',
+                          }}
+                        >
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                            <DragIndicatorIcon fontSize="small" sx={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} />
+                            <Box>
+                              <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                                #{skill.preferenceRank} {skill.skillName}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {skill.category} · {skill.isPrimary ? 'Primary' : 'Secondary'} · {skill.expertiseLevel} · {skill.experienceYears} years
+                              </Typography>
+                            </Box>
+                          </Box>
+
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+                            <Tooltip title="Edit skill">
+                              <IconButton
+                                size="small"
+                                onClick={() => openEditFormSkill(skill)}
+                                aria-label={`Edit ${skill.skillName}`}
+                              >
+                                <EditOutlinedIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Remove skill">
+                              <IconButton
+                                size="small"
+                                color="error"
+                                onClick={() => removeFormSkill(skill.id)}
+                                aria-label={`Remove ${skill.skillName}`}
+                              >
+                                <DeleteOutlineIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </Box>
+                        </Box>
+                      ))}
+                  </Box>
+                )}
+              </>
+            )}
 
             <Divider sx={{ my: 0.5 }} />
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
@@ -1540,6 +2081,105 @@ export const EvaluatorsPage: React.FC = () => {
 
             <Button type="submit" variant="contained">
               {editingSkill ? 'Save Changes' : 'Add Skill'}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+
+      {/* Edit-form Skill Management Dialog */}
+      <Dialog
+        open={formSkillDialogOpen}
+        onClose={() => setFormSkillDialogOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <form onSubmit={handleSaveFormSkill}>
+          <DialogTitle sx={{ fontWeight: 700 }}>
+            {editingFormSkill ? 'Edit Skill Preference' : 'Add Skill Preference'}
+          </DialogTitle>
+
+          <DialogContent
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 1.75,
+              pt: '12px !important',
+            }}
+          >
+            <TextField
+              label="Technical Skill"
+              value={formSkillName}
+              onChange={(event) => {
+                const name = event.target.value;
+                const masterSkill = skillMaster.find((skill) => skill.name === name);
+                setFormSkillName(name);
+                if (masterSkill) setFormSkillCategory(masterSkill.category as SkillCategory);
+              }}
+              slotProps={{ htmlInput: { list: 'evaluator-skill-options' } }}
+              helperText="Choose a catalog skill or enter an existing assigned skill."
+              required
+            />
+            <datalist id="evaluator-skill-options">
+              {[...new Map(
+                [
+                  ...skillMaster.map((skill) => ({ name: skill.name, category: skill.category })),
+                  ...formSkills.map((skill) => ({ name: skill.skillName, category: skill.category })),
+                ].map((skill) => [skill.name, skill])
+              ).values()].map((skill) => (
+                <option key={skill.name} value={skill.name} />
+              ))}
+            </datalist>
+
+            <TextField
+              select
+              label="Category"
+              value={formSkillCategory}
+              onChange={(event) => setFormSkillCategory(event.target.value as SkillCategory)}
+            >
+              {SKILL_CATEGORIES.map((category) => (
+                <MenuItem key={category} value={category}>
+                  {category}
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <TextField
+              label="Experience in Skill (Years)"
+              type="number"
+              slotProps={{ htmlInput: { min: 0, max: 50, step: 0.5 } }}
+              value={formSkillExperience}
+              onChange={(event) => setFormSkillExperience(Number(event.target.value))}
+              required
+            />
+
+            <TextField
+              select
+              label="Expertise / Proficiency Level"
+              value={formSkillExpertise}
+              onChange={(event) => setFormSkillExpertise(event.target.value as ExpertiseLevel)}
+            >
+              {(['Beginner', 'Intermediate', 'Advanced', 'Expert'] as ExpertiseLevel[]).map((level) => (
+                <MenuItem key={level} value={level}>
+                  {level}
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <TextField
+              select
+              label="Skill Classification"
+              value={formSkillPrimary ? 'Primary' : 'Secondary'}
+              onChange={(event) => setFormSkillPrimary(event.target.value === 'Primary')}
+            >
+              <MenuItem value="Primary">Primary</MenuItem>
+              <MenuItem value="Secondary">Secondary</MenuItem>
+            </TextField>
+          </DialogContent>
+
+          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+            <Button onClick={() => setFormSkillDialogOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="contained">
+              {editingFormSkill ? 'Save Changes' : 'Add Skill'}
             </Button>
           </DialogActions>
         </form>

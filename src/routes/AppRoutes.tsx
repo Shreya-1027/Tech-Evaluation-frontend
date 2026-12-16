@@ -49,18 +49,14 @@ const AdminWorkflowRedirect: React.FC = () => {
 };
 
 const TechEvaluationSheetRoute: React.FC = () => {
-  const { currentUser } = useAuth();
-  if (currentUser?.role === UserRole.EVALUATOR_ADMIN) {
-    return <Navigate to="/feedback-review" replace />;
-  }
+  // Technical Evaluation Admin keeps sheet access (admin blank / shared review flows).
+  // Other roles unchanged vs baseline.
   return <TechEvaluationSheetPage />;
 };
 
 const InterviewWorkspaceRoute: React.FC = () => {
-  const { currentUser } = useAuth();
-  if (currentUser?.role === UserRole.EVALUATOR_ADMIN) {
-    return <Navigate to="/matching" replace />;
-  }
+  // Technical Evaluation Admin keeps /interviews (EvaluatorInterviewsView).
+  // Baseline redirected Admin to /matching — that would sacrifice Admin interview UX.
   return <InterviewWorkspacePage />;
 };
 
@@ -236,7 +232,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="submit-feedback"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR]} requiredPermissions={routePermissions['/submit-feedback']}>
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR, UserRole.EVALUATOR_ADMIN]} requiredPermissions={routePermissions['/submit-feedback']}>
               <FeedbackSubmitPage />
             </ProtectedRoute>
           }

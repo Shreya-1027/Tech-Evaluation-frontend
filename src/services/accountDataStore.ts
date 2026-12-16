@@ -265,9 +265,18 @@ function notifyAccountDataChanged(detail: Record<string, unknown>): void {
 export function getAccountSnapshot<T>(path: string): T | undefined {
   if (!activeAccountId) return undefined;
   const data = getAccountData(activeAccountId);
-  const snapshot = data.snapshots[getSnapshotPath(path)];
+  const fullPath = getSnapshotPath(path);
+  const basePath = fullPath.split('?')[0];
+  const snapshot = data.snapshots[fullPath] ?? data.snapshots[basePath];
   if (snapshot === undefined) return undefined;
-  return data.mutations.reduce<unknown>((value, mutation) => applyMutation(value, mutation, getSnapshotPath(path)), clone(snapshot)) as T;
+  return data.mutations.reduce<unknown>((value, mutation) => applyMutation(value, mutation, fullPath), clone(snapshot)) as T;
+}
+
+export function saveAccountSnapshot<T>(path: string, value: T): void {
+  if (!activeAccountId) return;
+  const data = getAccountData(activeAccountId);
+  data.snapshots[getSnapshotPath(path)] = clone(value);
+  saveAccountData(activeAccountId, data);
 }
 
 function inferFamily(path: string): string {

@@ -31,6 +31,8 @@ import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import SubdirectoryArrowRightIcon from '@mui/icons-material/SubdirectoryArrowRight';
 import { useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { UserRole } from '../../types';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../context/ToastContext';
@@ -38,12 +40,17 @@ import { transcriptsApi } from '../../services/apiClient';
 import { TranscriptBundleDto, TranscriptQuestionDto } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
+import { ExportMenu } from '../../components/ExportMenu';
+import { exportRows } from '../../utils/exportData';
 
 interface TranscriptsPageProps {
   embeddedInterviewId?: string;
+  allowAdminEditing?: boolean;
 }
 
-export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterviewId }) => {
+export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterviewId, allowAdminEditing = false }) => {
+  const { currentUser } = useAuth();
+  const readOnly = currentUser?.role === UserRole.EVALUATOR_ADMIN && !allowAdminEditing;
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
 
@@ -247,6 +254,32 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
     }
   };
 
+  const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
+    if (format !== 'xlsx') {
+      return handleDownload(format);
+    }
+    if (!activeTranscript) return;
+    try {
+      exportRows(
+        `${activeTranscript.candidate_name}_${activeTranscript.interview_id}_Transcript`,
+        activeTranscript.questions.map((question) => ({
+          'Question Number': question.questionNumber,
+          Timestamp: question.questionTimestamp,
+          Question: question.questionText,
+          Answer: question.answer?.answerText || '',
+          Status: question.status,
+          'Parent Question ID': question.parentQuestionId,
+          'Original Question': question.originalText,
+          'Edited': question.isEdited,
+        })),
+        format
+      );
+      showToast('Downloaded Excel transcript', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to export Excel transcript', 'error');
+    }
+  };
+
   const content = (
     <>
       {!embeddedInterviewId && (
@@ -348,16 +381,22 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
             </Box>
 
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => setAddOpen(true)}>
+              {!readOnly && <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => setAddOpen(true)}>
                 Add Question / Follow-Up
-              </Button>
-              <Button size="small" variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => handleDownload('pdf')}>
-                PDF
-              </Button>
-              <Button size="small" variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => handleDownload('docx')}>
-                DOCX
-              </Button>
-              {activeTranscript.status !== 'Finalized' && (
+              </Button>}
+              {currentUser?.role === UserRole.EVALUATOR_ADMIN ? (
+                <ExportMenu onExport={handleExport} />
+              ) : (
+                <>
+                  <Button size="small" variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => handleDownload('pdf')}>
+                    PDF
+                  </Button>
+                  <Button size="small" variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => handleDownload('docx')}>
+                    DOCX
+                  </Button>
+                </>
+              )}
+              {!readOnly && activeTranscript.status !== 'Finalized' && (
                 <Button size="small" variant="contained" startIcon={<CheckCircleOutlineIcon />} onClick={handleFinalize}>
                   Finalize
                 </Button>
@@ -377,13 +416,13 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
                   <TableCell sx={{ fontWeight: 700, width: '34%' }}>Evaluator's Question</TableCell>
                   <TableCell sx={{ fontWeight: 700 }}>Candidate's Answer</TableCell>
                   <TableCell sx={{ fontWeight: 700, width: 110 }}>Status</TableCell>
-                  <TableCell sx={{ fontWeight: 700, width: 70 }} align="right">Edit</TableCell>
+                  {!readOnly && <TableCell sx={{ fontWeight: 700, width: 70 }} align="right">Edit</TableCell>}
                 </TableRow>
               </TableHead>
               <TableBody>
                 {activeTranscript.questions.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'var(--color-text-secondary)' }}>
+                    <TableCell colSpan={readOnly ? 5 : 6} align="center" sx={{ py: 4, color: 'var(--color-text-secondary)' }}>
                       No questions captured yet. Use "Add Question / Follow-Up" to build the structured Q&amp;A transcript.
                     </TableCell>
                   </TableRow>
@@ -436,13 +475,13 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
                             {q.status}
                           </Typography>
                         </TableCell>
-                        <TableCell align="right">
+                        {!readOnly && <TableCell align="right">
                           <Tooltip title="Edit question or answer">
                             <IconButton size="small" onClick={() => openEditModal(q)}>
                               <EditOutlinedIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
-                        </TableCell>
+                        </TableCell>}
                       </TableRow>
                     );
                   })
@@ -460,7 +499,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
       )}
 
       {/* Edit Q&A Dialog */}
-      <Dialog open={Boolean(editTarget)} onClose={() => setEditTarget(null)} maxWidth="sm" fullWidth>
+      {!readOnly && <Dialog open={Boolean(editTarget)} onClose={() => setEditTarget(null)} maxWidth="sm" fullWidth>
         <form onSubmit={handleSaveEdit}>
           <DialogTitle sx={{ fontWeight: 700 }}>Edit Question {editTarget?.questionNumber} & Answer</DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
@@ -491,10 +530,10 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
             <Button type="submit" variant="contained">Save Correction</Button>
           </DialogActions>
         </form>
-      </Dialog>
+      </Dialog>}
 
       {/* Unified Add Question / Follow-Up + Microphone Speech Dialog */}
-      <Dialog open={addOpen} onClose={() => setAddOpen(false)} maxWidth="sm" fullWidth>
+      {!readOnly && <Dialog open={addOpen} onClose={() => setAddOpen(false)} maxWidth="sm" fullWidth>
         <form onSubmit={handleAddQuestion}>
           <DialogTitle sx={{ fontWeight: 700 }}>Add Question or Follow-Up</DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
@@ -559,7 +598,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
             <Button type="submit" variant="contained">Add to Transcript</Button>
           </DialogActions>
         </form>
-      </Dialog>
+      </Dialog>}
     </>
   );
 

@@ -8,6 +8,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  MenuItem,
   Paper,
   Tab,
   Tabs,
@@ -32,7 +33,9 @@ import {
   buildJobDescriptionPdfBytes,
   triggerPdfDownload,
 } from '../utils/pdfExport';
-import { MeetingPlatformType } from '../types';
+import { EvaluatorProfileDto, MeetingPlatformType, UserRole } from '../types';
+import { evaluatorsApi } from '../services/apiClient';
+import { useAuth } from '../context/AuthContext';
 
 export interface CandidateInterviewDetailData {
   interviewId: string;
@@ -42,6 +45,7 @@ export interface CandidateInterviewDetailData {
   appliedPosition: string;
   clientName: string;
   status: string;
+  currentEvaluatorId?: string | null;
   scheduledStart?: string | null;
   scheduledEnd?: string | null;
   durationMins?: number | null;
@@ -59,6 +63,8 @@ export interface CandidateInterviewDetailData {
   completionOutcome?: string | null;
   candidateDecision?: string | null;
   incompleteReason?: string | null;
+  adminEvaluationStatus?: string | null;
+  adminFeedbackStatus?: string | null;
   swapRequest?: {
     id: string;
     reason: string;
@@ -71,10 +77,22 @@ export interface CandidateInterviewDetailData {
 interface CandidateInterviewDetailsProps {
   data: CandidateInterviewDetailData;
   displayTimezone?: string;
-  isSubmittedToAdmin?: boolean;
-  onJoinInterview?: (interviewId: string) => Promise<void>;
-  onRequestSwap: (interviewId: string, reason: string) => Promise<void>;
+isSubmittedToAdmin?: boolean;
+onJoinInterview?: (interviewId: string) => Promise<void>;
+
+onRequestSwap: (
+  interviewId: string,
+  requestedEvaluatorId: string,
+  reason: string
+) => Promise<void>;
+
+onAdminSwitchEvaluator?: (
+  interviewId: string,
+  replacementEvaluatorId: string
+) => Promise<void>;
   onRequestReschedule?: (interviewId: string, reason?: string) => Promise<void>;
+  onOpenAdminEvaluationSheet?: () => void;
+  onOpenAdminFeedbackForm?: () => void;
   compact?: boolean;
 }
 
@@ -84,14 +102,23 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
   isSubmittedToAdmin = false,
   onJoinInterview,
   onRequestSwap,
+  onAdminSwitchEvaluator,
   onRequestReschedule,
+  onOpenAdminEvaluationSheet,
+  onOpenAdminFeedbackForm,
   compact = false,
 }) => {
+  const { currentUser } = useAuth();
+  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const navigate = useNavigate();
   const [infoTab, setInfoTab] = useState<'jd' | 'resume'>('jd');
   const [swapOpen, setSwapOpen] = useState(false);
+  const [directSwitchOpen, setDirectSwitchOpen] = useState(false);
   const [swapReason, setSwapReason] = useState('');
+  const [requestedEvaluatorId, setRequestedEvaluatorId] = useState('');
+  const [evaluators, setEvaluators] = useState<EvaluatorProfileDto[]>([]);
   const [submittingSwap, setSubmittingSwap] = useState(false);
+  const [submittingDirectSwitch, setSubmittingDirectSwitch] = useState(false);
   const [rescheduleSent, setRescheduleSent] = useState(false);
   const [pdfPreview, setPdfPreview] = useState<{ title: string; filename: string; url: string; bytes: Uint8Array } | null>(null);
 
@@ -112,11 +139,32 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
     !['Completed', 'Cancelled'].includes(data.status) &&
     data.swapRequest?.status !== 'Pending Admin Review';
 
-  const handleJoinClick = () => {
-    if (onJoinInterview && ['Scheduled', 'Upcoming', 'Rescheduled'].includes(data.status)) {
-      void onJoinInterview(data.interviewId);
-    }
-  };
+const handleJoinClick = () => {
+  if (
+    onJoinInterview &&
+    ['Scheduled', 'Upcoming', 'Rescheduled'].includes(data.status)
+  ) {
+    void onJoinInterview(data.interviewId);
+  }
+};
+
+React.useEffect(() => {
+  if (!swapOpen && !directSwitchOpen) return;
+
+  evaluatorsApi.list()
+    .then((result) =>
+      setEvaluators(
+        result.evaluators.filter(
+          (evaluator) =>
+            evaluator.active &&
+            evaluator.id !== data.currentEvaluatorId &&
+            (directSwitchOpen ||
+              evaluator.availabilityStatus === 'Available')
+        )
+      )
+    )
+    .catch(() => setEvaluators([]));
+}, [swapOpen, directSwitchOpen, data.currentEvaluatorId]);
 
   const getResumePdfPayload = () => {
     const pdfBytes = buildCandidateResumePdfBytes({
@@ -175,11 +223,27 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
     if (!swapReason.trim()) return;
     setSubmittingSwap(true);
     try {
-      await onRequestSwap(data.interviewId, swapReason.trim());
+      await onRequestSwap(data.interviewId, requestedEvaluatorId, swapReason.trim());
       setSwapReason('');
+      setRequestedEvaluatorId('');
       setSwapOpen(false);
     } finally {
       setSubmittingSwap(false);
+    }
+  };
+
+  const handleDirectSwitch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAdminSwitchEvaluator || !requestedEvaluatorId) return;
+    setSubmittingDirectSwitch(true);
+    try {
+      await onAdminSwitchEvaluator(data.interviewId, requestedEvaluatorId);
+      setRequestedEvaluatorId('');
+      setDirectSwitchOpen(false);
+    } catch {
+      // The caller reports assignment validation and availability errors.
+    } finally {
+      setSubmittingDirectSwitch(false);
     }
   };
 
@@ -205,7 +269,17 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
           )}
         </Box>
 
-        {canRequestSwap && (
+        {isEvaluatorAdmin && onAdminSwitchEvaluator && data.currentEvaluatorId && !['Completed', 'Cancelled'].includes(data.status) ? (
+          <Button
+            variant="outlined"
+            color="primary"
+            size="small"
+            startIcon={<SwapHorizOutlinedIcon />}
+            onClick={() => setDirectSwitchOpen(true)}
+          >
+            Switch Evaluator
+          </Button>
+        ) : canRequestSwap && !isEvaluatorAdmin && (
           <Button
             variant="outlined"
             color="warning"
@@ -249,6 +323,7 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
                 ? `Incompleted${data.incompleteReason ? ` — ${data.incompleteReason}` : ''}`
                 : `Completed Successfully${data.candidateDecision ? ` · Candidate ${data.candidateDecision}` : ''}`}
             </Typography>
+            {!isEvaluatorAdmin && (
             <Chip
               size="small"
               icon={
@@ -286,9 +361,59 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
                     }
               }
             />
+            )}
           </Box>
+          {isEvaluatorAdmin && (
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' },
+                gap: 1,
+                mb: 1.25,
+              }}
+            >
+              {[
+                ['Interview Status', 'Completed'],
+                [
+                  'Technical Evaluation',
+                  data.adminEvaluationStatus === 'Submitted'
+                    ? 'Submitted'
+                    : data.adminEvaluationStatus === 'Draft'
+                      ? 'Draft'
+                      : 'Pending',
+                ],
+                [
+                  'Feedback Form',
+                  data.adminFeedbackStatus === 'Submitted'
+                    ? 'Submitted'
+                    : data.adminFeedbackStatus === 'Draft'
+                      ? 'Draft'
+                      : 'Pending',
+                ],
+              ].map(([label, status]) => (
+                <Box
+                  key={label}
+                  sx={{
+                    p: 1,
+                    borderRadius: '8px',
+                    border: '1px solid var(--color-border-subtle)',
+                    background: 'rgba(255,255,255,0.55)',
+                  }}
+                >
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 700 }}>
+                    {label}
+                  </Typography>
+                  <StatusBadge status={status} />
+                </Box>
+              ))}
+            </Box>
+          )}
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-            {isSubmittedToAdmin
+            {isEvaluatorAdmin
+              ? data.adminEvaluationStatus === 'Submitted' && data.adminFeedbackStatus === 'Submitted'
+                ? 'Interview completed. Both Admin Evaluation Sheet and Feedback Form are submitted. Review continues in Evaluation Review & Approval.'
+                : 'Interview completion is separate from form completion. Submit the pending Evaluation Sheet and/or Feedback Form below — submissions are saved independently from evaluator records.'
+              : isSubmittedToAdmin
               ? 'Evaluation submission has been sent to the Technical Evaluator Admin.'
               : data.completionOutcome === 'Incomplete'
               ? 'Next step: Submit Feedback with incomplete interview details (or request reschedule).'
@@ -299,7 +424,53 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
               : 'Next steps: Fill Technical Evaluation Sheet (if selected) or Submit Feedback.'}
           </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
-            {data.completionOutcome === 'Incomplete' ? (
+            {isEvaluatorAdmin ? (
+              <>
+                <Button
+                  size="small"
+                  variant={data.adminEvaluationStatus === 'Submitted' ? 'outlined' : 'contained'}
+                  startIcon={
+                    data.adminEvaluationStatus === 'Submitted' ? (
+                      <VisibilityOutlinedIcon fontSize="small" />
+                    ) : (
+                      <TableChartOutlinedIcon fontSize="small" />
+                    )
+                  }
+                  onClick={() => onOpenAdminEvaluationSheet?.()}
+                >
+                  {data.adminEvaluationStatus === 'Submitted' ? 'View Evaluation Sheet' : 'Complete Evaluation Sheet'}
+                </Button>
+                <Button
+                  size="small"
+                  variant={data.adminFeedbackStatus === 'Submitted' ? 'outlined' : data.adminEvaluationStatus === 'Submitted' ? 'contained' : 'outlined'}
+                  startIcon={
+                    data.adminFeedbackStatus === 'Submitted' ? (
+                      <VisibilityOutlinedIcon fontSize="small" />
+                    ) : (
+                      <RateReviewOutlinedIcon fontSize="small" />
+                    )
+                  }
+                  onClick={() => onOpenAdminFeedbackForm?.()}
+                >
+                  {data.adminFeedbackStatus === 'Submitted' ? 'View Feedback' : 'Complete Feedback Form'}
+                </Button>
+                {data.completionOutcome === 'Incomplete' && onRequestReschedule && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="warning"
+                    startIcon={<EventRepeatOutlinedIcon fontSize="small" />}
+                    disabled={rescheduleSent}
+                    onClick={async () => {
+                      await onRequestReschedule(data.interviewId, data.incompleteReason || undefined);
+                      setRescheduleSent(true);
+                    }}
+                  >
+                    {rescheduleSent ? 'Reschedule Requested' : 'Request Reschedule'}
+                  </Button>
+                )}
+              </>
+            ) : data.completionOutcome === 'Incomplete' ? (
               <>
                 <Button
                   size="small"
@@ -548,6 +719,9 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
             <Alert severity="info">
               This sends a swap request for <strong>{data.candidateName}</strong> ({data.clientName}) to the Tech Evaluator Admin.
             </Alert>
+            <TextField select label="Requested replacement evaluator" value={requestedEvaluatorId} onChange={(event) => setRequestedEvaluatorId(event.target.value)} required>
+              {evaluators.map((evaluator) => <MenuItem key={evaluator.id} value={evaluator.id}>{evaluator.name} · {evaluator.department}</MenuItem>)}
+            </TextField>
             <TextField
               label="Reason for Swap Request"
               placeholder="e.g., Overlapping priority conflict, skillset mismatch, or unavailability..."
@@ -561,7 +735,7 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
             <Button onClick={() => setSwapOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="contained" color="warning" disabled={submittingSwap || !swapReason.trim()}>
+            <Button type="submit" variant="contained" color="warning" disabled={submittingSwap || !swapReason.trim() || !requestedEvaluatorId}>
               {submittingSwap ? 'Sending...' : 'Send Swap Request'}
             </Button>
           </DialogActions>
@@ -597,6 +771,29 @@ export const CandidateInterviewDetails: React.FC<CandidateInterviewDetailsProps>
             </DialogActions>
           </>
         )}
+      </Dialog>
+
+      <Dialog open={directSwitchOpen} onClose={() => setDirectSwitchOpen(false)} maxWidth="xs" fullWidth>
+        <form onSubmit={handleDirectSwitch}>
+          <DialogTitle sx={{ fontWeight: 700 }}>Switch Assigned Evaluator</DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, pt: '12px !important' }}>
+            <Alert severity="info">
+              This immediately reassigns <strong>{data.candidateName}</strong> to the selected evaluator. Availability is checked and the assignment is recorded in history.
+            </Alert>
+            <TextField select label="Replacement evaluator" value={requestedEvaluatorId} onChange={(event) => setRequestedEvaluatorId(event.target.value)} required>
+              {evaluators.map((evaluator) => <MenuItem key={evaluator.id} value={evaluator.id}>{evaluator.name} · {evaluator.department}</MenuItem>)}
+            </TextField>
+            {!data.scheduledStart || !data.scheduledEnd ? (
+              <Alert severity="warning">This interview has no scheduled time. Schedule it before switching evaluators.</Alert>
+            ) : null}
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+            <Button onClick={() => setDirectSwitchOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="contained" disabled={submittingDirectSwitch || !requestedEvaluatorId || !data.scheduledStart || !data.scheduledEnd}>
+              {submittingDirectSwitch ? 'Switching...' : 'Confirm Switch'}
+            </Button>
+          </DialogActions>
+        </form>
       </Dialog>
     </Box>
   );

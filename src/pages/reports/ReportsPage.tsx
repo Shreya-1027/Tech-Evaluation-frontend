@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -11,6 +11,14 @@ import {
   MenuItem,
   TextField,
   Typography,
+  Alert,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ReplayIcon from '@mui/icons-material/Replay';
@@ -29,6 +37,11 @@ import { formatDateTime } from '../../utils/formatters';
 import { reportApi } from '../../services/apiClient';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { useEmployeeTypeStore } from '../../services/employeeTypeStorage';
+import * as XLSX from 'xlsx';
+import { buildSimplePdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
+import { buildWordDocxBytes, downloadWordDocx } from '../../utils/evaluationSheet';
+import { ExportMenu } from '../../components/ExportMenu';
+import { AdminReportsDashboard } from './AdminReportsDashboard';
 
 const REPORT_TYPES: ReportRecord['reportType'][] = [
   'Client-wise Evaluation Report',
@@ -48,7 +61,7 @@ const REPORT_TYPES: ReportRecord['reportType'][] = [
   'Audit Report',
 ];
 
-export const ReportsPage: React.FC = () => {
+const LegacyReportsPage: React.FC = () => {
   const { reports, departments, clients, evaluators, generateReport, retryReportJob } = useAppState();
   const { currentUser } = useAuth();
   const [employeeTypes] = useEmployeeTypeStore();
@@ -80,6 +93,62 @@ export const ReportsPage: React.FC = () => {
   const [clientName, setClientName] = useState('All Clients');
   const [evaluatorName, setEvaluatorName] = useState('');
   const [simulateFail, setSimulateFail] = useState(false);
+  const [forwardDialogOpen, setForwardDialogOpen] = useState(false);
+  const [forwardType, setForwardType] = useState<'operational' | 'evaluator-performance' | 'client-wise' | 'feedback'>('operational');
+  const [forwardTitle, setForwardTitle] = useState('');
+  const [forwardableReports, setForwardableReports] = useState<Array<Record<string, unknown>>>([]);
+  const [selectedForwardReport, setSelectedForwardReport] = useState<Record<string, unknown> | null>(null);
+  const [reportError, setReportError] = useState('');
+
+  const refreshForwardableReports = async () => {
+    try {
+      const response = await reportApi.forwardable();
+      setForwardableReports(response.reports);
+      setReportError('');
+    } catch (err) { setReportError(err instanceof Error ? err.message : 'Unable to load report forwarding history.'); }
+  };
+
+  useEffect(() => { void refreshForwardableReports(); }, []);
+
+  const generateForwardableReport = async (event: React.FormEvent) => {
+    event.preventDefault();
+    try {
+      const response = await reportApi.generateForwardable({
+        type: forwardType,
+        title: forwardTitle.trim() || `${forwardType.replace(/-/g, ' ')} report · ${new Date().toLocaleDateString('en-GB')}`,
+        filters: {
+          client: clientName === 'All Clients' ? '' : clientName, evaluator: evaluatorName,
+          employeeId: employeeIdFilter, department: deptFilter === 'All' ? '' : deptFilter,
+          market: marketFilter === 'All' ? '' : marketFilter, employmentType: employmentTypeFilter === 'All' ? '' : employmentTypeFilter,
+          status: statusFilter === 'All' ? '' : statusFilter, period: periodFilter,
+          dateFrom: periodFilter === 'Custom' ? dateFrom : '', dateTo: periodFilter === 'Custom' ? dateTo : '',
+        },
+      });
+      setSelectedForwardReport(response.report);
+      setForwardDialogOpen(false); setForwardTitle('');
+      await refreshForwardableReports();
+      showToast('Report generated from current system data and saved for review.', 'success');
+    } catch (err) { showToast(err instanceof Error ? err.message : 'Unable to generate report.', 'error'); }
+  };
+
+  const forwardGeneratedReport = async (report: Record<string, unknown>) => {
+    if (!window.confirm(`Forward “${String(report.title)}” and its generated data to the Recruiter?`)) return;
+    try { await reportApi.forwardGenerated(String(report.id)); await refreshForwardableReports(); showToast('Report forwarded to the Recruiter.', 'success'); }
+    catch (err) { showToast(err instanceof Error ? err.message : 'Unable to forward report.', 'error'); }
+  };
+
+  const downloadForwardReport = (report: Record<string, unknown>, format: 'xlsx' | 'pdf' | 'docx') => {
+    const rows = Array.isArray(report.rows) ? report.rows as Array<Record<string, unknown>> : [];
+    if (!rows.length) { showToast('The report is empty and cannot be exported.', 'error'); return; }
+    const base = String(report.title || 'evaluation-report').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+    if (format === 'xlsx') {
+      const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), 'Report'); XLSX.writeFile(workbook, `${base}.xlsx`);
+    } else {
+      const lines = [String(report.title), ...rows.map((row) => Object.entries(row).map(([key, value]) => `${key}: ${String(value ?? '')}`).join(' | '))];
+      if (format === 'pdf') triggerPdfDownload(buildSimplePdfBytes(lines.map((text, index) => ({ text, bold: index === 0, size: index === 0 ? 14 : 8 }))), `${base}.pdf`);
+      else downloadWordDocx(buildWordDocxBytes(String(report.title), lines.slice(1)), `${base}.docx`);
+    }
+  };
 
   const filteredReports = useMemo(() => {
     return reports.filter((r) => {
@@ -122,6 +191,36 @@ export const ReportsPage: React.FC = () => {
       showToast(`Downloaded ${filename}`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Excel export failed', 'error');
+    }
+  };
+
+  const downloadReportDocument = async (type: 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback', format: 'pdf' | 'docx', filename: string) => {
+    try {
+      const blob = await reportApi.downloadExcel(type, {
+        client: clientName === 'All Clients' ? '' : clientName,
+        evaluator: evaluatorName,
+        employeeId: employeeIdFilter,
+        department: deptFilter === 'All' ? '' : deptFilter,
+        market: marketFilter === 'All' ? '' : marketFilter,
+        employmentType: employmentTypeFilter === 'All' ? '' : employmentTypeFilter,
+        status: statusFilter === 'All' ? '' : statusFilter,
+        period: periodFilter,
+        dateFrom: periodFilter === 'Custom' ? dateFrom : '',
+        dateTo: periodFilter === 'Custom' ? dateTo : '',
+      });
+      const workbook = XLSX.read(await blob.arrayBuffer(), { type: 'array' });
+      const rows = workbook.SheetNames.flatMap((name) => {
+        const sheetRows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, defval: '' });
+        return [`${name}`, ...sheetRows.map((row) => row.map((cell) => String(cell ?? '')).join(' | ')), ''];
+      });
+      if (format === 'pdf') {
+        triggerPdfDownload(buildSimplePdfBytes([{ text: filename.replace(/\.[^.]+$/, ''), bold: true, size: 14 }, ...rows.map((text) => ({ text, size: 8 }))]), filename);
+      } else {
+        downloadWordDocx(buildWordDocxBytes(filename.replace(/\.[^.]+$/, ''), rows), filename);
+      }
+      showToast(`Downloaded ${filename}`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : `Unable to create ${format.toUpperCase()} report`, 'error');
     }
   };
 
@@ -242,18 +341,28 @@ export const ReportsPage: React.FC = () => {
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 1 }}>
-          <Button variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => void downloadExcel('operational', 'operational-evaluation-report.xlsx')}>
-            Operational Excel
-          </Button>
-          <Button variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => void downloadExcel('evaluator-performance', 'evaluator-performance-report.xlsx')}>
-            Evaluator Excel
-          </Button>
-          <Button variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => void downloadExcel('client-wise', 'client-wise-report.xlsx')}>
-            Client Excel
-          </Button>
-          <Button variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => void downloadExcel('feedback', 'feedback-report.xlsx')}>
-            Feedback Excel
-          </Button>
+          <Button variant="outlined" onClick={() => setForwardDialogOpen(true)}>Generate Report for Recruiter</Button>
+          {([
+            ['operational', 'operational-evaluation-report', 'Operational'],
+            ['evaluator-performance', 'evaluator-performance-report', 'Evaluator'],
+            ['client-wise', 'client-wise-report', 'Client'],
+            ['feedback', 'feedback-report', 'Feedback'],
+          ] as const).map(([type, base, label]) => currentUser?.role === UserRole.EVALUATOR_ADMIN ? (
+            <ExportMenu
+              key={type}
+              label={`${label} Export`}
+              onExport={(format) => {
+                if (format === 'xlsx') return downloadExcel(type, `${base}.xlsx`);
+                return downloadReportDocument(type, format, `${base}.${format}`);
+              }}
+            />
+          ) : (
+            <Box key={type} sx={{ display: 'flex', gap: 0.5 }}>
+              <Button variant="outlined" size="small" onClick={() => void downloadExcel(type, `${base}.xlsx`)}>{label} Excel</Button>
+              <Button variant="outlined" size="small" onClick={() => void downloadReportDocument(type, 'pdf', `${base}.pdf`)}>{label} PDF</Button>
+              <Button variant="outlined" size="small" onClick={() => void downloadReportDocument(type, 'docx', `${base}.docx`)}>{label} Word</Button>
+            </Box>
+          ))}
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setGenOpen(true)}>
             Generate New Report
           </Button>
@@ -501,6 +610,44 @@ export const ReportsPage: React.FC = () => {
           <SubmittedEvaluationOutputs />
         </Box>
       )}
+
+      <Paper sx={{ mt: 3, border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
+        <Box sx={{ p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+          <Box><Typography variant="h6" sx={{ fontWeight: 700 }}>Recruiter Report Forwarding</Typography><Typography variant="caption" color="text.secondary">Generate and review a persisted snapshot before forwarding it.</Typography></Box>
+          <Button size="small" onClick={() => void refreshForwardableReports()}>Refresh</Button>
+        </Box>
+        {reportError && <Alert severity="error" sx={{ mx: 2, mb: 1 }}>{reportError}</Alert>}
+        <TableContainer sx={{ maxHeight: 420 }}><Table size="small" stickyHeader><TableHead><TableRow>{['Report', 'Generated by', 'Generated', 'Status', 'Actions'].map((label) => <TableCell key={label} sx={{ fontWeight: 700 }}>{label}</TableCell>)}</TableRow></TableHead>
+          <TableBody>{forwardableReports.map((report) => <TableRow key={String(report.id)} hover>
+            <TableCell>{String(report.title)}<Typography variant="caption" sx={{ display: 'block' }} color="text.secondary">{String(report.id)} · {String(report.reportType)}</Typography></TableCell>
+            <TableCell>{String(report.generatedBy)}</TableCell><TableCell>{formatDateTime(String(report.generatedAt))}</TableCell><TableCell><StatusBadge status={String(report.status)} />{Boolean(report.forwardedAt) && <Typography variant="caption" sx={{ display: 'block' }}>By {String(report.forwardedBy)} · {formatDateTime(String(report.forwardedAt))}</Typography>}</TableCell>
+            <TableCell><Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}><Button size="small" onClick={() => setSelectedForwardReport(report)}>Preview</Button>{currentUser?.role === UserRole.EVALUATOR_ADMIN ? <ExportMenu onExport={(format) => downloadForwardReport(report, format)} /> : (['xlsx', 'pdf', 'docx'] as const).map((format) => <Button key={format} size="small" onClick={() => downloadForwardReport(report, format)}>{format.toUpperCase()}</Button>)}{report.status === 'Generated' && <Button size="small" variant="contained" onClick={() => void forwardGeneratedReport(report)}>Forward to Recruiter</Button>}</Box></TableCell>
+          </TableRow>)}{forwardableReports.length === 0 && <TableRow><TableCell colSpan={5} align="center">No reports have been generated for forwarding.</TableCell></TableRow>}</TableBody>
+        </Table></TableContainer>
+      </Paper>
+
+      <Dialog open={forwardDialogOpen} onClose={() => setForwardDialogOpen(false)} maxWidth="sm" fullWidth>
+        <form onSubmit={(event) => void generateForwardableReport(event)}><DialogTitle sx={{ fontWeight: 700 }}>Generate report snapshot</DialogTitle><DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+          <Alert severity="info">Report data is generated from the system and saved for review. Empty reports cannot be forwarded.</Alert>
+          <TextField select label="Report type" value={forwardType} onChange={(event) => setForwardType(event.target.value as typeof forwardType)}>
+            <MenuItem value="operational">Candidate Evaluation / Operational</MenuItem><MenuItem value="evaluator-performance">Technical Evaluation / Evaluator Performance</MenuItem><MenuItem value="client-wise">Client-wise Evaluation</MenuItem><MenuItem value="feedback">Evaluator Feedback</MenuItem>
+          </TextField><TextField label="Report title" value={forwardTitle} onChange={(event) => setForwardTitle(event.target.value)} />
+        </DialogContent><DialogActions><Button onClick={() => setForwardDialogOpen(false)}>Cancel</Button><Button type="submit" variant="contained">Generate and Preview</Button></DialogActions></form>
+      </Dialog>
+
+      <Dialog open={Boolean(selectedForwardReport)} onClose={() => setSelectedForwardReport(null)} maxWidth="lg" fullWidth>
+        {selectedForwardReport && <><DialogTitle>{String(selectedForwardReport.title)} · Preview</DialogTitle><DialogContent dividers>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Generated {formatDateTime(String(selectedForwardReport.generatedAt))} by {String(selectedForwardReport.generatedBy)} · {String(selectedForwardReport.status)}</Typography>
+          <TableContainer sx={{ maxHeight: 500 }}><Table size="small" stickyHeader><TableHead><TableRow>{Object.keys((Array.isArray(selectedForwardReport.rows) ? selectedForwardReport.rows[0] : {}) as Record<string, unknown>).map((key) => <TableCell key={key} sx={{ fontWeight: 700 }}>{key}</TableCell>)}</TableRow></TableHead><TableBody>{(Array.isArray(selectedForwardReport.rows) ? selectedForwardReport.rows as Array<Record<string, unknown>> : []).map((row, index) => <TableRow key={index}>{Object.values(row).map((value, cellIndex) => <TableCell key={cellIndex}>{String(value ?? '')}</TableCell>)}</TableRow>)}</TableBody></Table></TableContainer>
+        </DialogContent><DialogActions><Button onClick={() => setSelectedForwardReport(null)}>Close</Button>{currentUser?.role === UserRole.EVALUATOR_ADMIN ? <ExportMenu onExport={(format) => downloadForwardReport(selectedForwardReport, format)} /> : (['xlsx', 'pdf', 'docx'] as const).map((format) => <Button key={format} onClick={() => downloadForwardReport(selectedForwardReport, format)}>{format.toUpperCase()}</Button>)}{selectedForwardReport.status === 'Generated' && <Button variant="contained" onClick={() => void forwardGeneratedReport(selectedForwardReport)}>Forward to Recruiter</Button>}</DialogActions></>}
+      </Dialog>
     </PageTransition>
   );
+};
+
+export const ReportsPage: React.FC = () => {
+  const { currentUser } = useAuth();
+  return currentUser?.role === UserRole.EVALUATOR_ADMIN
+    ? <AdminReportsDashboard />
+    : <LegacyReportsPage />;
 };

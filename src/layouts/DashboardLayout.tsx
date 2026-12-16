@@ -49,7 +49,6 @@ import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
-import RecordVoiceOverOutlinedIcon from '@mui/icons-material/RecordVoiceOverOutlined';
 import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -89,14 +88,15 @@ function getNavItemsForRole(role: UserRole): NavItem[] {
         { label: 'Reports', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.EVALUATOR_ADMIN:
+      // Preserve Technical Evaluation Admin navigation (do not merge other portals).
       return [
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
         { label: 'Evaluators', path: '/evaluators', icon: <SupervisorAccountOutlinedIcon fontSize="small" /> },
         { label: 'Candidates', path: '/candidates', icon: <BadgeOutlinedIcon fontSize="small" /> },
-        { label: 'Evaluator Matching', path: '/matching', icon: <AutoAwesomeOutlinedIcon fontSize="small" /> },
+        { label: 'Evaluation Assignment', path: '/matching', icon: <AutoAwesomeOutlinedIcon fontSize="small" /> },
         { label: 'Availability Management', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
-        { label: 'All Evaluator Calendars', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
-        { label: 'Transcripts', path: '/transcripts', icon: <RecordVoiceOverOutlinedIcon fontSize="small" /> },
+        { label: 'Calendar Management', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
+        { label: 'Interviews', path: '/interviews', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
         { label: 'Evaluation Review & Approval', path: '/feedback-review', icon: <RateReviewOutlinedIcon fontSize="small" /> },
         { label: 'Reports & Analytics', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
         { label: 'Audit Logs', path: '/audit-logs', icon: <HistoryOutlinedIcon fontSize="small" /> },
@@ -175,13 +175,24 @@ export const DashboardLayout: React.FC = () => {
 
   const navItems = useMemo(() => {
     if (!currentUser) return [];
-    // Superadmin has broad permissions but a dedicated management menu.
-    const visible = ({ path }: NavItem) => path === '/dashboard' ||
-      canAccessRoute(routePermissions[path] ?? [], hasPermission);
-    if (currentUser.role === UserRole.MAIN_ADMIN) return getNavItemsForRole(currentUser.role).filter(visible);
-    const items = new Map(getNavItemsForRole(currentUser.role).map(item => [item.path, item]));
+    const visible = ({ path }: NavItem) =>
+      path === '/dashboard' || canAccessRoute(routePermissions[path] ?? [], hasPermission);
+
+    // Technical Evaluation Admin: keep dedicated Admin menu only (no portal merge).
+    if (currentUser.role === UserRole.EVALUATOR_ADMIN) {
+      return getNavItemsForRole(currentUser.role).filter(visible);
+    }
+
+    // Superadmin + other roles: restore baseline permission-aware navigation.
+    if (currentUser.role === UserRole.MAIN_ADMIN) {
+      return getNavItemsForRole(currentUser.role).filter(visible);
+    }
+
+    const items = new Map(getNavItemsForRole(currentUser.role).map((item) => [item.path, item]));
     for (const portal of Object.values(UserRole)) {
       if (portal === UserRole.EVALUATOR) continue;
+      // Do not inject Technical Evaluation Admin-only items into other portals.
+      if (portal === UserRole.EVALUATOR_ADMIN) continue;
       for (const item of getNavItemsForRole(portal)) {
         if (!items.has(item.path)) items.set(item.path, item);
       }
@@ -389,9 +400,7 @@ export const DashboardLayout: React.FC = () => {
           }}
         >
           <Typography variant="caption" sx={{ color: tokens.sidebarMuted, display: 'block', fontWeight: 600, fontSize: '0.7rem' }}>
-            Markets: {currentUser.role === UserRole.MAIN_ADMIN || currentUser.role === UserRole.EVALUATOR_ADMIN || currentUser.role === UserRole.FINANCE_AUDITOR
-              ? formatMarketScopes(currentUser.assignedMarkets)
-              : currentUser.assignedMarkets.join(', ')}
+            Markets: {currentUser.assignedMarkets.join(', ')}
           </Typography>
           <Typography variant="caption" sx={{ color: tokens.sidebarText, fontSize: '0.68rem', display: 'block' }} noWrap>
             Timezone: {currentUser.timezone}

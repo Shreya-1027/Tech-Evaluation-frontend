@@ -28,6 +28,7 @@ import { useLocation as useRouterLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
+import { ExportMenu } from '../../components/ExportMenu';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
@@ -35,6 +36,7 @@ import { FileUploadField } from '../../components/FileUploadField';
 import { candidatesApi, clientsApi } from '../../services/apiClient';
 import { CandidateDto, ClientDto, MarketType, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
+import { exportRows } from '../../utils/exportData';
 import { getCandidateJobDescription, saveCandidateJobDescription } from './candidateDocumentStorage';
 
 interface ExtractedCandidateDetails {
@@ -255,17 +257,17 @@ export const CandidatesPage: React.FC = () => {
   const navigate = useNavigate();
   const routerLocation = useRouterLocation();
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
+  const canEditCandidates = currentUser?.role !== UserRole.EVALUATOR_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const { showToast } = useToast();
   const canRegisterCandidates = currentUser?.role !== UserRole.MAIN_ADMIN && (hasPermission('Candidates', 'create') || hasPermission('Evaluations', 'create'));
-  const canEditCandidates = hasPermission('Candidates', 'edit') || hasPermission('Evaluations', 'edit');
-
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
   const [clients, setClients] = useState<ClientDto[]>([]);
   const [clientFilter, setClientFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
+  const [visibleCandidates, setVisibleCandidates] = useState<CandidateDto[]>([]);
 
   // Add / Edit Candidate Dialog
   const [formOpen, setFormOpen] = useState(false);
@@ -391,6 +393,7 @@ export const CandidatesPage: React.FC = () => {
   };
 
   const openEditDialog = (c: CandidateDto) => {
+    if (!canEditCandidates) return;
     extractionRun.current += 1;
     jdExtractionRun.current += 1;
     setEditing(c);
@@ -859,55 +862,64 @@ export const CandidatesPage: React.FC = () => {
       align: 'right',
       render: (r) => (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 0.75 }} onClick={(e) => e.stopPropagation()}>
-          {hasPermission('Candidates', 'edit') && <Tooltip title="View candidate profile">
-            <IconButton
-              size="small"
-              aria-label={`View profile for ${r.name}`}
-              onClick={() => navigate(`/candidates/${encodeURIComponent(r.id)}/profile`)}
-            >
-              <VisibilityOutlinedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>}
-          <Tooltip title="Edit candidate">
-            <IconButton size="small" disabled={!canEditCandidates} onClick={() => openEditDialog(r)}>
-              <EditOutlinedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-{hasPermission('Evaluations', 'approve') && (
-  <>
-    {r.submissionHeld ? (
-      <Button
-        size="small"
-        variant="outlined"
-        color="success"
-        onClick={() => void handleRelease(r)}
-      >
-        Release Hold
-      </Button>
-    ) : (
-      <Button
-        size="small"
-        variant="outlined"
-        color="error"
-        onClick={() => {
-          setHoldReason(r.holdReason || '');
-          setHoldCandidate(r);
-        }}
-      >
-        Hold Submission
-      </Button>
-    )}
+          {(hasPermission('Candidates', 'edit') || currentUser?.role === UserRole.EVALUATOR_ADMIN) && (
+            <Tooltip title="View candidate profile">
+              <IconButton
+                size="small"
+                aria-label={`View profile for ${r.name}`}
+                onClick={() => navigate(`/candidates/${encodeURIComponent(r.id)}/profile`)}
+              >
+                <VisibilityOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
+          {canEditCandidates && (
+            <Tooltip title="Edit candidate">
+              <IconButton size="small" onClick={() => openEditDialog(r)}>
+                <EditOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
+          {currentUser?.role === UserRole.MAIN_ADMIN && r.interviewId && ['Evaluation Requested', 'Pending Assignment', 'Assigned', 'Scheduled'].includes(r.evaluationStatus) && (
+            <Button size="small" variant="contained" startIcon={<AutoAwesomeOutlinedIcon fontSize="small" />} onClick={() => navigate(`/matching?candidateId=${encodeURIComponent(r.id)}`)}>
+              Match
+            </Button>
+          )}
+          {(currentUser?.role === UserRole.EVALUATOR_ADMIN || (!isAdmin && !isRecruiter)) && (
+            <>
+              {r.submissionHeld ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="success"
+                  onClick={() => void handleRelease(r)}
+                >
+                  Release Hold
+                </Button>
+              ) : (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="error"
+                  onClick={() => {
+                    setHoldReason(r.holdReason || '');
+                    setHoldCandidate(r);
+                  }}
+                >
+                  Hold Submission
+                </Button>
+              )}
 
-    <Button
-      size="small"
-      variant="contained"
-      startIcon={<AutoAwesomeOutlinedIcon fontSize="small" />}
-      onClick={() => navigate(`/matching?candidateId=${r.id}`)}
-    >
-      Match
-    </Button>
-  </>
-)}
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<AutoAwesomeOutlinedIcon fontSize="small" />}
+                onClick={() => navigate(`/matching?candidateId=${encodeURIComponent(r.id)}`)}
+              >
+                Match
+              </Button>
+            </>
+          )}
         </Box>
       ),
     },
@@ -917,9 +929,38 @@ export const CandidatesPage: React.FC = () => {
     .filter(({ id }) => isRecruiter
       ? ['name', 'client', 'candidateExperience', 'resume', 'jd', 'requestedSchedule', 'evaluator', 'status', 'actions'].includes(id)
       : isAdmin
-        ? !['evaluator', 'candidateExperience', 'skills', 'exp', 'requestedSchedule', 'status', 'actions'].includes(id)
+        ? id !== 'evaluator' && id !== 'candidateExperience'
         : id !== 'location' && id !== 'recruiter' && id !== 'jd' && id !== 'candidateExperience')
     .map((column) => isRecruiter && column.id === 'jd' ? { ...column, label: 'JD' } : column);
+
+  const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
+    try {
+      exportRows(
+        'Technical Evaluator Admin Candidates',
+        visibleCandidates.map((candidate) => ({
+          'Candidate ID': candidate.id,
+          Candidate: candidate.name,
+          Email: candidate.email,
+          Phone: candidate.phone,
+          Position: candidate.appliedPosition,
+          Client: candidate.clientName,
+          Department: candidate.department,
+          Location: candidate.location,
+          Recruiter: candidate.recruiterName,
+          'Primary Skills': candidate.primarySkills,
+          'Secondary Skills': candidate.secondarySkills,
+          'Required Experience (Years)': candidate.requiredExperienceYears,
+          'Interview Duration (Minutes)': candidate.interviewDurationMins,
+          Status: candidate.evaluationStatus,
+          'Created Date': candidate.createdDate,
+        })),
+        format
+      );
+      showToast(`Exported ${visibleCandidates.length} filtered candidates`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Candidate export failed', 'error');
+    }
+  };
 
   return (
     <PageTransition>
@@ -933,11 +974,16 @@ export const CandidatesPage: React.FC = () => {
           </Typography>
         </Box>
 
-{canRegisterCandidates && (
-  <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
-    Add Candidate
-  </Button>
-)}
+<Box sx={{ display: 'flex', gap: 1 }}>
+  {currentUser?.role === UserRole.EVALUATOR_ADMIN && (
+    <ExportMenu onExport={handleExport} disabled={visibleCandidates.length === 0} />
+  )}
+  {canRegisterCandidates && currentUser?.role !== UserRole.MAIN_ADMIN && (
+    <Button variant="contained" startIcon={<AddIcon />} onClick={openAddDialog}>
+      Add Candidate
+    </Button>
+  )}
+</Box>
 </Box>
 
 <DataTable
@@ -952,6 +998,7 @@ export const CandidatesPage: React.FC = () => {
     (isAdmin && [r.location, r.recruiterName, r.jobDescription, r.resumeName].some((value) => value?.toLowerCase().includes(q))) ||
     [...r.primarySkills, ...r.secondarySkills].some((s) => s.toLowerCase().includes(q))
   }
+  onFilteredRowsChange={currentUser?.role === UserRole.EVALUATOR_ADMIN ? setVisibleCandidates : undefined}
   toolbarExtras={
     <Box sx={{ display: 'flex', gap: 1.25 }}>
       <TextField select size="small" label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} sx={{ minWidth: 180 }}>

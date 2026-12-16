@@ -23,12 +23,12 @@ import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import LinkOutlinedIcon from '@mui/icons-material/LinkOutlined';
 import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { interviewsApi } from '../../services/apiClient';
+import { candidatesApi, interviewsApi } from '../../services/apiClient';
 import { InterviewDto, MeetingPlatformType, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { EvaluatorInterviewsView } from './EvaluatorInterviewsView';
@@ -36,7 +36,7 @@ import { TranscriptsPage } from './TranscriptsPage';
 
 export const InterviewWorkspacePage: React.FC = () => {
   const { currentUser } = useAuth();
-  if (currentUser?.role === UserRole.EVALUATOR) {
+  if (currentUser?.role === UserRole.EVALUATOR || currentUser?.role === UserRole.EVALUATOR_ADMIN) {
     return <EvaluatorInterviewsView />;
   }
   return <AdminInterviewWorkspaceView />;
@@ -46,6 +46,7 @@ const AdminInterviewWorkspaceView: React.FC = () => {
   const meetingApps = useMeetingPlatforms();
   const { currentUser } = useAuth();
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const isAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN || currentUser?.role === UserRole.MAIN_ADMIN;
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
@@ -155,6 +156,7 @@ const AdminInterviewWorkspaceView: React.FC = () => {
       const res = await interviewsApi.complete(activeInterview.id, { notes: notesDraft, finalizeTranscript: true });
       replaceInterview(res.interview);
       showToast('Interview completed and transcript finalized', 'success');
+      navigate(`/tech-evaluation-sheet?evalId=${encodeURIComponent(activeInterview.id)}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to complete interview', 'error');
     }
@@ -192,6 +194,18 @@ const AdminInterviewWorkspaceView: React.FC = () => {
       showToast('Interview notes saved', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save notes', 'error');
+    }
+  };
+
+  const handleDownloadResume = async () => {
+    if (!activeInterview) return;
+    try {
+      const file = await candidatesApi.resume(activeInterview.candidateId, activeInterview.resumeName);
+      const url = URL.createObjectURL(file.blob);
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = file.fileName || activeInterview.resumeName || `${activeInterview.candidateName}_resume`;
+      anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to download the candidate resume.', 'error');
     }
   };
 
@@ -329,12 +343,12 @@ const AdminInterviewWorkspaceView: React.FC = () => {
                       className="font-mono-tabular"
                       sx={{ fontWeight: 700 }}
                     />
-                    {!isEvaluatorAdmin && ['Scheduled', 'Upcoming', 'Rescheduled'].includes(activeInterview.status) && (
+                    {['Scheduled', 'Upcoming', 'Rescheduled'].includes(activeInterview.status) && (
                       <Button variant="contained" startIcon={<PlayArrowOutlinedIcon />} onClick={handleStartInterview}>
                         Start Interview
                       </Button>
                     )}
-                    {!isEvaluatorAdmin && ['Scheduled', 'In Progress', 'Rescheduled'].includes(activeInterview.status) && (
+                    {['Scheduled', 'In Progress', 'Rescheduled'].includes(activeInterview.status) && (
                       <Button variant="contained" color="success" startIcon={<CheckCircleOutlineIcon />} onClick={handleCompleteInterview}>
                         Complete Interview
                       </Button>
@@ -356,27 +370,9 @@ const AdminInterviewWorkspaceView: React.FC = () => {
                       {activeInterview.candidateEmail} · {activeInterview.candidatePhone || '—'}
                     </Typography>
                     {activeInterview.resumeName ? (
-                      <Typography
-                        component="a"
-                        href={activeInterview.resumeUrl || '/dummy-resume.pdf'}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        variant="caption"
-                        sx={{
-                          color: 'var(--color-primary)',
-                          fontWeight: 700,
-                          textDecoration: 'none',
-                          cursor: 'pointer',
-                          '&:hover': { textDecoration: 'underline' },
-                        }}
-                        onClick={(event) => {
-                          if (!activeInterview.resumeUrl && !activeInterview.resumeName) {
-                            event.preventDefault();
-                          }
-                        }}
-                      >
+                      <Button size="small" sx={{ mt: 0.5, px: 0, justifyContent: 'flex-start' }} onClick={() => void handleDownloadResume()}>
                         Resume: {activeInterview.resumeName}
-                      </Typography>
+                      </Button>
                     ) : (
                       <Typography variant="caption" color="text.secondary">
                         Resume: Not uploaded

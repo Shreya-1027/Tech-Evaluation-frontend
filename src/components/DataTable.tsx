@@ -48,6 +48,7 @@ interface DataTableProps<T> {
   emptyActionLabel?: string;
   onEmptyAction?: () => void;
   defaultRowsPerPage?: number;
+  onFilteredRowsChange?: (rows: T[]) => void;
 }
 
 export function DataTable<T>({
@@ -65,6 +66,7 @@ export function DataTable<T>({
   emptyActionLabel,
   onEmptyAction,
   defaultRowsPerPage = 8,
+  onFilteredRowsChange,
 }: DataTableProps<T>) {
   const { density } = useAppTheme();
   const [query, setQuery] = useState('');
@@ -95,6 +97,10 @@ export function DataTable<T>({
     }
     return list;
   }, [rows, query, searchFilter, sortCol, sortDir, columns]);
+
+  React.useEffect(() => {
+    onFilteredRowsChange?.(filteredRows);
+  }, [filteredRows, onFilteredRowsChange]);
 
   const pagedRows = useMemo(() => {
     const start = page * rowsPerPage;

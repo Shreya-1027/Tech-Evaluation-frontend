@@ -247,6 +247,7 @@ export interface TechEvaluationSheetRecord {
   status: TechEvaluationSheetStatus;
   updatedAt: string;
   submittedAt?: string;
+  submittedBy?: string;
   finalRecommendation?: string;
   strengths?: string;
   areasOfImprovement?: string;
@@ -731,6 +732,61 @@ export interface InterviewDto {
   incompleteReason?: string | null;
   transcriptId: string | null;
   transcriptStatus: string | null;
+  /** Admin Technical Evaluation Sheet status (independent of interview completion). */
+  adminEvaluationStatus?: 'Pending' | 'Draft' | 'Submitted' | string;
+  /** Admin Evaluator Feedback Form status (independent of interview completion). */
+  adminFeedbackStatus?: 'Pending' | 'Draft' | 'Submitted' | string;
+  adminEvaluationSheetId?: string | null;
+  adminEvaluationSubmittedAt?: string | null;
+  adminEvaluationSubmittedBy?: string | null;
+  adminFeedbackId?: string | null;
+  adminFeedbackSubmittedAt?: string | null;
+  adminFeedbackSubmittedBy?: string | null;
+  adminFeedbackVersion?: number | null;
+}
+
+export interface EvaluatorCurrentAssignmentDto {
+  interviewId: string;
+  candidateId: string;
+  candidateName: string;
+  candidateEmail: string;
+  clientId: string;
+  clientName: string;
+  appliedPosition: string;
+  evaluatorId: string;
+  evaluatorName: string;
+  evaluatorEmployeeId: string;
+  interviewStatus: string;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  requestedAt: string;
+  assignedAt: string;
+  assignedByUserId: string | null;
+  assignedByName: string;
+}
+
+export interface EvaluatorAssignmentHistoryDto {
+  id: string;
+  interviewId: string;
+  candidateId: string;
+  candidateName: string;
+  clientId: string;
+  clientName: string;
+  appliedPosition: string;
+  evaluatorId: string | null;
+  evaluatorName: string | null;
+  previousEvaluatorId: string | null;
+  previousEvaluatorName: string | null;
+  newEvaluatorId: string | null;
+  newEvaluatorName: string | null;
+  action: 'Assigned' | 'Reassigned' | 'Updated' | 'Cancelled';
+  previousStatus: string;
+  updatedStatus: string;
+  assignedAt: string;
+  changedByUserId: string | null;
+  changedByName: string;
+  reason: string;
+  isCurrent: boolean;
 }
 
 export interface TranscriptQuestionDto {

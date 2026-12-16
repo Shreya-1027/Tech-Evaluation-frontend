@@ -14,7 +14,7 @@ import { StatCard } from '../../components/StatCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { useToast } from '../../context/ToastContext';
-import { adminApi, candidatesApi, interviewsApi } from '../../services/apiClient';
+import { adminApi, candidatesApi, feedbackApi, interviewsApi } from '../../services/apiClient';
 import { CandidateDto, InterviewDto } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 
@@ -30,17 +30,23 @@ export const EvaluatorAdminDashboard: React.FC = () => {
   } | null>(null);
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
   const [interviews, setInterviews] = useState<InterviewDto[]>([]);
+  const [feedbackRecords, setFeedbackRecords] = useState<Array<Record<string, unknown>>>([]);
+  const [sheetRecords, setSheetRecords] = useState<Array<Record<string, unknown>>>([]);
 
   const loadDashboard = useCallback(async () => {
     try {
-      const [dashRes, candRes, intRes] = await Promise.all([
+      const [dashRes, candRes, intRes, feedbackRes, sheetRes] = await Promise.all([
         adminApi.getDashboard(),
         candidatesApi.list(),
         interviewsApi.list(),
+        feedbackApi.list(),
+        feedbackApi.listSheets(),
       ]);
       setMetrics(dashRes);
       setCandidates(candRes.candidates);
       setInterviews(intRes.interviews);
+      setFeedbackRecords(feedbackRes.feedback);
+      setSheetRecords(sheetRes.sheets);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load dashboard', 'error');
     }
@@ -61,6 +67,9 @@ export const EvaluatorAdminDashboard: React.FC = () => {
   const upcomingInterviews = interviews.filter((i) =>
     ['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(i.status)
   );
+  const rejectedCandidates = candidates.filter((candidate) => /reject/i.test(candidate.evaluationStatus)).length;
+  const pendingFeedback = feedbackRecords.filter((record) => record.status !== 'Approved').length;
+  const pendingApprovals = sheetRecords.filter((record) => !['Approved', 'Correction Required', 'Additional Information Requested'].includes(String(record.reportStatus || 'Submitted'))).length;
 
   return (
     <PageTransition>
@@ -84,6 +93,13 @@ export const EvaluatorAdminDashboard: React.FC = () => {
             Evaluator Matching ({mt.awaitingAssignment ?? 0})
           </Button>
         </Box>
+      </Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(5, 1fr)' }, gap: 2, mb: 3 }}>
+        <StatCard label="Total Candidates" value={candidates.length} icon={<AssignmentTurnedInOutlinedIcon fontSize="small" />} onClick={() => navigate('/candidates')} />
+        <StatCard label="Pending Assignments" value={awaitingCandidates.length} icon={<AutoAwesomeOutlinedIcon fontSize="small" />} accentTone="pending" onClick={() => navigate('/matching')} />
+        <StatCard label="Scheduled Interviews" value={upcomingInterviews.filter((item) => ['Scheduled', 'Upcoming', 'Rescheduled'].includes(item.status)).length} icon={<CalendarMonthOutlinedIcon fontSize="small" />} onClick={() => navigate('/calendar')} />
+        <StatCard label="Rejected Candidates" value={rejectedCandidates} icon={<CancelOutlinedIcon fontSize="small" />} accentTone="error" onClick={() => navigate('/candidates')} />
+        <StatCard label="Pending Feedback" value={pendingFeedback + pendingApprovals} icon={<CheckCircleOutlineIcon fontSize="small" />} accentTone="pending" onClick={() => navigate('/feedback-review')} />
       </Box>
       {/* Section 12.1: Evaluator Overview */}
       <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25, color: 'var(--color-text-secondary)' }}>

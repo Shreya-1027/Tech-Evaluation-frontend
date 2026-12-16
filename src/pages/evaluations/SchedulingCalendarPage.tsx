@@ -10,7 +10,6 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
-  IconButton,
   MenuItem,
   Paper,
   TextField,
@@ -128,6 +127,8 @@ interface RecruiterEvaluationScheduleProps {
   dateFilter: string;
   setDateFilter: (value: string) => void;
   onClearFilters: () => void;
+  /** When true, skip PageTransition wrapper so the view can nest under admin chrome. */
+  embedded?: boolean;
 }
 
 const getLocalDateKey = (date: Date): string => {
@@ -191,6 +192,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
   dateFilter,
   setDateFilter,
   onClearFilters,
+  embedded = false,
 }) => {
   const { tokens } = useAppTheme();
   const calendarRef = useRef<React.ComponentRef<typeof FullCalendar> | null>(null);
@@ -289,18 +291,20 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
     { label: 'Pending Evaluations', count: pendingCount, color: tokens.pending },
   ];
 
-  return (
-    <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            Evaluation Schedule
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            View scheduled evaluations by month and review the agenda for any date.
-          </Typography>
+  const content = (
+    <>
+      {!embedded && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
+          <Box>
+            <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
+              Evaluation Schedule
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+              View scheduled evaluations by month and review the agenda for any date.
+            </Typography>
+          </Box>
         </Box>
-      </Box>
+      )}
 
       <Paper sx={{ p: 1.75, mb: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.25, alignItems: 'center' }}>
@@ -530,8 +534,11 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
           </>
         )}
       </Dialog>
-    </PageTransition>
+    </>
   );
+
+  if (embedded) return content;
+  return <PageTransition>{content}</PageTransition>;
 };
 
 export const SchedulingCalendarPage: React.FC = () => {
@@ -587,14 +594,19 @@ export const SchedulingCalendarPage: React.FC = () => {
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
   const [timezone, setTimezone] = useState(currentUser?.timezone || 'UTC');
-  const [activeCalendarView, setActiveCalendarView] = useState<string>(isEvaluator ? 'timeGridDay' : 'timeGridWeek');
+  // Admin Calendar Management mirrors the Technical Evaluator calendar (day-first), not Recruiter schedule.
+  const [activeCalendarView, setActiveCalendarView] = useState<string>(
+    isEvaluator || isEvaluatorAdmin ? 'timeGridDay' : 'timeGridWeek'
+  );
   const [sidebarScope, setSidebarScope] = useState<'day' | 'week' | 'month'>('day');
   const [activeViewRange, setActiveViewRange] = useState<{ start: string; end: string; title: string }>({
     start: '',
     end: '',
     title: '',
   });
-  const [focusedDay, setFocusedDay] = useState(() => getTimezoneDateKey(new Date().toISOString(), currentUser?.timezone || 'Asia/Kolkata') || '2026-12-11');
+  const [focusedDay, setFocusedDay] = useState(
+    () => getTimezoneDateKey(new Date().toISOString(), currentUser?.timezone || 'Asia/Kolkata') || getLocalDateKey(new Date())
+  );
   const [showBufferAndAvailability, setShowBufferAndAvailability] = useState(true);
 
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventDto | null>(null);
@@ -611,11 +623,13 @@ export const SchedulingCalendarPage: React.FC = () => {
     try {
       const [calRes, clRes, evRes] = await Promise.all([
         calendarApi.getCalendar({
-          evaluatorId: (isAdmin || isRecruiter) && evaluatorFilter !== 'All' ? evaluatorFilter : undefined,
+          evaluatorId:
+            (isAdmin || isRecruiter) && evaluatorFilter !== 'All' ? evaluatorFilter : undefined,
           clientId: clientFilter !== 'All' ? clientFilter : undefined,
           status: statusFilter !== 'All' ? statusFilter : undefined,
           skill: skillFilter.trim() || undefined,
-          availabilityStatus: isAdmin && availabilityFilter !== 'All' ? availabilityFilter : undefined,
+          availabilityStatus:
+            isAdmin && availabilityFilter !== 'All' ? availabilityFilter : undefined,
           date: isRecruiter || isEvaluator ? undefined : dateFilter || undefined,
         }),
         clientsApi.list(),
@@ -633,7 +647,19 @@ export const SchedulingCalendarPage: React.FC = () => {
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load calendar', 'error');
     }
-  }, [isAdmin, isRecruiter, isEvaluator, evaluatorId, evaluatorFilter, clientFilter, statusFilter, skillFilter, availabilityFilter, dateFilter, showToast]);
+  }, [
+    isAdmin,
+    isRecruiter,
+    isEvaluator,
+    evaluatorId,
+    evaluatorFilter,
+    clientFilter,
+    statusFilter,
+    skillFilter,
+    availabilityFilter,
+    dateFilter,
+    showToast,
+  ]);
 
   useEffect(() => {
     void loadCalendar();
@@ -1006,9 +1032,9 @@ export const SchedulingCalendarPage: React.FC = () => {
     }
   };
 
-  const handleEvaluatorRequestSwap = async (interviewId: string, reason: string) => {
+  const handleEvaluatorRequestSwap = async (interviewId: string, requestedEvaluatorId: string, reason: string) => {
     try {
-      const res = await interviewsApi.requestSwap(interviewId, reason);
+      const res = await interviewsApi.requestSwap(interviewId, requestedEvaluatorId, reason);
       showToast('Swap request sent to Tech Evaluator Admin', 'success');
       if (selectedEvent && selectedEvent.interviewId === interviewId) {
         setSelectedEvent({
@@ -1086,7 +1112,7 @@ export const SchedulingCalendarPage: React.FC = () => {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            {isEvaluator ? 'Calendar' : 'All Evaluator Calendars'}
+            {isEvaluator ? 'Calendar' : isEvaluatorAdmin ? 'Calendar Management' : 'All Evaluator Calendars'}
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             {isEvaluator
@@ -1099,7 +1125,9 @@ export const SchedulingCalendarPage: React.FC = () => {
                       : ''
                   }`
                 : 'View your assigned shift schedule and allotted interviews'
-              : 'Consolidated and individual evaluator schedules with client names, buffer periods, and conflict visibility'}
+              : isEvaluatorAdmin
+                ? 'Technical Evaluator calendar view — day, week, and month schedules with interviews, buffers, and availability across evaluators'
+                : 'Consolidated and individual evaluator schedules with client names, buffer periods, and conflict visibility'}
           </Typography>
         </Box>
         {isEvaluator ? (
@@ -1123,7 +1151,7 @@ export const SchedulingCalendarPage: React.FC = () => {
             </Button>
           </Box>
         ) : (
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, alignItems: 'center' }}>
             <Button variant="outlined" onClick={() => setShowBufferAndAvailability((v) => !v)}>
               {showBufferAndAvailability ? 'Hide Buffers & Availability' : 'Show Buffers & Availability'}
             </Button>
@@ -1318,23 +1346,39 @@ export const SchedulingCalendarPage: React.FC = () => {
           <FullCalendar
             ref={mainCalendarRef}
             plugins={[classicThemePlugin, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
-            initialView={isEvaluator ? 'timeGridDay' : 'timeGridWeek'}
-            initialDate={dateFilter || focusedDay || '2026-12-11'}
-            allDaySlot={isEvaluator ? false : undefined}
-            eventDisplay={isEvaluator ? 'block' : undefined}
-            eventTimeFormat={
-              isEvaluator
-                ? { hour: 'numeric', minute: '2-digit', meridiem: true, hour12: true }
-                : undefined
+            initialView={isEvaluator || isEvaluatorAdmin ? 'timeGridDay' : 'timeGridWeek'}
+            initialDate={
+              /^\d{4}-\d{2}-\d{2}$/.test(dateFilter || focusedDay || '')
+                ? dateFilter || focusedDay
+                : new Date().toISOString().slice(0, 10)
             }
-            slotHeaderFormat={
-              isEvaluator
-                ? { hour: 'numeric', minute: '2-digit', meridiem: true, hour12: true }
-                : undefined
-            }
-            dayHeaderContent={
-              isEvaluator
-                ? (arg) => {
+            headerToolbar={{
+              left: isEvaluator ? 'prev,next' : 'prev,next today',
+              center: 'title',
+              right: 'timeGridDay,timeGridWeek,dayGridMonth,listWeek',
+            }}
+            height={isEvaluator ? 'auto' : 640}
+            timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
+            events={calendarEvents.filter(
+              (ev) =>
+                typeof ev.start === 'string' &&
+                typeof ev.end === 'string' &&
+                !Number.isNaN(Date.parse(ev.start)) &&
+                !Number.isNaN(Date.parse(ev.end))
+            )}
+            // Avoid passing undefined FullCalendar duration/format props — they wipe defaults and crash.
+            {...(isEvaluator
+              ? {
+                  allDaySlot: false,
+                  eventDisplay: 'block' as const,
+                  eventTimeFormat: { hour: 'numeric', minute: '2-digit', meridiem: true, hour12: true },
+                  slotHeaderFormat: { hour: 'numeric', minute: '2-digit', meridiem: true, hour12: true },
+                  slotMinTime: evaluatorShiftBounds.slotMinTime,
+                  slotMaxTime: evaluatorShiftBounds.slotMaxTime,
+                  slotEventOverlap: false,
+                  dayMaxEvents: false,
+                  expandRows: true,
+                  dayHeaderContent: (arg: { view: { type: string }; date: Date; text: string }) => {
                     if (arg.view.type === 'timeGridWeek' || arg.view.type === 'timeGridDay') {
                       const headerKey = getFcMarkerDateKey(arg.date);
                       const isSelectedDay = sidebarScope === 'day' && headerKey === (dateFilter || focusedDay);
@@ -1372,37 +1416,21 @@ export const SchedulingCalendarPage: React.FC = () => {
                       );
                     }
                     return arg.text;
-                  }
-                : undefined
-            }
-            headerToolbar={{
-              left: isEvaluator ? 'prev,next' : 'prev,next today',
-              center: 'title',
-              right: 'timeGridDay,timeGridWeek,dayGridMonth,listWeek',
-            }}
-            slotMinTime={isEvaluator ? evaluatorShiftBounds.slotMinTime : undefined}
-            slotMaxTime={isEvaluator ? evaluatorShiftBounds.slotMaxTime : undefined}
-            scrollTime={isEvaluator ? evaluatorShiftBounds.slotMinTime : undefined}
-            slotEventOverlap={isEvaluator ? false : undefined}
-            dayMaxEvents={isEvaluator ? false : undefined}
-            expandRows={isEvaluator ? true : undefined}
-            height={isEvaluator ? 'auto' : 640}
-            timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
-            events={calendarEvents}
-            dateClick={(arg) => {
-              if (!isEvaluator) return;
-              if (arg.allDay && arg.view.type !== 'dayGridMonth') return;
-              const clickedDate = arg.dateStr.slice(0, 10);
-              setFocusedDay(clickedDate);
-              setDateFilter(clickedDate);
-              setSidebarScope('day');
-            }}
-            dayCellClass={(arg) => {
-              if (!isEvaluator) return '';
-              if (sidebarScope !== 'day') return '';
-              const cellKey = getFcMarkerDateKey(arg.date);
-              return cellKey === (dateFilter || focusedDay) ? 'selected-eval-day' : '';
-            }}
+                  },
+                  dateClick: (arg: { allDay: boolean; view: { type: string }; dateStr: string }) => {
+                    if (arg.allDay && arg.view.type !== 'dayGridMonth') return;
+                    const clickedDate = arg.dateStr.slice(0, 10);
+                    setFocusedDay(clickedDate);
+                    setDateFilter(clickedDate);
+                    setSidebarScope('day');
+                  },
+                  dayCellClass: (arg: { date: Date }) => {
+                    if (sidebarScope !== 'day') return '';
+                    const cellKey = getFcMarkerDateKey(arg.date);
+                    return cellKey === (dateFilter || focusedDay) ? 'selected-eval-day' : '';
+                  },
+                }
+              : {})}
             eventClick={handleEventClick}
             datesSet={(arg) => {
               setActiveCalendarView(arg.view.type);
@@ -1539,6 +1567,7 @@ export const SchedulingCalendarPage: React.FC = () => {
                     appliedPosition: selectedEvent.appliedPosition || 'Technical Interview',
                     clientName: selectedEvent.clientName,
                     status: selectedEvent.status,
+                    currentEvaluatorId: selectedEvent.evaluatorId,
                     scheduledStart: selectedEvent.start,
                     scheduledEnd: selectedEvent.end,
                     durationMins: selectedEvent.durationMins,

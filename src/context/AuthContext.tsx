@@ -26,8 +26,9 @@ function mapSessionUser(dto: SessionUserDto): User {
   return {
     ...dto,
     role: dto.role as UserRole,
+    lastActive: dto.lastActive || new Date().toISOString(),
     permissions: Array.isArray(dto.permissions) ? dto.permissions : [],
-    assignedMarkets: dto.assignedMarkets ?? [],
+    assignedMarkets: (dto.assignedMarkets ?? []) as User['assignedMarkets'],
     assignedDepartments: dto.assignedDepartments ?? [],
     assignedTeams: dto.assignedTeams ?? [],
     assignedClients: dto.assignedClients ?? [],

@@ -23,6 +23,7 @@ import { PageTransition } from '../../components/PageTransition';
 import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { candidatesApi } from '../../services/apiClient';
 import { CandidateDto } from '../../types';
+import { useAuth } from '../../context/AuthContext';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import {
   getCandidateJobDescription,
@@ -144,6 +145,8 @@ const openBlobSeparately = (blob: Blob) => {
 export const RecruiterCandidateProfilePage: React.FC = () => {
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { currentUser } = useAuth();
+  const canEditCandidate = currentUser?.role !== 'EVALUATOR_ADMIN';
   const [candidate, setCandidate] = useState<CandidateDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -280,13 +283,13 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
         <Button startIcon={<ArrowBackOutlinedIcon />} onClick={() => navigate('/candidates')} sx={{ color: 'var(--color-primary)' }}>
           Back to Candidates
         </Button>
-        <Button
+        {canEditCandidate && <Button
           variant="contained"
           startIcon={<EditOutlinedIcon />}
           onClick={() => navigate('/candidates', { state: { editCandidate: candidate } })}
         >
           Edit Candidate
-        </Button>
+        </Button>}
       </Box>
 
       <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>

@@ -1,13 +1,15 @@
 import {
   AppNotification,
   AuditLogEntry,
-  MarketBillingConfig,
   CalendarEventDto,
   CandidateDto,
   ClientDto,
+  EvaluatorAssignmentHistoryDto,
+  EvaluatorCurrentAssignmentDto,
   EvaluatorProfileDto,
   EvaluatorRecommendationDto,
   InterviewDto,
+  MarketBillingConfig,
   MeetingPlatformType,
   PermissionMatrixEntry,
   RoleDefinition,
@@ -19,17 +21,26 @@ import {
 import {
   getRememberedApiAccountId,
   getAccountSnapshot,
+  getActiveApiAccountName,
   getLocalMatchingRecommendations,
   getActiveApiAccountId,
+  saveAccountSnapshot,
   saveLocalApiMutation,
   validateAccountAssignment,
 } from './accountDataStore';
+import { IS_FRONTEND_MOCK_LAYER, mockHandleRequest } from './mockBackend';
 import * as XLSX from 'xlsx';
 
-import { demoAccount, demoRoomLink, directoryAction } from './demoDirectory';
+/** Frontend-only mock layer — paths are logical, not HTTP. */
+export const API_CONFIG = {
+  baseUrl: '/api/v1',
+  timeoutMs: 15000,
+  withCredentials: false,
+  mock: IS_FRONTEND_MOCK_LAYER,
+};
 
-const TOKEN_STORAGE_KEY = 'sylvaeval_demo_id';
-const ACCOUNT_TOKEN_PREFIX = 'sylvaeval_demo_id_account_';
+const TOKEN_STORAGE_KEY = 'sylvaeval_api_token';
+const ACCOUNT_TOKEN_PREFIX = 'sylvaeval_api_token_account_';
 
 function accountTokenKey(accountId: string): string {
   return `${ACCOUNT_TOKEN_PREFIX}${encodeURIComponent(accountId)}`;
@@ -66,19 +77,53 @@ export function setStoredToken(token: string | null, keepSignedIn = true, accoun
   }
 }
 
-// Keep the existing component contracts. Paths identify local collections only.
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const method = init.method || 'GET';
-  if (!getActiveApiAccountId()) throw new Error('Choose a demo account first.');
-  if (/^\/(rbac\/|admin\/(market-configs|audit-logs|integrations)|evaluators\/shifts)/.test(path)) {
-    return directoryAction(path, method, init.body) as T;
+async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
+  // Standalone frontend: never call a remote/backend server.
+  const res = await mockHandleRequest(path, init, getStoredToken());
+
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      const errBody = (await res.json()) as { error?: string };
+      if (errBody?.error) message = errBody.error;
+    } catch {
+      // ignore json parse error
+    }
+    throw new Error(message);
   }
+
+  return res;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method || 'GET').toUpperCase();
+  const isAuthenticationRequest = path.startsWith('/auth/');
+  const accountId = getActiveApiAccountId();
+
+  if (!accountId || isAuthenticationRequest) {
+    return (await apiRequest(path, init)).json() as Promise<T>;
+  }
+
   if (path.startsWith('/matching/recommendations/')) {
-    const result = getLocalMatchingRecommendations(path);
-    if (!result) throw new Error('Candidate unavailable.');
-    return result as T;
+    const localRecommendations = getLocalMatchingRecommendations(path);
+    if (localRecommendations !== undefined) return localRecommendations as T;
   }
-  if (method === 'GET') return getOrLoadAccountSnapshot<T>(path);
+
+  if (method === 'GET') {
+    const saved = getAccountSnapshot<T>(path);
+    if (saved !== undefined) return saved;
+    let initialSnapshot = await (await apiRequest(path, init)).json() as T;
+    if (path.startsWith('/admin/audit-logs') && initialSnapshot && typeof initialSnapshot === 'object') {
+      const accountName = getActiveApiAccountName();
+      const response = initialSnapshot as { auditLogs?: AuditLogEntry[] };
+      if (accountName && Array.isArray(response.auditLogs)) {
+        initialSnapshot = { ...response, auditLogs: response.auditLogs.filter((entry) => entry.userName === accountName) } as T;
+      }
+    }
+    // Persist under the path without query so filters share one mock snapshot.
+    saveAccountSnapshot(path.split('?')[0], initialSnapshot);
+    return getAccountSnapshot<T>(path) ?? initialSnapshot;
+  }
 
   // Check conflicts against this account's own copied schedule, not another login's edits.
   if (path.startsWith('/interviews/validate-slot')) {
@@ -89,52 +134,15 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     return (result.valid ? result : { ...result, conflictType: 'INTERVIEW' }) as T;
   }
 
-  if (path.endsWith('/assign')) {
-    const assignment = JSON.parse(String(init.body));
-    assignment.manualMeetingLink ||= demoRoomLink(assignment.meetingPlatform);
-    return saveLocalApiMutation(path, method, JSON.stringify(assignment)) as T;
-  }
   return saveLocalApiMutation(path, method, init.body) as T;
 }
 
 async function getOrLoadAccountSnapshot<T>(path: string): Promise<T> {
-  const [base, query] = path.split('?');
-  const filters = new URLSearchParams(query);
-  const [, collection, id] = base.split('/');
-  if (base === '/evaluators/switch-history/list') return { history: [] } as T;
-  if (base.endsWith('/history')) return { versions: [], actions: [] } as T;
-  const snapshot = getAccountSnapshot<Record<string, Record<string, unknown>[]>>(id ? base : '/' + collection);
-  if (snapshot) {
-    if (collection === 'interviews' || collection === 'transcripts') {
-      snapshot[collection] = snapshot[collection].filter(row => {
-        const q = filters.get('q')?.toLowerCase();
-        return (!q || JSON.stringify(row).toLowerCase().includes(q)) &&
-          ['status', 'clientId', 'platform'].every(key => {
-            const value = filters.get(key);
-            return !value || value === 'All' || row[key === 'platform' ? 'meetingPlatform' : key] === value;
-          });
-      });
-    }
-    if (collection === 'calendar') {
-      const account = demoAccount(getActiveApiAccountId() || '');
-      const evaluatorId = account.evaluatorId || filters.get('evaluatorId');
-      snapshot.events = snapshot.events.filter(event =>
-        (!evaluatorId || event.evaluatorId === evaluatorId) &&
-        ['clientId', 'status', 'availabilityStatus'].every(key => {
-          const value = filters.get(key);
-          return !value || value === 'All' || event[key === 'availabilityStatus' ? 'evaluatorAvailabilityStatus' : key] === value;
-        }) && (!filters.get('date') || String(event.start).startsWith(filters.get('date')!)) &&
-        (!filters.get('skill') || String(event.requiredSkills).toLowerCase().includes(filters.get('skill')!.toLowerCase())));
-      if (account.evaluatorId) return { ...snapshot, scope: 'self', evaluatorId,
-        evaluators: snapshot.evaluators.filter(row => row.id === evaluatorId) } as T;
-    }
-    return snapshot as T;
-  }
-  const list = getAccountSnapshot<Record<string, Record<string, unknown>[]>>('/' + collection);
-  const row = list?.[collection]?.find(item =>
-    (collection === 'transcripts' ? item.interview_id : item.id) === decodeURIComponent(id));
-  if (!row) throw new Error('Record unavailable in this demo.');
-  return { [collection.slice(0, -1)]: row } as T;
+  const saved = getAccountSnapshot<T>(path);
+  if (saved !== undefined) return saved;
+  const response = await (await apiRequest(path)).json() as T;
+  saveAccountSnapshot(path.split('?')[0], response);
+  return getAccountSnapshot<T>(path) ?? response;
 }
 
 function transcriptText(transcript: TranscriptBundleDto): string[] {
@@ -241,6 +249,21 @@ export interface CandidateFileResponse {
   contentType: string;
 }
 
+function getContentDispositionFileName(header: string | null): string {
+  if (!header) return '';
+  const encodedName = header.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1]?.trim();
+  if (encodedName) {
+    try {
+      return decodeURIComponent(encodedName.replace(/^"|"$/g, ''));
+    } catch {
+      return encodedName.replace(/^"|"$/g, '');
+    }
+  }
+  const quotedName = header.match(/filename\s*=\s*"([^"]+)"/i)?.[1];
+  if (quotedName) return quotedName;
+  return header.match(/filename\s*=\s*([^;]+)/i)?.[1]?.trim() || '';
+}
+
 export async function simulateApiCall<T>(payload: T, delayMs = 120): Promise<ApiResponse<T>> {
   await new Promise((resolve) => setTimeout(resolve, delayMs));
   return {
@@ -250,9 +273,7 @@ export async function simulateApiCall<T>(payload: T, delayMs = 120): Promise<Api
   };
 }
 
-export interface SessionUserDto extends Pick<User,
-  'assignedDepartments' | 'assignedTeams' | 'assignedClients' | 'assignedMarkets' |
-  'lastActive' | 'roleDefinitionId' | 'roleName' | 'roleCode'> {
+export interface SessionUserDto {
   id: string;
   name: string;
   email: string;
@@ -264,18 +285,16 @@ export interface SessionUserDto extends Pick<User,
   timezone: string;
   mfaEnabled: boolean;
   evaluatorId: string | null;
-  permissions: PermissionMatrixEntry[];
+  lastActive?: string;
+  permissions?: PermissionMatrixEntry[];
+  assignedMarkets?: string[];
+  assignedDepartments?: string[];
+  assignedTeams?: string[];
+  assignedClients?: string[];
+  roleDefinitionId?: string;
+  roleCode?: string;
+  roleName?: string;
 }
-
-export const authApi = {
-  login: async (identifier: string, password: string) => {
-    if (password !== 'demo1234') throw new Error('Use the demo password shown below.');
-    const user = demoAccount(identifier);
-    return { user, token: user.id, requiresMfa: false };
-  },
-  logout: async () => ({ ok: true }),
-  me: async () => ({ user: demoAccount(getStoredToken() || '') }),
-};
 
 export interface RbacUserDto extends User {
   roleDefinitionId: string;
@@ -285,10 +304,21 @@ export interface RbacUserDto extends User {
 
 export type PermissionOverride = { module: string } & Record<'view' | 'create' | 'edit' | 'approve' | 'exportData', boolean | null>;
 
+export const authApi = {
+  login: (identifier: string, password: string) =>
+    apiFetch<{ user: SessionUserDto; token: string; requiresMfa: boolean }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password }),
+    }),
+  logout: () => apiFetch<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+  me: () => apiFetch<{ user: SessionUserDto }>('/auth/me'),
+};
+
 export const rbacApi = {
   roleAudit: (id: string) =>
     apiFetch<{ entries: Array<{ id: string; userName: string; action: string; timestamp: string }> }>(
-      `/rbac/roles/${encodeURIComponent(id)}/audit`),
+      `/rbac/roles/${encodeURIComponent(id)}/audit`
+    ),
   roles: () => apiFetch<{ roles: RoleDefinition[] }>('/rbac/roles'),
   users: () => apiFetch<{ users: RbacUserDto[] }>('/rbac/users'),
   createUser: (user: {
@@ -329,10 +359,25 @@ export const rbacApi = {
       method: 'PUT',
       body: JSON.stringify({ permissions }),
     }),
-  updateUser: (id: string, patch: Partial<Pick<User,
-    'name' | 'email' | 'username' | 'phone' | 'timezone' | 'active' | 'mfaEnabled'
-    | 'assignedDepartments' | 'assignedTeams' | 'assignedClients' | 'assignedMarkets'
-  >>) =>
+  updateUser: (
+    id: string,
+    patch: Partial<
+      Pick<
+        User,
+        | 'name'
+        | 'email'
+        | 'username'
+        | 'phone'
+        | 'timezone'
+        | 'active'
+        | 'mfaEnabled'
+        | 'assignedDepartments'
+        | 'assignedTeams'
+        | 'assignedClients'
+        | 'assignedMarkets'
+      >
+    >
+  ) =>
     apiFetch<{ user: RbacUserDto }>(`/rbac/users/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
@@ -397,6 +442,21 @@ export const evaluatorsApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  switchHistory: () =>
+    apiFetch<{ history: Array<{
+      id: string;
+      candidateId: string;
+      candidateName: string;
+      interviewId: string;
+      appliedPosition: string;
+      originalEvaluatorId: string;
+      originalEvaluatorName: string;
+      replacementEvaluatorId: string;
+      replacementEvaluatorName: string;
+      reason: string;
+      switchedAt: string;
+      auditDetails: string;
+    }> }>('/evaluators/switch-history/list'),
   addSkillset: (
     id: string,
     payload: { skillName: string; category?: string; experienceYears: number; expertiseLevel: string; isPrimary?: boolean; preferenceRank?: number }
@@ -455,8 +515,6 @@ export const evaluatorsApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  getSwitchHistory: () =>
-    apiFetch<{ history: Array<Record<string, unknown>> }>('/evaluators/switch-history/list'),
 };
 
 export const candidatesApi = {
@@ -469,7 +527,7 @@ export const candidatesApi = {
     if (candidate && typeof candidate.resumeText === 'string' && candidate.resumeText) {
       return `data:text/plain;charset=utf-8,${encodeURIComponent(candidate.resumeText)}`;
     }
-    return '';
+    return `${API_CONFIG.baseUrl.replace(/\/+$/, '')}/candidates/${encodeURIComponent(id)}/resume`;
   },
   resume: async (id: string, fallbackFileName = ''): Promise<CandidateFileResponse> => {
     const snapshot = getAccountSnapshot<{ candidates: Array<Record<string, unknown>> }>(`/candidates`);
@@ -487,7 +545,10 @@ export const candidatesApi = {
       const fileName = String(candidate.resumeName || fallbackFileName || 'resume.txt');
       return { blob: new Blob([candidate.resumeText], { type: 'text/plain;charset=utf-8' }), fileName, contentType: 'text/plain' };
     }
-    throw new Error('No resume is attached to this demo record.');
+    const response = await apiRequest(`/candidates/${encodeURIComponent(id)}/resume`);
+    const fileName = getContentDispositionFileName(response.headers.get('Content-Disposition')) || fallbackFileName || 'mock-resume.txt';
+    const blob = await response.blob();
+    return { blob, fileName, contentType: blob.type || 'text/plain' };
   },
   list: () => apiFetch<{ candidates: CandidateDto[] }>('/candidates'),
   get: (id: string) => apiFetch<{ candidate: CandidateDto }>(`/candidates/${encodeURIComponent(id)}`),
@@ -556,6 +617,92 @@ export const interviewsApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiFetch<{ interviews: InterviewDto[] }>(`/interviews${suffix}`);
   },
+  assignmentHistory: () =>
+    apiFetch<{
+      currentAssignments: EvaluatorCurrentAssignmentDto[];
+      history: EvaluatorAssignmentHistoryDto[];
+    }>('/interviews/assignment-history'),
+  dailyWorkload: (filters?: {
+    range?: string;
+    date?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    timezone?: string;
+    evaluatorId?: string;
+    status?: string;
+    clientId?: string;
+    jobRole?: string;
+    skill?: string;
+    search?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (filters?.range) qs.set('range', filters.range);
+    if (filters?.date) qs.set('date', filters.date);
+    if (filters?.dateFrom) qs.set('dateFrom', filters.dateFrom);
+    if (filters?.dateTo) qs.set('dateTo', filters.dateTo);
+    if (filters?.timezone) qs.set('timezone', filters.timezone);
+    if (filters?.evaluatorId) qs.set('evaluatorId', filters.evaluatorId);
+    if (filters?.status) qs.set('status', filters.status);
+    if (filters?.clientId) qs.set('clientId', filters.clientId);
+    if (filters?.jobRole) qs.set('jobRole', filters.jobRole);
+    if (filters?.skill) qs.set('skill', filters.skill);
+    if (filters?.search) qs.set('search', filters.search);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      timezone: string;
+      rangeLabel: string;
+      dateFrom: string;
+      dateTo: string;
+      dayStartIso: string;
+      dayEndIso: string;
+      summary: {
+        totalActiveEvaluators: number;
+        candidatesScheduledToday: number;
+        interviewsCompletedToday: number;
+        interviewsPendingToday: number;
+        unassignedCandidates: number;
+        evaluatorsAtCapacity: number;
+      };
+      evaluators: Array<{
+        evaluatorId: string;
+        evaluatorName: string;
+        employeeId: string;
+        timezone: string;
+        availabilityStatus: string;
+        maxInterviewsPerDay: number;
+        maxWeeklyLoad: number;
+        currentLoad: number;
+        primarySkills: string[];
+        totalAssignedCandidates: number;
+        assignedNotScheduled: number;
+        scheduledToday: number;
+        completedToday: number;
+        pendingToday: number;
+        inProgressToday: number;
+        upcomingInterviews: number;
+        remainingCapacity: number;
+        atCapacity: boolean;
+        schedule: Array<{
+          interviewId: string;
+          candidateId: string;
+          candidateName: string;
+          clientId: string;
+          clientName: string;
+          appliedPosition: string;
+          requiredExperienceYears: number;
+          interviewStatus: string;
+          scheduledStart: string | null;
+          scheduledEnd: string | null;
+          durationMins: number;
+          timezone: string;
+          completionOutcome: string | null;
+          candidateDecision: string | null;
+          assignmentDate: string | null;
+          localDate: string;
+        }>;
+      }>;
+    }>(`/interviews/daily-workload${suffix}`);
+  },
   get: (id: string) => apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(id)}`),
   validateSlot: (payload: {
     evaluatorId: string;
@@ -575,7 +722,7 @@ export const interviewsApi = {
       startIso: string;
       endIso: string;
       timezone: string;
-      meetingPlatform: MeetingPlatformType;
+      meetingPlatform?: MeetingPlatformType;
       manualMeetingLink?: string;
       isManualOverride?: boolean;
       overrideReason?: string;
@@ -624,14 +771,25 @@ export const interviewsApi = {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
-  requestSwap: (interviewId: string, reason: string) =>
+  requestSwap: (interviewId: string, requestedEvaluatorId: string, reason: string) =>
     apiFetch<{ interview: InterviewDto; swapRequest: { id: string; status: string; reason: string; createdAt: string } }>(
       `/interviews/${encodeURIComponent(interviewId)}/request-swap`,
       {
         method: 'POST',
-        body: JSON.stringify({ reason }),
+        body: JSON.stringify({ reason, requestedEvaluatorId }),
       }
     ),
+  swapRequests: () => apiFetch<{ swapRequests: Array<Record<string, unknown>> }>('/interviews/swap-requests'),
+  resolveSwapRequest: (
+    interviewId: string,
+    requestId: string,
+    status: 'Approved' | 'Declined',
+    adminNotes?: string,
+    replacementEvaluatorId?: string
+  ) =>
+    apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(interviewId)}/swap-requests/${encodeURIComponent(requestId)}/resolve`, {
+      method: 'POST', body: JSON.stringify({ status, adminNotes, replacementEvaluatorId }),
+    }),
   requestReschedule: (interviewId: string, reason?: string) =>
     apiFetch<{ ok: boolean; interview: InterviewDto }>(
       `/interviews/${encodeURIComponent(interviewId)}/request-reschedule`,
@@ -737,11 +895,17 @@ export const transcriptsApi = {
 
 export const feedbackApi = {
   list: () => apiFetch<{ feedback: Array<Record<string, unknown>> }>('/feedback'),
+  saveDraft: (interviewId: string, payload: Record<string, unknown>) =>
+    apiFetch<{ feedback: Record<string, unknown> }>(`/feedback/drafts/${encodeURIComponent(interviewId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   tracking: () => apiFetch<{ tracking: Array<Record<string, unknown>> }>('/feedback/tracking'),
   listSheets: () => apiFetch<{ sheets: Array<Record<string, unknown>> }>('/feedback/sheets/list'),
   sheetHistory: (sheetId: string) => apiFetch<{ versions: Array<Record<string, unknown>>; actions: Array<Record<string, unknown>> }>(`/feedback/sheets/${encodeURIComponent(sheetId)}/history`),
   reviewSheet: (sheetId: string, action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested', comments?: string) =>
     apiFetch<{ ok: boolean }>(`/feedback/sheets/${encodeURIComponent(sheetId)}/review`, { method: 'POST', body: JSON.stringify({ action, comments }) }),
+  forwardSheet: (sheetId: string) => apiFetch<{ ok: boolean; forwardedBy: string; forwardedAt: string }>(`/feedback/sheets/${encodeURIComponent(sheetId)}/forward`, { method: 'POST' }),
   submitSheet: (evaluationId: string, payload: Record<string, unknown>) =>
     apiFetch<{ sheet: Record<string, unknown> }>(`/feedback/sheets/submit/${encodeURIComponent(evaluationId)}`, {
       method: 'POST',
@@ -757,9 +921,45 @@ export const feedbackApi = {
       method: 'POST',
       body: JSON.stringify({ action, comments }),
     }),
+  forward: (feedbackId: string) => apiFetch<{ ok: boolean; forwardedBy: string; forwardedAt: string }>(`/feedback/${encodeURIComponent(feedbackId)}/forward`, { method: 'POST' }),
 };
 
 export const reportApi = {
+  dashboard: (filters?: { range?: string; dateFrom?: string; dateTo?: string }) => {
+    const qs = new URLSearchParams();
+    if (filters?.range) qs.set('range', filters.range);
+    if (filters?.dateFrom) qs.set('dateFrom', filters.dateFrom);
+    if (filters?.dateTo) qs.set('dateTo', filters.dateTo);
+    return apiFetch<{
+      period: { range: string; start: string; end: string };
+      statistics: {
+        totalEvaluators: number;
+        totalCandidatesEvaluated: number;
+        totalEvaluationsCompleted: number;
+        pendingEvaluations: number;
+        evaluationsThisMonth: number;
+        reportsGenerated: number;
+        rejectedCandidates: number;
+      };
+      evaluatorPerformance: Array<{
+        evaluatorId: string;
+        evaluatorName: string;
+        employeeId: string;
+        assignedCandidates: number;
+        completedEvaluations: number;
+        pendingEvaluations: number;
+        rejectedCandidates: number;
+        lastEvaluationDate: string;
+        summaryByDay: Array<{ period: string; count: number }>;
+        summaryByMonth: Array<{ period: string; count: number }>;
+        summaryByYear: Array<{ period: string; count: number }>;
+      }>;
+    }>(`/reports/dashboard${qs.toString() ? `?${qs}` : ''}`);
+  },
+  generateForwardable: (payload: { type: 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback'; title: string; filters?: Record<string, unknown> }) =>
+    apiFetch<{ report: Record<string, unknown> }>('/reports/generate-forwardable', { method: 'POST', body: JSON.stringify(payload) }),
+  forwardable: () => apiFetch<{ reports: Array<Record<string, unknown>> }>('/reports/forwardable'),
+  forwardGenerated: (reportId: string) => apiFetch<{ ok: boolean; forwardedBy: string; forwardedAt: string }>(`/reports/forwardable/${encodeURIComponent(reportId)}/forward`, { method: 'POST' }),
   downloadExcel: async (
     type: 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback',
     filters?: Record<string, string>
@@ -797,10 +997,13 @@ export const clientsApi = {
 
 export const adminApi = {
   marketConfigs: () => apiFetch<{ configs: MarketBillingConfig[] }>('/admin/market-configs'),
-  updateMarketConfig: (id: string, config: Pick<MarketBillingConfig,
-    'standardRate' | 'seniorRate' | 'slaHours' | 'billingCycleDay' | 'defaultTimezone'>) =>
+  updateMarketConfig: (
+    id: string,
+    config: Pick<MarketBillingConfig, 'standardRate' | 'seniorRate' | 'slaHours' | 'billingCycleDay' | 'defaultTimezone'>
+  ) =>
     apiFetch<{ config: MarketBillingConfig }>(`/admin/market-configs/${encodeURIComponent(id)}`, {
-      method: 'PUT', body: JSON.stringify(config),
+      method: 'PUT',
+      body: JSON.stringify(config),
     }),
   deleteMarketConfig: (id: string) =>
     apiFetch<{ config: null }>(`/admin/market-configs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -816,20 +1019,32 @@ export const adminApi = {
     apiFetch<{ config: SchedulingConfigDto }>('/admin/config', { method: 'PUT', body: JSON.stringify(payload) }),
   addMeetingApp: (name: string, template: string) =>
     apiFetch<{ ok: boolean }>('/admin/integrations/apps', {
-      method: 'POST', body: JSON.stringify({ name, template }),
+      method: 'POST',
+      body: JSON.stringify({ name, template }),
     }),
   connectMeetingApp: (name: string, enabled: boolean) =>
-    apiFetch<{ ok: boolean }>('/admin/integrations/apps/' + encodeURIComponent(name), {
-      method: 'PUT', body: JSON.stringify({ enabled }),
+    apiFetch<{ ok: boolean }>(`/admin/integrations/apps/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
     }),
   getIntegrationsStatus: () =>
     apiFetch<{
       meetingPlatforms: Array<{
         platform: MeetingPlatformType;
-        custom: boolean;
-        disabled: boolean;
+        custom?: boolean;
+        disabled?: boolean;
         configured: boolean;
+        requiredEnvVars?: string[];
+        missingEnvVars?: string[];
         requiredScopes: string[];
+        oauthFlow?: string;
+      }>;
+      sttProviders?: Array<{
+        provider: string;
+        label: string;
+        configured: boolean;
+        requiredEnvVars: string[];
+        missingEnvVars: string[];
       }>;
     }>('/admin/integrations/status'),
   getSkillsMaster: () =>

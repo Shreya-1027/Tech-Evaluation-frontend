@@ -137,6 +137,27 @@ function buildStoredZip(entries: Array<{ name: string; data: Uint8Array }>): Uin
   return out;
 }
 
+export function buildWordDocxBytes(title: string, paragraphs: string[]): Uint8Array {
+  const enc = new TextEncoder();
+  const xml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  const paragraph = (value: string, bold = false) => `<w:p><w:r>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${xml(value)}</w:t></w:r></w:p>`;
+  const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraph(title, true)}${paragraphs.map((line) => paragraph(line)).join('')}<w:sectPr/></w:body></w:document>`;
+  const types = `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
+  const relationships = `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  return buildStoredZip([
+    { name: '[Content_Types].xml', data: enc.encode(types) },
+    { name: '_rels/.rels', data: enc.encode(relationships) },
+    { name: 'word/document.xml', data: enc.encode(document) },
+  ]);
+}
+
+export function downloadWordDocx(bytes: Uint8Array, filename: string): void {
+  const copy = new Uint8Array(bytes.byteLength); copy.set(bytes);
+  const url = URL.createObjectURL(new Blob([copy], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+  const anchor = document.createElement('a'); anchor.href = url; anchor.download = filename.toLowerCase().endsWith('.docx') ? filename : `${filename}.docx`;
+  anchor.click(); URL.revokeObjectURL(url);
+}
+
 export interface PreparedExcelImage {
   name: string;
   extension: 'png' | 'jpeg';
@@ -228,6 +249,12 @@ export function buildEvaluationSheetXlsxBytes({
   evaluationDate,
   rows,
   preparedImages = [],
+  overallRating,
+  recommendation,
+  strengths,
+  areasOfImprovement,
+  additionalComments,
+  submittedBy,
 }: {
   candidateName: string;
   evaluationId: string;
@@ -235,6 +262,12 @@ export function buildEvaluationSheetXlsxBytes({
   evaluationDate: string;
   rows: TechEvaluationSheetCriterion[];
   preparedImages?: PreparedExcelImage[];
+  overallRating?: number;
+  recommendation?: string;
+  strengths?: string;
+  areasOfImprovement?: string;
+  additionalComments?: string;
+  submittedBy?: string;
 }): Uint8Array {
   const encoder = new TextEncoder();
   const sheetRowsXml: string[] = [];
@@ -329,6 +362,21 @@ export function buildEvaluationSheetXlsxBytes({
       const rowsSpanned = Math.ceil(displayH / 20) + 2;
       currentRow += rowsSpanned;
     });
+  }
+
+  const reportDetails: Array<[string, string]> = [
+    ['Overall Rating', overallRating === undefined ? '' : `${overallRating} / 5`],
+    ['Recommendation', recommendation || ''],
+    ['Strengths', strengths || ''],
+    ['Weaknesses / Areas of Improvement', areasOfImprovement || ''],
+    ['Additional Comments', additionalComments || ''],
+    ['Submitted By', submittedBy || ''],
+  ];
+  for (const [label, value] of reportDetails) {
+    if (!value) continue;
+    currentRow += 1;
+    sheetRowsXml.push(`<row r="${currentRow}" ht="24" customHeight="1">${strCell(`A${currentRow}`, `${label}: ${value}`, 7)}${emptyCell(`B${currentRow}`, 7)}${emptyCell(`C${currentRow}`, 7)}${emptyCell(`D${currentRow}`, 7)}</row>`);
+    mergeRefs.push(`A${currentRow}:D${currentRow}`);
   }
 
   const hasDrawings = imageAnchors.length > 0;
@@ -501,6 +549,12 @@ export async function exportEvaluationSheetToExcel({
   evaluationDate,
   rows,
   images = [],
+  overallRating,
+  recommendation,
+  strengths,
+  areasOfImprovement,
+  additionalComments,
+  submittedBy,
 }: {
   candidateName: string;
   evaluationId: string;
@@ -508,6 +562,12 @@ export async function exportEvaluationSheetToExcel({
   evaluationDate: string;
   rows: TechEvaluationSheetCriterion[];
   images?: TechEvaluationSheetImage[];
+  overallRating?: number;
+  recommendation?: string;
+  strengths?: string;
+  areasOfImprovement?: string;
+  additionalComments?: string;
+  submittedBy?: string;
 }): Promise<void> {
   const prepared = (await Promise.all(images.map((img) => prepareImageForExcel(img)))).filter(
     (item): item is PreparedExcelImage => Boolean(item)
@@ -520,6 +580,12 @@ export async function exportEvaluationSheetToExcel({
     evaluationDate,
     rows,
     preparedImages: prepared,
+    overallRating,
+    recommendation,
+    strengths,
+    areasOfImprovement,
+    additionalComments,
+    submittedBy,
   });
 
   const safeName = candidateName.trim().replace(/[^a-z0-9_-]+/gi, '_') || 'candidate';
@@ -534,4 +600,43 @@ export async function exportEvaluationSheetToExcel({
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+export function buildEvaluationSheetDocxBytes(params: {
+  candidateName: string; evaluationId: string; skills: string; evaluationDate: string;
+  overallRating: number; rows: TechEvaluationSheetCriterion[]; recommendation?: string;
+  strengths?: string; areasOfImprovement?: string; additionalComments?: string; submittedBy?: string;
+}): Uint8Array {
+  const enc = new TextEncoder();
+  const xml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  const paragraph = (value: string, bold = false) => `<w:p><w:r>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${xml(value)}</w:t></w:r></w:p>`;
+  const body = [
+    paragraph('TECHNICAL EVALUATION SHEET', true),
+    paragraph(`Candidate: ${params.candidateName}`),
+    paragraph(`Evaluation ID: ${params.evaluationId} | Date: ${params.evaluationDate}`),
+    paragraph(`Technical criteria: ${params.skills || '—'}`),
+    paragraph(`Submitted by: ${params.submittedBy || 'Evaluator'}`),
+    paragraph('Evaluation Criteria and Observations', true),
+    ...params.rows.flatMap((row, index) => [paragraph(`${index + 1}. ${row.criterion} | Rating: ${row.rating ?? '—'} / 5`, true), paragraph(`Observation: ${row.remarks || '—'}`)]),
+    paragraph(`Overall score: ${params.overallRating} / 5`, true),
+    paragraph(`Recommendation: ${params.recommendation || '—'}`),
+    paragraph(`Strengths: ${params.strengths || '—'}`),
+    paragraph(`Weaknesses / areas to improve: ${params.areasOfImprovement || '—'}`),
+    paragraph(`Additional comments: ${params.additionalComments || '—'}`),
+  ].join('');
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr/></w:body></w:document>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  return buildStoredZip([
+    { name: '[Content_Types].xml', data: enc.encode(contentTypes) },
+    { name: '_rels/.rels', data: enc.encode(rels) },
+    { name: 'word/document.xml', data: enc.encode(documentXml) },
+  ]);
+}
+
+export function downloadEvaluationSheetDocx(bytes: Uint8Array, filename: string): void {
+  const data = new Uint8Array(bytes.byteLength); data.set(bytes);
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+  const link = document.createElement('a'); link.href = url; link.download = filename.toLowerCase().endsWith('.docx') ? filename : `${filename}.docx`;
+  link.click(); URL.revokeObjectURL(url);
 }

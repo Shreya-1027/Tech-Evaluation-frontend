@@ -191,6 +191,11 @@ export function buildEvaluationSheetPdfBytes(params: {
   overallRating: number;
   rows: TechEvaluationSheetCriterion[];
   images?: TechEvaluationSheetImage[];
+  recommendation?: string;
+  strengths?: string;
+  areasOfImprovement?: string;
+  additionalComments?: string;
+  submittedBy?: string;
 }): Uint8Array {
   const lines: PdfLine[] = [
     { text: 'TECHNICAL EVALUATION SHEET', bold: true, size: 14 },
@@ -223,6 +228,11 @@ export function buildEvaluationSheetPdfBytes(params: {
 
   lines.push({ text: '--------------------------------------------------------------------------------', size: 9 });
   lines.push({ text: `Calculated Overall Rating: ${params.overallRating} / 5.0`, bold: true, size: 11 });
+  if (params.recommendation) lines.push({ text: `Recommendation: ${params.recommendation}`, size: 10 });
+  if (params.strengths) lines.push({ text: `Strengths: ${params.strengths}`, size: 9.5 });
+  if (params.areasOfImprovement) lines.push({ text: `Weaknesses / Areas of Improvement: ${params.areasOfImprovement}`, size: 9.5 });
+  if (params.additionalComments) lines.push({ text: `Additional Comments: ${params.additionalComments}`, size: 9.5 });
+  if (params.submittedBy) lines.push({ text: `Submitted By: ${params.submittedBy}`, size: 9 });
 
   if (params.images && params.images.length > 0) {
     lines.push({ text: '', size: 8 });

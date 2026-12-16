@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Autocomplete,
@@ -25,7 +25,7 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -42,6 +42,8 @@ import {
 import {
   createDefaultEvaluationSheetRows,
   exportEvaluationSheetToExcel,
+  buildEvaluationSheetDocxBytes,
+  downloadEvaluationSheetDocx,
   isEvaluationSheetComplete,
 } from '../../utils/evaluationSheet';
 import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
@@ -49,6 +51,7 @@ import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
 import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { feedbackApi } from '../../services/apiClient';
+import { ExportMenu } from '../../components/ExportMenu';
 
 export const TechEvaluationSheetPage: React.FC = () => {
   const { currentUser } = useAuth();
@@ -60,14 +63,23 @@ export const TechEvaluationSheetPage: React.FC = () => {
     syncBackendInterviews,
   } = useAppState();
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const isTechAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
-  const canViewSharedSheets = isTechAdmin || isRecruiter;
+  const adminBlankMode = isTechAdmin && searchParams.get('mode') === 'admin-blank';
+  const canViewSharedSheets = (isTechAdmin || isRecruiter) && !adminBlankMode;
   const myEvaluator = evaluators.find((evaluator) => evaluator.userId === currentUser?.id);
 
+  // Admin blank form-filling belongs inside Interviews — redirect legacy deep links.
   useEffect(() => {
-    if (currentUser?.role !== UserRole.EVALUATOR) return;
+    if (!adminBlankMode) return;
+    const evalId = searchParams.get('evalId');
+    navigate(evalId ? `/interviews?id=${encodeURIComponent(evalId)}` : '/interviews', { replace: true });
+  }, [adminBlankMode, navigate, searchParams]);
+
+  useEffect(() => {
+    if (![UserRole.EVALUATOR, UserRole.EVALUATOR_ADMIN].includes(currentUser?.role as UserRole)) return;
     interviewsApi
       .list()
       .then((res) => syncBackendInterviews(res.interviews))
@@ -78,11 +90,10 @@ export const TechEvaluationSheetPage: React.FC = () => {
     () =>
       evaluations.filter(
         (evaluation) =>
-          myEvaluator &&
-          evaluation.evaluatorId === myEvaluator.id &&
+          (isTechAdmin ? Boolean(evaluation.evaluatorId) : myEvaluator && evaluation.evaluatorId === myEvaluator.id) &&
           evaluation.status !== 'Cancelled'
       ),
-    [evaluations, myEvaluator]
+    [evaluations, myEvaluator, isTechAdmin]
   );
   const [selectedEvalId, setSelectedEvalId] = useState('');
   const [criteria, setCriteria] = useState<TechEvaluationSheetCriterion[]>(() =>
@@ -91,44 +102,52 @@ export const TechEvaluationSheetPage: React.FC = () => {
   const [images, setImages] = useState<TechEvaluationSheetImage[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<TechEvaluationSheetRecord | null>(null);
   const [submittedSheetsFromBackend, setSubmittedSheetsFromBackend] = useState<TechEvaluationSheetRecord[]>([]);
+  const [conclusion, setConclusion] = useState<'Fit' | 'Borderline Fit' | 'Not Fit'>('Fit');
+  const [strengths, setStrengths] = useState('');
+  const [areasOfImprovement, setAreasOfImprovement] = useState('');
+  const [additionalComments, setAdditionalComments] = useState('');
   const sheetEditorRef = useRef<HTMLDivElement | null>(null);
   const appliedParamRef = useRef<string | null>(null);
   const [sheetPage, setSheetPage] = useState(0);
   const [sheetRowsPerPage, setSheetRowsPerPage] = useState(10);
 
+  const refreshSubmittedSheets = useCallback(async () => {
+    if (!isTechAdmin && !isRecruiter) return;
+    const res = await feedbackApi.listSheets();
+    const mapped = (res.sheets || [])
+      .filter((sheet) => String(sheet.status) === 'Submitted' || (isTechAdmin && String(sheet.status) === 'Draft'))
+      .map((sheet): TechEvaluationSheetRecord => ({
+        id: String(sheet.id || sheet.evaluation_id || ''),
+        evaluationId: String(sheet.evaluation_id || sheet.evaluationId || ''),
+        candidateId: String(sheet.candidate_id || sheet.candidateId || ''),
+        candidateName: String(sheet.candidate_name || sheet.candidateName || ''),
+        evaluatorId: String(sheet.evaluator_id || sheet.evaluatorId || ''),
+        evaluatorName: String(sheet.evaluator_name || sheet.evaluatorName || ''),
+        department: String(sheet.department || 'Backend Engineering'),
+        market: (sheet.market as TechEvaluationSheetRecord['market']) || 'Domestic',
+        clientName: String(sheet.client_name || sheet.clientName || ''),
+        skills: Array.isArray(sheet.skills) ? sheet.skills as string[] : [],
+        evaluationDate: String(sheet.evaluation_date || sheet.scheduled_start || sheet.updated_at || ''),
+        criteria: Array.isArray(sheet.criteria) ? sheet.criteria as TechEvaluationSheetCriterion[] : [],
+        images: Array.isArray(sheet.images) ? sheet.images as TechEvaluationSheetImage[] : [],
+        overallRating: Number(sheet.overall_rating || sheet.overallRating || 0),
+        status: String(sheet.status) === 'Draft' ? 'Draft' : 'Submitted',
+        reportStatus: String(sheet.reportStatus || sheet.status || 'Submitted'),
+        updatedAt: String(sheet.updated_at || sheet.updatedAt || ''),
+        submittedAt: sheet.submitted_at ? String(sheet.submitted_at) : undefined,
+        submittedBy: sheet.submitted_by ? String(sheet.submitted_by) : undefined,
+        finalRecommendation: String(sheet.finalRecommendation || ''),
+        strengths: String(sheet.strengths || ''),
+        areasOfImprovement: String(sheet.areasOfImprovement || ''),
+        additionalComments: String(sheet.additionalComments || ''),
+      }));
+    setSubmittedSheetsFromBackend(mapped);
+  }, [isTechAdmin, isRecruiter]);
+
   useEffect(() => {
-    if (!canViewSharedSheets) return;
-    feedbackApi
-      .listSheets()
-      .then((res) => {
-        const mapped = (res.sheets || [])
-          .filter((s) => String(s.status) === 'Submitted')
-          .map((s): TechEvaluationSheetRecord => {
-            const crit = Array.isArray(s.criteria) ? (s.criteria as TechEvaluationSheetCriterion[]) : [];
-            return {
-              id: String(s.id || s.evaluation_id || ''),
-              evaluationId: String(s.evaluation_id || s.evaluationId || ''),
-              candidateId: String(s.candidate_id || s.candidateId || ''),
-              candidateName: String(s.candidate_name || s.candidateName || ''),
-              evaluatorId: String(s.evaluator_id || s.evaluatorId || ''),
-              evaluatorName: String(s.evaluator_name || s.evaluatorName || ''),
-              department: String(s.department || 'Backend Engineering'),
-              market: (s.market as TechEvaluationSheetRecord['market']) || 'Domestic',
-              clientName: String(s.client_name || s.clientName || ''),
-              skills: Array.isArray(s.skills) ? (s.skills as string[]) : [],
-              evaluationDate: String(s.evaluation_date || s.scheduled_start || s.updated_at || ''),
-              criteria: crit,
-              images: Array.isArray(s.images) ? (s.images as TechEvaluationSheetImage[]) : [],
-              overallRating: Number(s.overall_rating || s.overallRating || 0),
-              status: 'Submitted',
-              updatedAt: String(s.updated_at || s.updatedAt || ''),
-              submittedAt: s.submitted_at ? String(s.submitted_at) : undefined,
-            };
-          });
-        setSubmittedSheetsFromBackend(mapped);
-      })
-      .catch(() => {});
-  }, [canViewSharedSheets]);
+    if (!isTechAdmin && !isRecruiter) return;
+    void refreshSubmittedSheets().catch(() => {});
+  }, [isTechAdmin, isRecruiter, refreshSubmittedSheets]);
 
   const interviewedEvaluations = useMemo(
     () =>
@@ -173,8 +192,12 @@ export const TechEvaluationSheetPage: React.FC = () => {
 
   const handleSelectEvaluation = (id: string, shouldScroll = false) => {
     setSelectedEvalId(id);
-    if (searchParams.get('evalId')) {
-      setSearchParams({}, { replace: true });
+    if (searchParams.get('evalId') || searchParams.get('mode')) {
+      if (adminBlankMode) {
+        setSearchParams({ evalId: id, mode: 'admin-blank' }, { replace: true });
+      } else {
+        setSearchParams({}, { replace: true });
+      }
     }
     if (shouldScroll) {
       sheetEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -185,9 +208,19 @@ export const TechEvaluationSheetPage: React.FC = () => {
   const savedSheet = techEvaluationSheets.find((sheet) => sheet.evaluationId === selectedEvalId);
 
   useEffect(() => {
+    if (adminBlankMode) {
+      // Admin blank form: template criteria only — never copy another evaluator's submitted sheet.
+      setCriteria(createDefaultEvaluationSheetRows());
+      setImages([]);
+      setConclusion('Fit');
+      setStrengths('');
+      setAreasOfImprovement('');
+      setAdditionalComments('');
+      return;
+    }
     setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
     setImages(savedSheet?.images || []);
-  }, [selectedEvalId, savedSheet]);
+  }, [selectedEvalId, savedSheet, adminBlankMode]);
 
   const ratedCriteria = criteria.filter(
     (criterion) => criterion.criterion.trim() && criterion.rating !== null
@@ -234,13 +267,43 @@ export const TechEvaluationSheetPage: React.FC = () => {
       evaluationDate: formatDateOnly(sheet.evaluationDate),
       rows: check.filledRows,
       images: sheet.images || [],
+      overallRating: sheet.overallRating,
+      recommendation: sheet.finalRecommendation,
+      strengths: sheet.strengths,
+      areasOfImprovement: sheet.areasOfImprovement,
+      additionalComments: sheet.additionalComments,
+      submittedBy: sheet.submittedBy || sheet.evaluatorName,
     });
     showToast(`Exported evaluation sheet for ${sheet.candidateName}`, 'success');
   };
 
+  const downloadSheetAsPdf = (sheet: TechEvaluationSheetRecord) => {
+    const check = isEvaluationSheetComplete(sheet.criteria);
+    if (!check.complete) { showToast('Incomplete evaluation sheets cannot be exported.', 'error'); return; }
+    const bytes = buildEvaluationSheetPdfBytes({ candidateName: sheet.candidateName, evaluationId: sheet.evaluationId, skills: sheet.skills.join(', '), evaluationDate: formatDateOnly(sheet.evaluationDate), overallRating: sheet.overallRating, rows: check.filledRows, images: sheet.images || [], recommendation: sheet.finalRecommendation, strengths: sheet.strengths, areasOfImprovement: sheet.areasOfImprovement, additionalComments: sheet.additionalComments, submittedBy: sheet.submittedBy || sheet.evaluatorName });
+    triggerPdfDownload(bytes, `${sheet.candidateName.replace(/\s+/g, '_')}_${sheet.evaluationId}_evaluation_sheet.pdf`);
+  };
+
+  const downloadSheetAsDocx = (sheet: TechEvaluationSheetRecord) => {
+    const check = isEvaluationSheetComplete(sheet.criteria);
+    if (!check.complete) { showToast('Incomplete evaluation sheets cannot be exported.', 'error'); return; }
+    const bytes = buildEvaluationSheetDocxBytes({ candidateName: sheet.candidateName, evaluationId: sheet.evaluationId, skills: sheet.skills.join(', '), evaluationDate: formatDateOnly(sheet.evaluationDate), overallRating: sheet.overallRating, rows: check.filledRows, recommendation: sheet.finalRecommendation, strengths: sheet.strengths, areasOfImprovement: sheet.areasOfImprovement, additionalComments: sheet.additionalComments, submittedBy: sheet.submittedBy || sheet.evaluatorName });
+    downloadEvaluationSheetDocx(bytes, `${sheet.candidateName.replace(/\s+/g, '_')}_${sheet.evaluationId}_evaluation_sheet.docx`);
+  };
+
+  const handleSharedSheetExport = (sheet: TechEvaluationSheetRecord, format: 'xlsx' | 'pdf' | 'docx') => {
+    if (format === 'xlsx') return exportSheet(sheet);
+    if (format === 'pdf') return downloadSheetAsPdf(sheet);
+    return downloadSheetAsDocx(sheet);
+  };
+
+  if (adminBlankMode) {
+    return null;
+  }
+
   if (canViewSharedSheets) {
     // Only completed & submitted sheets are shared with Tech Evaluator Admin and Recruiter
-    const stateSubmittedSheets = techEvaluationSheets.filter((sheet) => sheet.status === 'Submitted');
+    const stateSubmittedSheets = techEvaluationSheets.filter((sheet) => sheet.status === 'Submitted' || (isTechAdmin && sheet.status === 'Draft'));
     const scopedSheetsById = new Map<string, TechEvaluationSheetRecord>();
     stateSubmittedSheets.forEach((sheet) => scopedSheetsById.set(sheet.id, sheet));
     submittedSheetsFromBackend.forEach((sheet) => scopedSheetsById.set(sheet.id, sheet));
@@ -274,8 +337,8 @@ export const TechEvaluationSheetPage: React.FC = () => {
       },
       {
         id: 'evaluator',
-        label: 'Evaluator',
-        render: (sheet) => <Typography variant="caption">{sheet.evaluatorName}</Typography>,
+        label: isTechAdmin ? 'Submitted By' : 'Evaluator',
+        render: (sheet) => <Typography variant="caption">{isTechAdmin ? sheet.submittedBy || sheet.evaluatorName : sheet.evaluatorName}</Typography>,
       },
       {
         id: 'rating',
@@ -298,7 +361,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
       {
         id: 'status',
         label: 'Status',
-        render: (sheet) => <StatusBadge status={sheet.status} />,
+        render: (sheet) => <StatusBadge status={sheet.reportStatus || sheet.status} />,
       },
       {
         id: 'actions',
@@ -309,9 +372,13 @@ export const TechEvaluationSheetPage: React.FC = () => {
             <Button size="small" variant="outlined" onClick={() => setSelectedSheet(sheet)}>
               View Sheet
             </Button>
-            <Button size="small" variant="contained" onClick={() => exportSheet(sheet)}>
-              Export Excel
-            </Button>
+            {isTechAdmin ? (
+              <ExportMenu onExport={(format) => handleSharedSheetExport(sheet, format)} />
+            ) : (
+              <Button size="small" variant="contained" onClick={() => exportSheet(sheet)}>
+                Export Excel
+              </Button>
+            )}
           </Box>
         ),
       },
@@ -336,13 +403,16 @@ export const TechEvaluationSheetPage: React.FC = () => {
           searchFilter={(sheet, query) =>
             sheet.candidateName.toLowerCase().includes(query) ||
             sheet.evaluatorName.toLowerCase().includes(query) ||
+            String(sheet.submittedBy || '').toLowerCase().includes(query) ||
             sheet.id.toLowerCase().includes(query)
           }
         />
 
-        <Box sx={{ mt: 3 }}>
-          <SubmittedEvaluationOutputs showSheets={false} />
-        </Box>
+        {isRecruiter && (
+          <Box sx={{ mt: 3 }}>
+            <SubmittedEvaluationOutputs showSheets={false} />
+          </Box>
+        )}
 
         <Dialog
           open={Boolean(selectedSheet)}
@@ -357,7 +427,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
                   Technical Evaluation Sheet — {selectedSheet.candidateName}
                 </Typography>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-                  {selectedSheet.evaluationId} · Evaluator: {selectedSheet.evaluatorName}
+                  {selectedSheet.evaluationId} · {isTechAdmin ? 'Submitted by' : 'Evaluator'}: {isTechAdmin ? selectedSheet.submittedBy || selectedSheet.evaluatorName : selectedSheet.evaluatorName} · Status: {selectedSheet.reportStatus || selectedSheet.status}
                 </Typography>
               </DialogTitle>
               <Divider />
@@ -375,7 +445,15 @@ export const TechEvaluationSheetPage: React.FC = () => {
               </DialogContent>
               <DialogActions sx={{ px: 3, pb: 2.5 }}>
                 <Button onClick={() => setSelectedSheet(null)}>Close</Button>
-                <Button variant="contained" onClick={() => exportSheet(selectedSheet)}>Export Excel</Button>
+                {isTechAdmin ? (
+                  <ExportMenu onExport={(format) => handleSharedSheetExport(selectedSheet, format)} />
+                ) : (
+                  <>
+                    <Button variant="outlined" onClick={() => void exportSheet(selectedSheet)}>Excel</Button>
+                    <Button variant="outlined" onClick={() => downloadSheetAsPdf(selectedSheet)}>PDF</Button>
+                    <Button variant="contained" onClick={() => downloadSheetAsDocx(selectedSheet)}>Word</Button>
+                  </>
+                )}
               </DialogActions>
             </>
           )}
@@ -396,35 +474,47 @@ export const TechEvaluationSheetPage: React.FC = () => {
       );
       return;
     }
-    saveTechEvaluationSheet(selectedEvaluation.id, criteria, images, asDraft);
-    await feedbackApi.submitSheet(selectedEvaluation.id, {
-      status: asDraft ? 'Draft' : 'Submitted',
-      criteria,
-      images: images.map((image) => ({ name: image.name, type: image.type })),
-    }).catch((err) => {
-      showToast(err instanceof Error ? err.message : 'Failed to save technical evaluation sheet', 'error');
-    });
-    if (!asDraft) {
-      const derivedConclusion = overallRating >= 3.5 ? 'Fit' : overallRating >= 2.5 ? 'Borderline Fit' : 'Not Fit';
-      await feedbackApi.submit(selectedEvaluation.id, {
-        overallRating,
-        recommendation: derivedConclusion,
-        conclusion: derivedConclusion,
-        ratings: ratedCriteria.map((criterion) => ({
-          skillName: criterion.criterion,
-          rating: criterion.rating,
-          remarks: criterion.remarks,
-        })),
-      }).catch((err) => {
-        showToast(err instanceof Error ? err.message : 'Failed to submit evaluation report', 'error');
+    try {
+      await feedbackApi.submitSheet(selectedEvaluation.id, {
+        status: asDraft ? 'Draft' : 'Submitted',
+        criteria,
+        images: images.map((image) => ({ name: image.name, type: image.type })),
       });
+      // Evaluators still co-submit feedback from the sheet. Admin sheet submissions stay separate.
+      if (!asDraft && !isTechAdmin) {
+        await feedbackApi.submit(selectedEvaluation.id, {
+          overallRating,
+          recommendation: conclusion,
+          strengths,
+          areasOfImprovement,
+          additionalComments,
+          conclusion,
+          ratings: ratedCriteria.map((criterion) => ({
+            skillName: criterion.criterion,
+            rating: Number(criterion.rating),
+            remarks: criterion.remarks,
+          })),
+        });
+      }
+      if (isTechAdmin) await refreshSubmittedSheets();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to submit evaluation data', 'error');
+      return;
+    }
+    if (!adminBlankMode) {
+      saveTechEvaluationSheet(selectedEvaluation.id, criteria, images, asDraft);
     }
     showToast(
       asDraft
         ? 'Tech evaluation sheet saved as draft (not shared until completed & submitted)'
-        : 'Tech evaluation sheet submitted to Technical Evaluator Admin and Recruiter',
+        : adminBlankMode
+          ? 'Admin evaluation sheet submitted — available in Evaluation Sheet Review & Approval'
+          : 'Tech evaluation sheet submitted to Technical Evaluator Admin and Recruiter',
       asDraft ? 'info' : 'success'
     );
+    if (!asDraft && adminBlankMode) {
+      navigate('/feedback-review');
+    }
   };
 
   const handleEvaluatorExport = async () => {
@@ -443,6 +533,12 @@ export const TechEvaluationSheetPage: React.FC = () => {
       evaluationDate: formatDateOnly(selectedEvaluation.scheduledStart || selectedEvaluation.requestedAt),
       rows: completenessCheck.filledRows,
       images,
+      overallRating,
+      recommendation: conclusion,
+      strengths,
+      areasOfImprovement,
+      additionalComments,
+      submittedBy: currentUser?.name,
     });
     showToast('Tech evaluation sheet exported to Excel (.xlsx)', 'success');
   };
@@ -470,9 +566,23 @@ export const TechEvaluationSheetPage: React.FC = () => {
     showToast('Tech evaluation sheet downloaded as PDF', 'success');
   };
 
+  const handleEvaluatorDownloadDocx = () => {
+    if (!selectedEvaluation || !completenessCheck.complete) return;
+    const bytes = buildEvaluationSheetDocxBytes({ candidateName: selectedEvaluation.candidateName, evaluationId: selectedEvaluation.id, skills: selectedEvaluation.requiredSkills.join(', '), evaluationDate: formatDateOnly(selectedEvaluation.scheduledStart || selectedEvaluation.requestedAt), overallRating, rows: completenessCheck.filledRows, recommendation: conclusion, strengths, areasOfImprovement, additionalComments, submittedBy: currentUser?.name });
+    downloadEvaluationSheetDocx(bytes, `${selectedEvaluation.candidateName.replace(/\s+/g, '_')}_${selectedEvaluation.id}_evaluation_sheet.docx`);
+  };
+
   const handleCancelSheet = () => {
-    setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
-    setImages(savedSheet?.images || []);
+    if (adminBlankMode) {
+      setCriteria(createDefaultEvaluationSheetRows());
+      setImages([]);
+      setStrengths('');
+      setAreasOfImprovement('');
+      setAdditionalComments('');
+    } else {
+      setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
+      setImages(savedSheet?.images || []);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
     showToast('Cancelled — unsaved changes discarded', 'info');
   };
@@ -481,12 +591,20 @@ export const TechEvaluationSheetPage: React.FC = () => {
     <PageTransition>
       <Box sx={{ mb: 3 }}>
         <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-          Tech Evaluation Sheet
+          {adminBlankMode ? 'Technical Evaluation Sheet' : 'Tech Evaluation Sheet'}
         </Typography>
         <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-          View evaluation sheets across all interviewed candidates, fill ratings, export Excel, or download PDF.
+          {adminBlankMode
+            ? 'Blank editable evaluation sheet for Admin. Candidate and interview details are prefilled; ratings and remarks start empty.'
+            : 'View evaluation sheets across all interviewed candidates, fill ratings, export Excel, or download PDF.'}
         </Typography>
       </Box>
+
+      {adminBlankMode && (
+        <Alert severity="info" sx={{ mb: 2.5, borderRadius: '8px' }}>
+          This is a fresh Admin evaluation. Existing evaluator sheet data is not loaded into this form.
+        </Alert>
+      )}
 
       {/* All Interviewed Candidates Tech Evaluation Sheets Overview */}
       <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
@@ -564,6 +682,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
                                     overallRating: sheet.overallRating,
                                     rows: check.filledRows,
                                     images: sheet.images || [],
+                                    recommendation: sheet.finalRecommendation,
+                                    strengths: sheet.strengths,
+                                    areasOfImprovement: sheet.areasOfImprovement,
+                                    additionalComments: sheet.additionalComments,
+                                    submittedBy: sheet.submittedBy || sheet.evaluatorName,
                                   });
                                   triggerPdfDownload(
                                     bytes,
@@ -580,7 +703,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
                             variant={isSelected ? 'contained' : 'outlined'}
                             onClick={() => handleSelectEvaluation(ev.id, true)}
                           >
-                            {sheet ? 'View' : 'Fill Sheet'}
+                            {sheet ? 'View / Edit' : 'Fill Sheet'}
                           </Button>
                         </Box>
                       </TableCell>
@@ -641,7 +764,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
           <>
             {savedSheet?.status === 'Submitted' && (
               <Alert severity="info" sx={{ mb: 2 }}>
-                This technical evaluation sheet has been submitted (view only). You can export Excel or download PDF below.
+                This technical evaluation sheet has been submitted (view only). You can export Excel, PDF, or Word below.
               </Alert>
             )}
             <Box sx={{ mb: 2, p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
@@ -681,6 +804,23 @@ export const TechEvaluationSheetPage: React.FC = () => {
               onImagesChange={setImages}
             />
 
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
+              <TextField
+                select
+                label="Final Conclusion"
+                value={conclusion}
+                disabled={savedSheet?.status === 'Submitted'}
+                onChange={(e) => setConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
+              >
+                <MenuItem value="Fit">Fit</MenuItem>
+                <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
+                <MenuItem value="Not Fit">Not Fit</MenuItem>
+              </TextField>
+              <TextField label="Strengths" disabled={savedSheet?.status === 'Submitted'} value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
+              <TextField label="Areas of Improvement" disabled={savedSheet?.status === 'Submitted'} value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
+              <TextField label="Additional Comments" disabled={savedSheet?.status === 'Submitted'} value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
+            </Box>
+
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
               {savedSheet?.status !== 'Submitted' && (
                 <Button variant="text" onClick={handleCancelSheet}>
@@ -692,6 +832,9 @@ export const TechEvaluationSheetPage: React.FC = () => {
               </Button>
               <Button variant="outlined" onClick={handleEvaluatorDownloadPdf} disabled={!completenessCheck.complete}>
                 Download PDF
+              </Button>
+              <Button variant="outlined" onClick={handleEvaluatorDownloadDocx} disabled={!completenessCheck.complete}>
+                Download Word
               </Button>
               {savedSheet?.status !== 'Submitted' && (
                 <>

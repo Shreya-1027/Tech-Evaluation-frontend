@@ -36,14 +36,29 @@ export const FeedbackSubmitPage: React.FC = () => {
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const isTechEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
+  const adminBlankMode = isTechEvaluatorAdmin && searchParams.get('mode') === 'admin-blank';
+  const [adminBackendFeedback, setAdminBackendFeedback] = useState<Array<Record<string, unknown>>>([]);
+
+  // Admin blank form-filling belongs inside Interviews — redirect legacy deep links.
+  useEffect(() => {
+    if (!adminBlankMode) return;
+    const evalId = searchParams.get('evalId');
+    navigate(evalId ? `/interviews?id=${encodeURIComponent(evalId)}` : '/interviews', { replace: true });
+  }, [adminBlankMode, navigate, searchParams]);
 
   useEffect(() => {
-    if (currentUser?.role !== UserRole.EVALUATOR) return;
+    if (currentUser?.role !== UserRole.EVALUATOR && !isTechEvaluatorAdmin) return;
     interviewsApi
       .list()
       .then((res) => syncBackendInterviews(res.interviews))
       .catch(() => {});
-  }, [currentUser?.role, syncBackendInterviews]);
+  }, [currentUser?.role, isTechEvaluatorAdmin, syncBackendInterviews]);
+
+  useEffect(() => {
+    if (!isTechEvaluatorAdmin) return;
+    feedbackApi.list().then((result) => setAdminBackendFeedback(result.feedback || [])).catch(() => setAdminBackendFeedback([]));
+  }, [isTechEvaluatorAdmin]);
 
   const formRef = useRef<HTMLDivElement | null>(null);
   const myEvaluator = evaluators.find((e) => e.userId === currentUser?.id);
@@ -102,8 +117,12 @@ export const FeedbackSubmitPage: React.FC = () => {
 
   const handleSelectEvaluation = (id: string, shouldScroll = false) => {
     setSelectedEvalId(id);
-    if (searchParams.get('evalId')) {
-      setSearchParams({}, { replace: true });
+    if (searchParams.get('evalId') || searchParams.get('mode')) {
+      if (adminBlankMode) {
+        setSearchParams({ evalId: id, mode: 'admin-blank' }, { replace: true });
+      } else {
+        setSearchParams({}, { replace: true });
+      }
     }
     if (shouldScroll) {
       formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -111,19 +130,37 @@ export const FeedbackSubmitPage: React.FC = () => {
   };
   const selectedEval = evaluations.find((e) => e.id === selectedEvalId);
   const existingFb = feedbacks.find((f) => f.evaluationId === selectedEvalId);
-  const isLocked = Boolean(existingFb?.isLocked);
+  const adminOwnFeedback = adminBackendFeedback.find(
+    (feedback) =>
+      feedback.interviewId === selectedEvalId &&
+      String(feedback.submissionSource || '') === 'ADMIN'
+  );
+  const backendDraft =
+    adminOwnFeedback?.status === 'Draft'
+      ? adminOwnFeedback
+      : adminBackendFeedback.find(
+          (feedback) =>
+            feedback.interviewId === selectedEvalId &&
+            feedback.status === 'Draft' &&
+            (!adminBlankMode || String(feedback.submissionSource || '') === 'ADMIN')
+        );
+  const isLocked = adminBlankMode
+    ? Boolean(adminOwnFeedback && (adminOwnFeedback.isLocked || adminOwnFeedback.status === 'Approved'))
+    : Boolean(existingFb?.isLocked);
   const isViewOnly = Boolean(
     isLocked ||
       (existingFb &&
-        !['Draft', 'Correction Required', 'Additional Information Requested'].includes(existingFb.status))
+        ![
+'Draft', 'Correction Required', 'Additional Information Requested'
+].includes(existingFb.status))
   );
 
-  const [technicalSkills, setTechnicalSkills] = useState<number>(4);
-  const [problemSolving, setProblemSolving] = useState<number>(4);
-  const [communication, setCommunication] = useState<number>(4);
-  const [relevantExperience, setRelevantExperience] = useState<number>(4);
-  const [technicalKnowledge, setTechnicalKnowledge] = useState<number>(4);
-  const [recommendation, setRecommendation] = useState<RecommendationOption>('Recommended');
+  const [technicalSkills, setTechnicalSkills] = useState<number | null>(adminBlankMode ? null : 4);
+  const [problemSolving, setProblemSolving] = useState<number | null>(adminBlankMode ? null : 4);
+  const [communication, setCommunication] = useState<number | null>(adminBlankMode ? null : 4);
+  const [relevantExperience, setRelevantExperience] = useState<number | null>(adminBlankMode ? null : 4);
+  const [technicalKnowledge, setTechnicalKnowledge] = useState<number | null>(adminBlankMode ? null : 4);
+  const [recommendation, setRecommendation] = useState<RecommendationOption | ''>(adminBlankMode ? '' : 'Recommended');
   const [strengths, setStrengths] = useState('');
   const [areasOfImprovement, setAreasOfImprovement] = useState('');
   const [additionalComments, setAdditionalComments] = useState('');
@@ -131,7 +168,41 @@ export const FeedbackSubmitPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
+  const resetBlankFeedbackForm = () => {
+    setTechnicalSkills(null);
+    setProblemSolving(null);
+    setCommunication(null);
+    setRelevantExperience(null);
+    setTechnicalKnowledge(null);
+    setRecommendation('');
+    setStrengths('');
+    setAreasOfImprovement('');
+    setAdditionalComments('');
+  };
+
   useEffect(() => {
+    if (adminBlankMode) {
+      // Never prefill another person's submitted feedback into Admin's blank form.
+      if (backendDraft) {
+        const ratings = Array.isArray(backendDraft.ratings)
+          ? (backendDraft.ratings as Array<{ skillName: string; rating: number }>)
+          : [];
+        const findRating = (name: string) => ratings.find((rating) => rating.skillName === name)?.rating ?? null;
+        setTechnicalSkills(findRating('Technical Skills'));
+        setProblemSolving(findRating('Problem-Solving Skills'));
+        setCommunication(findRating('Communication Skills'));
+        setRelevantExperience(findRating('Relevant Experience'));
+        setTechnicalKnowledge(findRating('Technical Knowledge'));
+        setRecommendation(String(backendDraft.recommendation || '') as RecommendationOption | '');
+        setStrengths(String(backendDraft.strengths || ''));
+        setAreasOfImprovement(String(backendDraft.areasOfImprovement || ''));
+        setAdditionalComments(String(backendDraft.additionalComments || ''));
+      } else {
+        resetBlankFeedbackForm();
+      }
+      return;
+    }
+
     if (existingFb && existingFb.versions.length > 0) {
       const latest = existingFb.versions[existingFb.versions.length - 1];
       setTechnicalSkills(latest.ratings.technicalSkills);
@@ -143,6 +214,18 @@ export const FeedbackSubmitPage: React.FC = () => {
       setStrengths(latest.strengths);
       setAreasOfImprovement(latest.areasOfImprovement);
       setAdditionalComments(latest.additionalComments);
+    } else if (backendDraft) {
+      const ratings = Array.isArray(backendDraft.ratings) ? backendDraft.ratings as Array<{ skillName: string; rating: number }> : [];
+      const findRating = (name: string) => ratings.find((rating) => rating.skillName === name)?.rating || 4;
+      setTechnicalSkills(findRating('Technical Skills'));
+      setProblemSolving(findRating('Problem-Solving Skills'));
+      setCommunication(findRating('Communication Skills'));
+      setRelevantExperience(findRating('Relevant Experience'));
+      setTechnicalKnowledge(findRating('Technical Knowledge'));
+      setRecommendation(String(backendDraft.recommendation || 'Recommended') as RecommendationOption);
+      setStrengths(String(backendDraft.strengths || ''));
+      setAreasOfImprovement(String(backendDraft.areasOfImprovement || ''));
+      setAdditionalComments(String(backendDraft.additionalComments || ''));
     } else {
       setTechnicalSkills(4);
       setProblemSolving(4);
@@ -154,39 +237,82 @@ export const FeedbackSubmitPage: React.FC = () => {
       setAreasOfImprovement('');
       setAdditionalComments('');
     }
-  }, [selectedEvalId, existingFb]);
+  }, [selectedEvalId, existingFb, backendDraft, adminBlankMode]);
 
-  const overallRating = Number(
-    (
-      (technicalSkills + problemSolving + communication + relevantExperience + technicalKnowledge) /
-      5
-    ).toFixed(1)
-  );
+  const ratingValues = [technicalSkills, problemSolving, communication, relevantExperience, technicalKnowledge];
+  const filledRatings = ratingValues.filter((value): value is number => typeof value === 'number' && value > 0);
+  const overallRating = filledRatings.length
+    ? Number((filledRatings.reduce((sum, value) => sum + value, 0) / filledRatings.length).toFixed(1))
+    : 0;
 
   const buildPayload = () => ({
     ratings: {
-      technicalSkills,
-      problemSolving,
-      communication,
-      relevantExperience,
-      technicalKnowledge,
+      technicalSkills: technicalSkills || 0,
+      problemSolving: problemSolving || 0,
+      communication: communication || 0,
+      relevantExperience: relevantExperience || 0,
+      technicalKnowledge: technicalKnowledge || 0,
     },
     overallRating,
-    recommendation,
+    recommendation: (recommendation || 'Recommended') as RecommendationOption,
     strengths: strengths.trim(),
     areasOfImprovement: areasOfImprovement.trim(),
     additionalComments: additionalComments.trim(),
   });
 
-  const handleSaveDraft = () => {
+  const requireCompleteRatings = () => {
+    if (
+      technicalSkills == null ||
+      problemSolving == null ||
+      communication == null ||
+      relevantExperience == null ||
+      technicalKnowledge == null ||
+      !recommendation
+    ) {
+      setFormError('Please fill all competency ratings and a recommendation before continuing.');
+      return false;
+    }
+    return true;
+  };
+
+  const handleSaveDraft = async () => {
     if (!selectedEval || isLocked) return;
-    saveFeedback(selectedEval.id, buildPayload(), true);
+    if (!requireCompleteRatings()) return;
+    if (isTechEvaluatorAdmin) {
+      try {
+        const payload = buildPayload();
+        await feedbackApi.saveDraft(selectedEval.id, {
+          ratings: [
+            { skillName: 'Technical Skills', rating: Number(technicalSkills) },
+            { skillName: 'Problem-Solving Skills', rating: Number(problemSolving) },
+            { skillName: 'Communication Skills', rating: Number(communication) },
+            { skillName: 'Relevant Experience', rating: Number(relevantExperience) },
+            { skillName: 'Technical Knowledge', rating: Number(technicalKnowledge) },
+          ],
+          overallRating,
+          recommendation: String(recommendation),
+          strengths: payload.strengths,
+          areasOfImprovement: payload.areasOfImprovement,
+          additionalComments: payload.additionalComments,
+        });
+        const refreshed = await feedbackApi.list();
+        setAdminBackendFeedback(refreshed.feedback || []);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to save feedback draft', 'error');
+        return;
+      }
+    }
+    if (!adminBlankMode) {
+      saveFeedback(selectedEval.id, buildPayload(), true);
+    }
     showToast('Feedback saved as draft', 'info');
   };
 
   const handleCancelFeedback = () => {
     setFormError('');
-    if (existingFb && existingFb.versions.length > 0) {
+    if (adminBlankMode) {
+      resetBlankFeedbackForm();
+    } else if (existingFb && existingFb.versions.length > 0) {
       const latest = existingFb.versions[existingFb.versions.length - 1];
       setTechnicalSkills(latest.ratings.technicalSkills);
       setProblemSolving(latest.ratings.problemSolving);
@@ -214,6 +340,7 @@ export const FeedbackSubmitPage: React.FC = () => {
 
   const handleOpenSubmitConfirm = () => {
     setFormError('');
+    if (!requireCompleteRatings()) return;
     if (!strengths.trim() || !areasOfImprovement.trim()) {
       setFormError('Please provide both Strengths and Areas of Improvement before submitting.');
       return;
@@ -223,27 +350,39 @@ export const FeedbackSubmitPage: React.FC = () => {
 
   const handleFinalSubmit = async () => {
     if (!selectedEval || isLocked) return;
+    if (!requireCompleteRatings()) return;
     setSubmitting(true);
     try {
       await feedbackApi.submit(selectedEval.id, {
         overallRating,
-        recommendation,
+        recommendation: String(recommendation),
         strengths: strengths.trim(),
         areasOfImprovement: areasOfImprovement.trim(),
         additionalComments: additionalComments.trim(),
-        conclusion: recommendation,
+        conclusion: String(recommendation),
         ratings: [
-          { skillName: 'Technical Skills', rating: technicalSkills, remarks: '' },
-          { skillName: 'Problem-Solving Ability', rating: problemSolving, remarks: '' },
-          { skillName: 'Communication Skills', rating: communication, remarks: '' },
-          { skillName: 'Relevant Experience', rating: relevantExperience, remarks: '' },
-          { skillName: 'Technical Knowledge', rating: technicalKnowledge, remarks: '' },
+          { skillName: 'Technical Skills', rating: Number(technicalSkills), remarks: '' },
+          { skillName: 'Problem-Solving Skills', rating: Number(problemSolving), remarks: '' },
+          { skillName: 'Communication Skills', rating: Number(communication), remarks: '' },
+          { skillName: 'Relevant Experience', rating: Number(relevantExperience), remarks: '' },
+          { skillName: 'Technical Knowledge', rating: Number(technicalKnowledge), remarks: '' },
         ],
       });
-      saveFeedback(selectedEval.id, buildPayload(), false);
+      if (isTechEvaluatorAdmin) {
+        const refreshed = await feedbackApi.list();
+        setAdminBackendFeedback(refreshed.feedback || []);
+      }
+      if (!adminBlankMode) {
+        saveFeedback(selectedEval.id, buildPayload(), false);
+      }
       setConfirmOpen(false);
-      showToast(`Feedback submitted to Tech Evaluator Admin for ${selectedEval.candidateName}`, 'success');
-      navigate('/my-evaluations');
+      showToast(
+        isTechEvaluatorAdmin
+          ? `Admin feedback submitted for ${selectedEval.candidateName} — available in Evaluator Feedback`
+          : `Feedback submitted to Tech Evaluator Admin for ${selectedEval.candidateName}`,
+        'success'
+      );
+      navigate(isTechEvaluatorAdmin ? '/feedback-review' : '/my-evaluations');
     } catch (err) {
       setConfirmOpen(false);
       showToast(err instanceof Error ? err.message : 'Failed to submit feedback', 'error');
@@ -260,16 +399,28 @@ export const FeedbackSubmitPage: React.FC = () => {
     { label: 'Technical Knowledge', val: technicalKnowledge, setter: setTechnicalKnowledge },
   ];
 
+  if (adminBlankMode) {
+    return null;
+  }
+
   return (
     <PageTransition>
       <Box sx={{ mb: 3 }}>
         <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-          Structured Evaluation Feedback
+          {adminBlankMode ? 'Evaluator Feedback Form' : 'Structured Evaluation Feedback'}
         </Typography>
         <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-          View feedback records across all interviewed candidates, score competencies, and submit recommendations
+          {adminBlankMode
+            ? 'Blank editable feedback form for Admin. Candidate and interview details are prefilled; ratings and comments start empty.'
+            : 'View feedback records across all interviewed candidates, score competencies, and submit recommendations'}
         </Typography>
       </Box>
+
+      {adminBlankMode && (
+        <Alert severity="info" sx={{ mb: 2.5, borderRadius: '8px', maxWidth: 920 }}>
+          This is a fresh Admin feedback submission. Existing evaluator feedback is not loaded into this form.
+        </Alert>
+      )}
 
       {/* All Interviewed Candidates Feedback Summary */}
       <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
@@ -471,7 +622,7 @@ export const FeedbackSubmitPage: React.FC = () => {
                   sx={{ '& .MuiRating-iconFilled': { color: 'var(--color-primary)' } }}
                 />
                 <Typography variant="caption" className="tabular-nums" sx={{ fontWeight: 700, minWidth: 26 }}>
-                  {row.val.toFixed(1)}
+                  {row.val == null ? '—' : row.val.toFixed(1)}
                 </Typography>
               </Box>
             </Box>
@@ -503,8 +654,10 @@ export const FeedbackSubmitPage: React.FC = () => {
             label="Final Recommendation"
             value={recommendation}
             disabled={isViewOnly}
-            onChange={(e) => setRecommendation(e.target.value as RecommendationOption)}
+            onChange={(e) => setRecommendation(e.target.value as RecommendationOption | '')}
+            slotProps={{ select: { displayEmpty: true } }}
           >
+            {adminBlankMode && <MenuItem value="">Select recommendation</MenuItem>}
             <MenuItem value="Recommended">Recommended</MenuItem>
             <MenuItem value="Recommended with Conditions">Recommended with Conditions</MenuItem>
             <MenuItem value="Not Recommended">Not Recommended</MenuItem>

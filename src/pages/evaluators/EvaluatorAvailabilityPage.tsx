@@ -443,6 +443,26 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
         </Alert>
       )}
 
+      {/* Same evaluator hour-slot grid recruiters use — same list APIs / live evaluator state */}
+      {isAdmin && (
+        <Box sx={{ mb: 3 }}>
+          <RecruiterAvailabilityGrid
+            evaluators={evaluators}
+            interviews={interviews}
+            shifts={shiftMaster}
+            fromDate={appliedFromDate}
+            toDate={appliedToDate}
+            onSelectAvailableSlot={(selectedAvailability) => {
+              setSelectedEvaluatorId(selectedAvailability.evaluatorId);
+              showToast(
+                `Focused ${selectedAvailability.evaluatorName} · ${selectedAvailability.date} ${selectedAvailability.startTime}–${selectedAvailability.endTime}`,
+                'info'
+              );
+            }}
+          />
+        </Box>
+      )}
+
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.1fr 1.3fr' }, gap: 2.5, mb: 3 }}>
         {/* Weekly Working Hours */}
         <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
