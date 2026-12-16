@@ -36,8 +36,6 @@ import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlineOutlined';
 import TimerOffOutlinedIcon from '@mui/icons-material/TimerOffOutlined';
 import NavigateNextIcon from '@mui/icons-material/NavigateNext';
-import VerifiedOutlinedIcon from '@mui/icons-material/VerifiedOutlined';
-import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
@@ -101,10 +99,7 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
     case UserRole.FINANCE_AUDITOR:
       return [
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
-        { label: 'Freelancer Billing', path: '/billing', icon: <ReceiptLongOutlinedIcon fontSize="small" /> },
-        { label: 'Monthly Billing', path: '/billing/monthly', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
-        { label: 'Billing Verification', path: '/billing/verification', icon: <VerifiedOutlinedIcon fontSize="small" /> },
-        { label: 'Payment Tracking', path: '/billing/payments', icon: <PaymentsOutlinedIcon fontSize="small" /> },
+        { label: 'Billing & Audit', path: '/billing', icon: <ReceiptLongOutlinedIcon fontSize="small" /> },
         { label: 'Reports', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
         { label: 'Billing Audit History', path: '/audit-logs', icon: <HistoryOutlinedIcon fontSize="small" /> },
       ];

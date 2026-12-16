@@ -137,6 +137,11 @@ export interface Evaluator {
   currentLoad: number;
   ratePerEvaluation: number;
   currency: CurrencyType;
+  employmentType?: 'Full-Time' | 'Freelance' | string;
+  workMode?: 'In-office' | 'Remote' | 'Hybrid' | string;
+  payrollType?: EvaluatorPayrollType;
+  monthlySalary?: number;
+  clientRates?: Record<string, number>;
   rating: number;
   completedCount: number;
   availableToday: boolean;
@@ -337,9 +342,11 @@ export interface ReportRecord {
 export interface BillingLineItem {
   evaluationId: string;
   candidateName: string;
+  clientName?: string;
   completedDate: string;
   rate: number;
   eligible: boolean;
+  status?: 'Submitted' | 'Approved' | 'Excluded';
   discrepancyNote?: string;
 }
 
@@ -347,6 +354,11 @@ export interface BillingRecord {
   id: string;
   evaluatorId: string;
   evaluatorName: string;
+  clientName?: string;
+  employmentType?: 'Full-Time' | 'Freelance' | string;
+  workMode?: 'In-office' | 'Remote' | 'Hybrid' | string;
+  payrollType?: 'Per Evaluation' | 'Monthly Fixed' | 'Hybrid';
+  monthlySalary?: number;
   market: MarketType;
   billingMonth: string; // e.g. '2026-11' or '2026-12'
   completedEvaluations: number;

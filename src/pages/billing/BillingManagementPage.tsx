@@ -42,9 +42,10 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
   } = useAppState();
   const { showToast } = useToast();
 
-  const tabMap = { all: 0, monthly: 1, verification: 2, payments: 3 };
+  const tabMap = { all: 0, monthly: 2, verification: 3, payments: 4 };
   const [tab, setTab] = useState<number>(tabMap[initialTab]);
   const [marketFilter, setMarketFilter] = useState('All');
+  const [payrollFilter, setPayrollFilter] = useState('All');
   const [monthFilter, setMonthFilter] = useState('All');
   const [selectedBilling, setSelectedBilling] = useState<BillingRecord | null>(null);
   const [discrepancyNote, setDiscrepancyNote] = useState('');
@@ -57,15 +58,19 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
         return false;
       }
       if (monthFilter !== 'All' && b.billingMonth !== monthFilter) return false;
-      if (tab === 2 && !['Pending Verification', 'Returned', 'Verified'].includes(b.billingStatus)) {
+      if (payrollFilter !== 'All' && (b.payrollType || 'Per Evaluation') !== payrollFilter) return false;
+      const isFullTime = b.employmentType === 'Full-Time' || b.payrollType === 'Monthly Fixed' || b.payrollType === 'Hybrid';
+      if (tab === 0 && isFullTime) return false;
+      if (tab === 1 && !isFullTime) return false;
+      if (tab === 3 && !['Pending Verification', 'Returned', 'Verified'].includes(b.billingStatus)) {
         return false;
       }
-      if (tab === 3 && b.billingStatus !== 'Approved') {
+      if (tab === 4 && b.billingStatus !== 'Approved') {
         return false;
       }
       return true;
     });
-  }, [billingRecords, marketFilter, monthFilter, tab]);
+  }, [billingRecords, marketFilter, monthFilter, payrollFilter, tab]);
 
   // Separate totals strictly by currency
   const inrTotal = filteredRecords.filter((b) => b.currency === 'INR').reduce((s, b) => s + b.totalPayable, 0);
@@ -83,13 +88,17 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
 
   const handleExportExcel = () => {
     exportToExcelXML(
-      `Freelancer_Billing_${monthFilter === 'All' ? 'All_Months' : monthFilter}.xls`,
+      `Evaluator_Billing_${monthFilter === 'All' ? 'All_Months' : monthFilter}.xls`,
       'Billing Statements',
       [
         'Billing ID',
         'Evaluator ID',
         'Evaluator Name',
+        'Client',
         'Market',
+        'Employment Type',
+        'Work Mode',
+        'Pay Model',
         'Month',
         'Completed',
         'Billable',
@@ -103,7 +112,11 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
         b.id,
         b.evaluatorId,
         b.evaluatorName,
+        b.clientName || [...new Set(b.lineItems.map((item) => item.clientName).filter(Boolean))].join(', ') || 'All Clients',
         b.market,
+        b.employmentType || 'Freelance',
+        b.workMode || 'Remote',
+        b.payrollType || 'Per Evaluation',
         b.billingMonth,
         b.completedEvaluations,
         b.billableEvaluations,
@@ -120,7 +133,7 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
       recordReference: monthFilter,
       previousValue: '—',
       updatedValue: `${filteredRecords.length} Rows Exported`,
-      details: 'Exported freelancer billing ledger to Excel (.xls)',
+      details: 'Exported evaluator billing ledger to Excel (.xls)',
     });
     showToast('Exported billing statement to Excel (.xls)', 'success');
   };
@@ -145,9 +158,26 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
       render: (r) => <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.evaluatorName}</Typography>,
     },
     {
+      id: 'client',
+      label: 'Client',
+      sortable: true,
+      sortValue: (r) => r.clientName || r.lineItems.find((item) => item.clientName)?.clientName || '',
+      render: (r) => <Typography variant="caption" sx={{ fontWeight: 600 }}>{r.clientName || r.lineItems.find((item) => item.clientName)?.clientName || 'All Clients'}</Typography>,
+    },
+    {
       id: 'market',
       label: 'Market',
       render: (r) => <Typography variant="caption" sx={{ fontWeight: 600 }}>{r.market}</Typography>,
+    },
+    {
+      id: 'engagement',
+      label: 'Evaluator Type / Mode',
+      render: (r) => (
+        <Box>
+          <Typography variant="caption" sx={{ display: 'block', fontWeight: 700 }}>{r.employmentType || 'Freelance'}</Typography>
+          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>{r.workMode || 'Remote'}</Typography>
+        </Box>
+      ),
     },
     {
       id: 'month',
@@ -158,13 +188,13 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
     },
     {
       id: 'completed',
-      label: 'Completed',
+      label: 'Submitted',
       align: 'right',
       render: (r) => <Typography variant="caption" className="tabular-nums">{r.completedEvaluations}</Typography>,
     },
     {
       id: 'billable',
-      label: 'Billable',
+      label: 'Payable Evals',
       align: 'right',
       render: (r) => (
         <Typography variant="caption" className="tabular-nums" sx={{ fontWeight: 700 }}>
@@ -174,11 +204,15 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
     },
     {
       id: 'rate',
-      label: 'Rate / Eval',
+      label: 'Pay Rate',
       align: 'right',
       render: (r) => (
         <Typography variant="caption" className="font-mono-tabular">
-          {formatCurrency(r.ratePerEvaluation, r.currency)}
+          {r.payrollType === 'Monthly Fixed'
+            ? `${formatCurrency(r.monthlySalary || r.totalPayable, r.currency)} / month`
+            : r.payrollType === 'Hybrid'
+              ? `${formatCurrency(r.monthlySalary || 0, r.currency)} + ${formatCurrency(r.ratePerEvaluation, r.currency)} / eval`
+              : formatCurrency(r.ratePerEvaluation, r.currency)}
         </Typography>
       ),
     },
@@ -230,10 +264,10 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            Freelancer Billing & Audit Ledger
+            Evaluator Billing & Audit Ledger
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Currency-isolated billing verification, discrepancy resolution, and payout tracking for INR, USD & GBP
+            Client and market based payouts for freelance and full-time evaluators, with evaluation verification and payment tracking
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1.25 }}>
@@ -271,10 +305,11 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
           onChange={(_, v) => setTab(v)}
           sx={{ px: 2, backgroundColor: 'var(--color-bg-subtle)', borderBottom: '1px solid var(--color-border)' }}
         >
-          <Tab label="All Billing Statements" />
+          <Tab label="Freelancer Billing" />
+          <Tab label="Full-Time Billing" />
           <Tab label="Monthly Ledger" />
-          <Tab label="Pending Verification & Discrepancies" />
-          <Tab label="Approved & Payment Tracking" />
+          <Tab label="Verification" />
+          <Tab label="Payments" />
         </Tabs>
       </Paper>
 
@@ -290,6 +325,19 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
         }
         toolbarExtras={
           <>
+            <TextField
+              select
+              size="small"
+              label="Pay Model"
+              value={payrollFilter}
+              onChange={(e) => setPayrollFilter(e.target.value)}
+              sx={{ minWidth: 145 }}
+            >
+              <MenuItem value="All">All Pay Models</MenuItem>
+              <MenuItem value="Per Evaluation">Per Evaluation</MenuItem>
+              <MenuItem value="Monthly Fixed">Monthly Fixed</MenuItem>
+              <MenuItem value="Hybrid">Hybrid</MenuItem>
+            </TextField>
             <TextField
               select
               size="small"
@@ -338,6 +386,28 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
             </DialogTitle>
             <Divider />
             <DialogContent sx={{ py: 2.5 }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' }, gap: 1.25, mb: 2.5 }}>
+                <Paper variant="outlined" sx={{ p: 1.25 }}>
+                  <Typography variant="caption" color="text.secondary">Pay model</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{activeBilling.payrollType || 'Per Evaluation'}</Typography>
+                </Paper>
+                <Paper variant="outlined" sx={{ p: 1.25 }}>
+                  <Typography variant="caption" color="text.secondary">Approved evaluations</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{activeBilling.billableEvaluations}</Typography>
+                </Paper>
+                <Paper variant="outlined" sx={{ p: 1.25 }}>
+                  <Typography variant="caption" color="text.secondary">Rate</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    {activeBilling.payrollType === 'Monthly Fixed'
+                      ? `${formatCurrency(activeBilling.monthlySalary || activeBilling.totalPayable, activeBilling.currency)} / month`
+                      : `${formatCurrency(activeBilling.ratePerEvaluation, activeBilling.currency)} / evaluation`}
+                  </Typography>
+                </Paper>
+                <Paper variant="outlined" sx={{ p: 1.25 }}>
+                  <Typography variant="caption" color="text.secondary">Total payable</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>{formatCurrency(activeBilling.totalPayable, activeBilling.currency)}</Typography>
+                </Paper>
+              </Box>
               {activeBilling.discrepancyCount > 0 && (
                 <Alert severity="warning" sx={{ mb: 2 }}>
                   {activeBilling.discrepancyCount} billing discrepancy flagged. Ineligible or unapproved evaluations are excluded from Total Payable.

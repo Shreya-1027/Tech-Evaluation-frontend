@@ -353,13 +353,9 @@ export const ProfilePage: React.FC = () => {
             {pageTitle}
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-<<<<<<< Updated upstream
-            {pageSubtitle}
-=======
             {isEvaluator
               ? 'Manage your evaluator profile, timezone, availability status, technical skillsets, and view your assigned working shift.'
               : 'Manage your profile, timezone, and personal preferences.'}
->>>>>>> Stashed changes
           </Typography>
         </Box>
       </Box>
@@ -498,7 +494,6 @@ export const ProfilePage: React.FC = () => {
                 borderRadius: '8px',
                 border: '1px solid var(--color-border-subtle)',
                 backgroundColor: 'var(--color-bg-subtle)',
-<<<<<<< Updated upstream
                 display: 'grid',
                 gridTemplateColumns: {
                   xs: '1fr',
@@ -569,17 +564,6 @@ export const ProfilePage: React.FC = () => {
                   </Typography>
                 </Box>
               )}
-=======
-              }}
-            >
-              <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mb: 0.5 }}>
-                Assigned Working Shift
-              </Typography>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                {evalProfile.shiftName || 'Day Shift (IST Standard)'}
-                {evalProfile.shiftCode ? ` (${evalProfile.shiftCode})` : ''} · {format12h(evalProfile.workingHoursStart)} – {format12h(evalProfile.workingHoursEnd)}
-              </Typography>
->>>>>>> Stashed changes
             </Box>
 
             <TextField

@@ -1405,37 +1405,97 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const generateMonthlyBilling = useCallback(
     (month: string) => {
-      const existingEvaluators = new Set(
-        billingRecords.filter((b) => b.billingMonth === month).map((b) => b.evaluatorId)
+      const existingKeys = new Set(
+        billingRecords.filter((b) => b.billingMonth === month).map((b) => `${b.evaluatorId}:${b.clientName || 'all'}`)
       );
       const newRecords: BillingRecord[] = [];
       evaluators.forEach((ev) => {
-        if (existingEvaluators.has(ev.id)) return;
-        const count = Math.max(2, Math.min(8, ev.currentLoad + 2));
-        newRecords.push({
-          id: `BIL-${month}-${ev.id}`,
-          evaluatorId: ev.id,
-          evaluatorName: ev.name,
-          market: ev.market,
-          billingMonth: month,
-          completedEvaluations: count,
-          billableEvaluations: count,
-          ratePerEvaluation: ev.ratePerEvaluation,
-          currency: ev.currency,
-          totalPayable: count * ev.ratePerEvaluation,
-          billingStatus: 'Pending Verification',
-          paymentStatus: 'Pending',
-          discrepancyCount: 0,
-          lineItems: [
-            {
-              evaluationId: `EVAL-${month}-AUTO`,
-              candidateName: 'Completed Cycle Batch',
-              completedDate: `${month}-15`,
-              rate: ev.ratePerEvaluation,
-              eligible: true,
-            },
-          ],
-          auditNotes: [`Auto-generated monthly billing batch for ${month}.`],
+        const payrollType = ev.payrollType || (ev.employmentType === 'Full-Time' ? 'Monthly Fixed' : 'Per Evaluation');
+        const approved = feedbacks.filter((feedback) =>
+          feedback.evaluatorId === ev.id && feedback.status === 'Approved' &&
+          (evaluations.find((evaluation) => evaluation.id === feedback.evaluationId)?.scheduledStart ||
+            evaluations.find((evaluation) => evaluation.id === feedback.evaluationId)?.requestedAt ||
+            feedback.updatedAt).slice(0, 7) === month
+        );
+        const lineItems: BillingRecord['lineItems'] = approved.map((feedback) => ({
+          evaluationId: feedback.evaluationId,
+          candidateName: feedback.candidateName,
+          clientName: feedback.clientName,
+          completedDate: (evaluations.find((evaluation) => evaluation.id === feedback.evaluationId)?.scheduledStart ||
+            evaluations.find((evaluation) => evaluation.id === feedback.evaluationId)?.requestedAt ||
+            feedback.updatedAt).slice(0, 10),
+          rate: ev.clientRates?.[feedback.clientName] ?? ev.ratePerEvaluation,
+          eligible: true,
+          status: 'Approved',
+        }));
+
+        if (payrollType === 'Monthly Fixed' || payrollType === 'Hybrid') {
+          const clientName = lineItems.length
+            ? [...new Set(lineItems.map((item) => item.clientName).filter(Boolean))].join(', ') || 'All Clients'
+            : 'All Clients';
+          const key = `${ev.id}:${clientName}`;
+          if (!existingKeys.has(key) && !billingRecords.some((b) => b.evaluatorId === ev.id && b.billingMonth === month)) {
+            const salary = ev.monthlySalary ?? 0;
+            const perEvaluationTotal = payrollType === 'Hybrid'
+              ? lineItems.reduce((sum, item) => sum + item.rate, 0)
+              : 0;
+            newRecords.push({
+              id: `BIL-${month}-${ev.id}`,
+              evaluatorId: ev.id,
+              evaluatorName: ev.name,
+              clientName,
+              employmentType: ev.employmentType || 'Full-Time',
+              workMode: ev.workMode || 'Remote',
+              payrollType,
+              monthlySalary: salary,
+              market: ev.market,
+              billingMonth: month,
+              completedEvaluations: lineItems.length,
+              billableEvaluations: lineItems.length,
+              ratePerEvaluation: ev.ratePerEvaluation,
+              currency: ev.currency,
+              totalPayable: salary + perEvaluationTotal,
+              billingStatus: 'Pending Verification',
+              paymentStatus: 'Pending',
+              discrepancyCount: 0,
+              lineItems,
+              auditNotes: [`Fixed monthly payroll${payrollType === 'Hybrid' ? ' plus approved evaluation fees' : ''} for ${month}.`, 'Approved feedback records are included in the completed evaluation count.'],
+            });
+          }
+          return;
+        }
+
+        const grouped = new Map<string, typeof lineItems>();
+        lineItems.forEach((item) => {
+          const client = item.clientName || 'Unassigned Client';
+          grouped.set(client, [...(grouped.get(client) || []), item]);
+        });
+        grouped.forEach((items, clientName) => {
+          const key = `${ev.id}:${clientName}`;
+          if (existingKeys.has(key)) return;
+          const rate = ev.clientRates?.[clientName] ?? ev.ratePerEvaluation;
+          const amount = items.length * rate;
+          newRecords.push({
+            id: `BIL-${month}-${ev.id}-${clientName.replace(/[^a-z0-9]/gi, '')}`,
+            evaluatorId: ev.id,
+            evaluatorName: ev.name,
+            clientName,
+            employmentType: ev.employmentType || 'Freelance',
+            workMode: ev.workMode || 'Remote',
+            payrollType: 'Per Evaluation',
+            market: ev.market,
+            billingMonth: month,
+            completedEvaluations: items.length,
+            billableEvaluations: items.length,
+            ratePerEvaluation: rate,
+            currency: ev.currency,
+            totalPayable: amount,
+            billingStatus: 'Pending Verification',
+            paymentStatus: 'Pending',
+            discrepancyCount: 0,
+            lineItems: items,
+            auditNotes: [`Client rate applied for ${clientName}.`, 'Only approved feedback records are billable.'],
+          });
         });
       });
 
@@ -1447,12 +1507,12 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           `BIL-${month}`,
           '—',
           `${newRecords.length} Statements`,
-          `Generated ${newRecords.length} freelancer billing statements for ${month}`
+          `Generated ${newRecords.length} evaluator billing statements for ${month}`
         );
       }
       return newRecords.length;
     },
-    [billingRecords, evaluators, pushAudit]
+    [billingRecords, evaluators, evaluations, feedbacks, pushAudit]
   );
 
   const updateBillingStatus = useCallback(

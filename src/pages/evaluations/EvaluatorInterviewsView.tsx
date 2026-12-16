@@ -508,7 +508,6 @@ export const EvaluatorInterviewsView: React.FC = () => {
           )}
         </Box>
 
-<<<<<<< Updated upstream
         <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: isEvaluatorAdmin ? 1.25 : 1, flexShrink: 0 }}>
           <DateRangeFilter
             autoApply
@@ -524,25 +523,6 @@ export const EvaluatorInterviewsView: React.FC = () => {
               setAppliedToDate('');
             }}
           />
-=======
-  <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-    <DateRangeFilter
-      autoApply
-      label="Interview Date"
-      clearIcon={isEvaluatorAdmin ? undefined : <SyncOutlinedIcon fontSize="small" />}
-      clearTooltip="Reset Date Filter"
-      appliedFrom={appliedFromDate}
-      appliedTo={appliedToDate}
-      onApply={(from, to) => {
-        setAppliedFromDate(from);
-        setAppliedToDate(to);
-      }}
-      onClear={() => {
-        setAppliedFromDate('');
-        setAppliedToDate('');
-      }}
-    />
->>>>>>> Stashed changes
 
           {isEvaluatorAdmin && (
             <ExportMenu
