@@ -79,7 +79,6 @@ export const EvaluatorDashboard: React.FC = () => {
             {profile ? `${profile.employeeId} · ${profile.department} · ${profile.timezone} · Status: ${profile.availabilityStatus}` : 'Manage your profile, availability, and interviews'}
           </Typography>
         </Box>
-<<<<<<< Updated upstream
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1.5 }}>
           <DateRangeFilter
             autoApply
@@ -95,9 +94,6 @@ export const EvaluatorDashboard: React.FC = () => {
               setAppliedToDate('');
             }}
           />
-=======
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
->>>>>>> Stashed changes
           <Button variant="contained" onClick={() => navigate('/calendar')}>
             Calendar & Availability
           </Button>

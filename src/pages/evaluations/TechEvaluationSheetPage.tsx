@@ -90,15 +90,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
   );
   const [images, setImages] = useState<TechEvaluationSheetImage[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<TechEvaluationSheetRecord | null>(null);
-<<<<<<< Updated upstream
   const [submittedSheetsFromBackend, setSubmittedSheetsFromBackend] = useState<TechEvaluationSheetRecord[]>([]);
-=======
->>>>>>> Stashed changes
   const sheetEditorRef = useRef<HTMLDivElement | null>(null);
   const appliedParamRef = useRef<string | null>(null);
   const [sheetPage, setSheetPage] = useState(0);
   const [sheetRowsPerPage, setSheetRowsPerPage] = useState(10);
-<<<<<<< Updated upstream
 
   useEffect(() => {
     if (!canViewSharedSheets) return;
@@ -164,39 +160,6 @@ export const TechEvaluationSheetPage: React.FC = () => {
   );
 
   useEffect(() => {
-=======
-
-  const interviewedEvaluations = useMemo(
-    () =>
-      myEvaluations.filter((ev) => {
-        const hasSheet = techEvaluationSheets.some((s) => s.evaluationId === ev.id);
-        return (
-          hasSheet ||
-          [
-            'Awaiting Feedback',
-            'Feedback Submitted',
-            'Under Review',
-            'Correction Required',
-            'Approved',
-            'Report Generated',
-            'Completed',
-          ].includes(ev.status)
-        );
-      }),
-    [myEvaluations, techEvaluationSheets]
-  );
-
-  const paginatedEvaluations = useMemo(
-    () =>
-      interviewedEvaluations.slice(
-        sheetPage * sheetRowsPerPage,
-        sheetPage * sheetRowsPerPage + sheetRowsPerPage
-      ),
-    [interviewedEvaluations, sheetPage, sheetRowsPerPage]
-  );
-
-  useEffect(() => {
->>>>>>> Stashed changes
     const paramId = searchParams.get('evalId');
     if (paramId && appliedParamRef.current !== paramId && myEvaluations.some((e) => e.id === paramId)) {
       appliedParamRef.current = paramId;
@@ -507,7 +470,6 @@ export const TechEvaluationSheetPage: React.FC = () => {
     showToast('Tech evaluation sheet downloaded as PDF', 'success');
   };
 
-<<<<<<< Updated upstream
   const handleCancelSheet = () => {
     setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
     setImages(savedSheet?.images || []);
@@ -515,8 +477,6 @@ export const TechEvaluationSheetPage: React.FC = () => {
     showToast('Cancelled — unsaved changes discarded', 'info');
   };
 
-=======
->>>>>>> Stashed changes
   return (
     <PageTransition>
       <Box sx={{ mb: 3 }}>
@@ -620,11 +580,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
                             variant={isSelected ? 'contained' : 'outlined'}
                             onClick={() => handleSelectEvaluation(ev.id, true)}
                           >
-<<<<<<< Updated upstream
                             {sheet ? 'View' : 'Fill Sheet'}
-=======
-                            {sheet ? 'View / Edit' : 'Fill Sheet'}
->>>>>>> Stashed changes
                           </Button>
                         </Box>
                       </TableCell>
@@ -736,13 +692,6 @@ export const TechEvaluationSheetPage: React.FC = () => {
               </Button>
               <Button variant="outlined" onClick={handleEvaluatorDownloadPdf} disabled={!completenessCheck.complete}>
                 Download PDF
-<<<<<<< Updated upstream
-=======
-              </Button>
-              <Button variant="outlined" onClick={() => handleSave(true)}>Save as Draft</Button>
-              <Button variant="contained" onClick={() => handleSave(false)} disabled={!completenessCheck.complete}>
-                Submit Sheet
->>>>>>> Stashed changes
               </Button>
               {savedSheet?.status !== 'Submitted' && (
                 <>

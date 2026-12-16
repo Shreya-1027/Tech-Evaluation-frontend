@@ -30,10 +30,7 @@ import { useAppTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { PageTransition } from '../../components/PageTransition';
 import { CandidateInterviewDetails } from '../../components/CandidateInterviewDetails';
-<<<<<<< Updated upstream
 import { DateRangeFilter } from '../../components/DateRangeFilter';
-=======
->>>>>>> Stashed changes
 import { StatusBadge } from '../../components/StatusBadge';
 import { calendarApi, clientsApi, evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { ThemePaletteTokens } from '../../theme/theme';
@@ -46,11 +43,7 @@ import {
   ShiftBreakTimeDto,
   UserRole,
 } from '../../types';
-<<<<<<< Updated upstream
 import { ALL_TIMEZONES, formatDateTime, getLocalDateKey as getTimezoneDateKey } from '../../utils/formatters';
-=======
-import { ALL_TIMEZONES, formatDateTime, getLocalDateKey } from '../../utils/formatters';
->>>>>>> Stashed changes
 
 /**
  * Consistent status-based styling ONLY.
@@ -592,7 +585,6 @@ export const SchedulingCalendarPage: React.FC = () => {
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
   const [timezone, setTimezone] = useState(currentUser?.timezone || 'UTC');
-<<<<<<< Updated upstream
   const [activeCalendarView, setActiveCalendarView] = useState<string>(isEvaluator ? 'timeGridDay' : 'timeGridWeek');
   const [sidebarScope, setSidebarScope] = useState<'day' | 'week' | 'month'>('day');
   const [activeViewRange, setActiveViewRange] = useState<{ start: string; end: string; title: string }>({
@@ -601,9 +593,6 @@ export const SchedulingCalendarPage: React.FC = () => {
     title: '',
   });
   const [focusedDay, setFocusedDay] = useState(() => getTimezoneDateKey(new Date().toISOString(), currentUser?.timezone || 'Asia/Kolkata') || '2026-12-11');
-=======
-  const [focusedDay, setFocusedDay] = useState(() => getLocalDateKey(new Date().toISOString(), currentUser?.timezone || 'Asia/Kolkata') || '2026-12-11');
->>>>>>> Stashed changes
   const [showBufferAndAvailability, setShowBufferAndAvailability] = useState(true);
 
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventDto | null>(null);
@@ -1032,31 +1021,6 @@ export const SchedulingCalendarPage: React.FC = () => {
     }
   };
 
-  const dailyAllottedInterviews = useMemo(() => {
-    if (!isEvaluator) return [];
-    const targetDay = dateFilter || focusedDay;
-    return events.filter(
-      (ev) => ev.eventType === 'interview' && getLocalDateKey(ev.start, timezone) === targetDay
-    );
-  }, [isEvaluator, events, dateFilter, focusedDay, timezone]);
-
-  const handleEvaluatorRequestSwap = async (interviewId: string, reason: string) => {
-    try {
-      const res = await interviewsApi.requestSwap(interviewId, reason);
-      showToast('Swap request sent to Tech Evaluator Admin', 'success');
-      if (selectedEvent && selectedEvent.interviewId === interviewId) {
-        setSelectedEvent({
-          ...selectedEvent,
-          swapRequest: res.swapRequest,
-        });
-      }
-      await loadCalendar();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to submit swap request', 'error');
-      throw err;
-    }
-  };
-
   const handleEventClick: NonNullable<React.ComponentProps<typeof FullCalendar>['eventClick']> = (arg) => {
     const rec = arg.event.extendedProps?.record as CalendarEventDto | undefined;
     if (!rec) return;
@@ -1312,7 +1276,6 @@ export const SchedulingCalendarPage: React.FC = () => {
           alignItems: 'start',
         }}
       >
-<<<<<<< Updated upstream
         <Paper
           sx={{
             p: 2,
@@ -1486,36 +1449,6 @@ export const SchedulingCalendarPage: React.FC = () => {
                   </Button>
                 )}
               </Box>
-=======
-        <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-          <FullCalendar
-            plugins={[classicThemePlugin, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
-            initialView={isEvaluator ? 'timeGridDay' : 'timeGridWeek'}
-            initialDate={dateFilter || focusedDay || '2026-12-11'}
-            headerToolbar={{
-              left: 'prev,next today',
-              center: 'title',
-              right: 'timeGridDay,timeGridWeek,dayGridMonth,listWeek',
-            }}
-            height={640}
-            timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
-            events={calendarEvents}
-            eventClick={handleEventClick}
-            datesSet={(arg) => {
-              if (isEvaluator) {
-                setFocusedDay(getLocalDateKey(arg.start.toISOString(), timezone));
-              }
-            }}
-          />
-        </Paper>
-
-        {isEvaluator && (
-          <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-            <Box>
-              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                Daily Allotted Work ({dateFilter || focusedDay})
-              </Typography>
->>>>>>> Stashed changes
               <Typography variant="caption" color="text.secondary">
                 Click any candidate link below or in the calendar to view job description, resume, join invite link, or request a swap
               </Typography>
@@ -1523,15 +1456,11 @@ export const SchedulingCalendarPage: React.FC = () => {
             <Divider />
             {dailyAllottedInterviews.length === 0 ? (
               <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
-<<<<<<< Updated upstream
                 {sidebarScope === 'week'
                   ? 'No interviews allotted this week.'
                   : sidebarScope === 'month'
                   ? 'No interviews allotted this month.'
                   : `No interviews allotted on ${dateFilter || focusedDay}.`}
-=======
-                No interviews allotted on {dateFilter || focusedDay}.
->>>>>>> Stashed changes
               </Typography>
             ) : (
               dailyAllottedInterviews.map((ev) => (
@@ -1591,7 +1520,6 @@ export const SchedulingCalendarPage: React.FC = () => {
               <DialogContent dividers>
                 <CandidateInterviewDetails
                   compact
-<<<<<<< Updated upstream
                   isSubmittedToAdmin={
                     techEvaluationSheets.some((s) => s.evaluationId === selectedEvent.interviewId && s.status === 'Submitted') ||
                     feedbacks.some((f) => f.evaluationId === selectedEvent.interviewId && f.status !== 'Draft')
@@ -1601,8 +1529,6 @@ export const SchedulingCalendarPage: React.FC = () => {
                     setSelectedEvent((prev) => (prev ? { ...prev, status: res.interview.status } : prev));
                     await loadCalendar();
                   }}
-=======
->>>>>>> Stashed changes
                   data={{
                     interviewId: selectedEvent.interviewId,
                     candidateName: selectedEvent.candidateName || selectedEvent.title,
@@ -1696,7 +1622,6 @@ export const SchedulingCalendarPage: React.FC = () => {
               </DialogContent>
               <DialogActions sx={{ px: 3, pb: 2.5 }}>
                 <Button onClick={() => setSelectedEvent(null)}>Close</Button>
-<<<<<<< Updated upstream
                 {isEvaluator &&
                   !selectedEvent.interviewId &&
                   evaluatorProfile?.slots.some(
@@ -1710,8 +1635,6 @@ export const SchedulingCalendarPage: React.FC = () => {
                       Remove from Calendar
                     </Button>
                   )}
-=======
->>>>>>> Stashed changes
                 {selectedEvent.interviewId && (
                   <Button
                     variant="outlined"

@@ -1836,17 +1836,10 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
     WHERE interview_id = 'INT-2026-002' AND event_type = 'interview'
   `).run();
 
-<<<<<<< Updated upstream
   // Seed Today's Scheduled and Upcoming interviews for EV-01 without colliding with CND/INT-005..010
   const extraInterviews = [
     {
       candId: 'CND-2026-105',
-=======
-  // Seed Today's Scheduled (INT-2026-005 on 2026-12-11) and Upcoming Pending (INT-2026-006 on 2026-12-14) for EV-01
-  const extraInterviews = [
-    {
-      candId: 'CND-2026-005',
->>>>>>> Stashed changes
       name: 'Vikramaditya Rao',
       email: 'vikramaditya.rao@example-candidate.org',
       phone: '+91 98204 51129',
@@ -1864,18 +1857,13 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
       resumeName: 'Vikramaditya_Rao_Resume.pdf',
       resumeText: '7 years Python, 5 years Django & DRF, 4 years PostgreSQL query tuning, 4 years AWS (ECS, RDS, S3, CloudWatch). Previously Senior Software Engineer at CloudScale FinTech.',
       skills: ['Python', 'Django', 'PostgreSQL', 'AWS'],
-<<<<<<< Updated upstream
       intId: 'INT-2026-105',
-=======
-      intId: 'INT-2026-005',
->>>>>>> Stashed changes
       startIso: '2026-12-11T12:00:00.000Z',
       endIso: '2026-12-11T13:00:00.000Z',
       bufferEndIso: '2026-12-11T13:15:00.000Z',
       platform: 'Zoom',
       inviteLink: 'https://zoom.us/j/98412055411?pwd=vikram-infosys-panel',
       instructions: 'Focus on Django ORM optimization, database connection pooling, and AWS multi-AZ deployment patterns.',
-<<<<<<< Updated upstream
       calIntId: 'CAL-105-INT',
       calBufId: 'CAL-105-BUF',
       slotId: 'BK-105',
@@ -1883,15 +1871,6 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
     },
     {
       candId: 'CND-2026-106',
-=======
-      calIntId: 'CAL-005-INT',
-      calBufId: 'CAL-005-BUF',
-      slotId: 'BK-005',
-      trId: 'TR-2026-005',
-    },
-    {
-      candId: 'CND-2026-006',
->>>>>>> Stashed changes
       name: 'Neha Deshmukh',
       email: 'neha.deshmukh@example-candidate.org',
       phone: '+91 98455 77109',
@@ -1909,18 +1888,13 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
       resumeName: 'Neha_Deshmukh_Resume.pdf',
       resumeText: '8 years Python backend architecture, 5 years FastAPI & Pydantic, 6 years PostgreSQL, Docker, Kubernetes & AWS EKS. Built real-time settlement pipelines handling 15k req/sec.',
       skills: ['Python', 'FastAPI', 'PostgreSQL', 'Docker'],
-<<<<<<< Updated upstream
       intId: 'INT-2026-106',
-=======
-      intId: 'INT-2026-006',
->>>>>>> Stashed changes
       startIso: '2026-12-14T06:00:00.000Z',
       endIso: '2026-12-14T07:00:00.000Z',
       bufferEndIso: '2026-12-14T07:15:00.000Z',
       platform: 'Google Meet',
       inviteLink: 'https://meet.google.com/jpmc-neha-panel-2026',
       instructions: 'Assess FastAPI async concurrency, idempotent payment API design, and PostgreSQL isolation levels.',
-<<<<<<< Updated upstream
       calIntId: 'CAL-106-INT',
       calBufId: 'CAL-106-BUF',
       slotId: 'BK-106',
@@ -1956,17 +1930,10 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
       calBufId: 'CAL-107-BUF',
       slotId: 'BK-107',
       trId: 'TR-2026-107',
-=======
-      calIntId: 'CAL-006-INT',
-      calBufId: 'CAL-006-BUF',
-      slotId: 'BK-006',
-      trId: 'TR-2026-006',
->>>>>>> Stashed changes
     },
   ];
 
   for (const item of extraInterviews) {
-<<<<<<< Updated upstream
     const existingByEmail = db
       .prepare('SELECT id FROM candidates WHERE email = ? ORDER BY id ASC LIMIT 1')
       .get(item.email) as { id: string } | undefined;
@@ -1979,8 +1946,6 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
       continue;
     }
 
-=======
->>>>>>> Stashed changes
     db.prepare(`
       INSERT OR IGNORE INTO candidates (
         id, name, email, phone, applied_position, client_id, client_name, department, team, market,
@@ -2106,7 +2071,6 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
       ) VALUES (?, ?, ?, 'EV-01', 'diarized-engine', 'Pending', 0, NULL, '[]', '', '[]', ?, ?, NULL)
     `).run(item.trId, item.intId, item.candId, now, now);
   }
-<<<<<<< Updated upstream
 
   // Ensure evaluator availability & blocked windows are reflected on the calendar
   db.prepare(`
@@ -2246,6 +2210,4 @@ function ensureEvaluatorInviteAndSampleData(db: ReturnType<typeof getDb>): void 
         currency = CASE WHEN market = 'US' THEN 'USD' WHEN market = 'UK' THEN 'GBP' ELSE currency END
     WHERE shift_id IS NULL
   `).run(dayBreaksJson);
-=======
->>>>>>> Stashed changes
 }
