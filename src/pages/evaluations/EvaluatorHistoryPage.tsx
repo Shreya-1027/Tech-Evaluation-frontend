@@ -16,14 +16,9 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
-import EventBusyOutlinedIcon from '@mui/icons-material/EventBusyOutlined';
 import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
-import StarOutlineOutlinedIcon from '@mui/icons-material/StarOutlineOutlined';
 import { PageTransition } from '../../components/PageTransition';
-import { StatCard } from '../../components/StatCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
@@ -125,10 +120,10 @@ export const EvaluatorHistoryPage: React.FC = () => {
       const isIncomplete = iv.completionOutcome === 'Incomplete';
       const decision = isIncomplete ? null : iv.candidateDecision || decisionFromFb;
       const outcomeLabel = isIncomplete
-        ? `Incompleted${iv.incompleteReason ? ` (${iv.incompleteReason})` : ''}`
+        ? 'Incomplete'
         : decision
         ? `Completed · ${decision}`
-        : 'Completed Successfully';
+        : 'Completed';
 
       map.set(iv.id, {
         id: iv.id,
@@ -169,7 +164,7 @@ export const EvaluatorHistoryPage: React.FC = () => {
       const monthKey = dateKey.slice(0, 7);
       const yearKey = dateKey.slice(0, 4);
       const { rating, decisionFromFb } = lookupRating(ev.id);
-      const outcomeLabel = decisionFromFb ? `Completed · ${decisionFromFb}` : `Completed (${ev.status})`;
+      const outcomeLabel = decisionFromFb ? `Completed · ${decisionFromFb}` : 'Completed';
 
       map.set(ev.id, {
         id: ev.id,
@@ -461,79 +456,6 @@ export const EvaluatorHistoryPage: React.FC = () => {
         </Box>
       </Paper>
 
-      {/* Appraisal Summary KPIs */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 2, mb: 3 }}>
-        <StatCard label="Total Evaluated" value={totals.total} icon={<AssessmentOutlinedIcon fontSize="small" />} />
-        <StatCard
-          label={`Completed (Sel: ${totals.selected} / Rej: ${totals.rejected})`}
-          value={totals.completed}
-          icon={<CheckCircleOutlineIcon fontSize="small" />}
-          accentTone="success"
-        />
-        <StatCard
-          label="Incompleted"
-          value={totals.incomplete}
-          icon={<EventBusyOutlinedIcon fontSize="small" />}
-          accentTone="pending"
-        />
-        <StatCard label="Average Rating" value={totals.avgRating} icon={<StarOutlineOutlinedIcon fontSize="small" />} />
-      </Box>
-
-      {/* Monthly Summary Breakdown */}
-      <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
-          Appraisal Summary ({periodTitle}{clientFilter !== 'All' ? ` · ${clientFilter}` : ''}{outcomeFilter !== 'All' ? ` · ${outcomeFilter}` : ''})
-        </Typography>
-        <TableContainer component={Paper} variant="outlined">
-          <Table size="small">
-            <TableHead>
-              <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
-                <TableCell sx={{ fontWeight: 700 }}>Month</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Total Interviews</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Completed</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Selected</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Rejected</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Incompleted</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Avg Rating</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {periodBreakdown.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
-                    No summary data matches the selected filters.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                periodBreakdown.map((row) => (
-                  <TableRow key={row.periodLabel}>
-                    <TableCell className="font-mono-tabular" sx={{ fontWeight: 700 }}>{row.periodLabel}</TableCell>
-                    <TableCell>{row.total}</TableCell>
-                    <TableCell>{row.completed}</TableCell>
-                    <TableCell>{row.selected}</TableCell>
-                    <TableCell>{row.rejected}</TableCell>
-                    <TableCell>{row.incomplete}</TableCell>
-                    <TableCell className="font-mono-tabular">{row.avgRating}</TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
-        <TablePagination
-          component="div"
-          count={filteredHistory.length}
-          page={historyPage}
-          onPageChange={(_, newPage) => setHistoryPage(newPage)}
-          rowsPerPage={historyRowsPerPage}
-          onRowsPerPageChange={(e) => {
-            setHistoryRowsPerPage(parseInt(e.target.value, 10));
-            setHistoryPage(0);
-          }}
-          rowsPerPageOptions={[10, 25, 50]}
-        />
-      </Paper>
-
       {/* Evaluation History Records */}
       <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
@@ -571,7 +493,47 @@ export const EvaluatorHistoryPage: React.FC = () => {
                     <TableCell className="font-mono-tabular">{formatDateTime(item.dateIso, tz)}</TableCell>
                     <TableCell>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-                        <StatusBadge status={item.completionOutcome === 'Incomplete' ? 'Pending' : item.status} />
+                        {item.completionOutcome === 'Incomplete' ? (
+                          <Box
+                            component="span"
+                            sx={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 0.75,
+                              px: 1,
+                              py: 0.3,
+                              borderRadius: '6px',
+                              background: 'var(--color-pending-soft)',
+                              border: '1px solid var(--color-pending-border)',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Box
+                              component="span"
+                              sx={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                backgroundColor: 'var(--color-pending)',
+                                flexShrink: 0,
+                              }}
+                            />
+                            <Typography
+                              component="span"
+                              sx={{
+                                fontSize: '0.73rem',
+                                fontWeight: 600,
+                                color: 'var(--color-pending-text)',
+                                lineHeight: 1.2,
+                              }}
+                            >
+                              Incomplete
+                            </Typography>
+                          </Box>
+                        ) : (
+                          <StatusBadge status="Completed" />
+                        )}
                         {item.candidateDecision && (
                           <Chip
                             size="small"
@@ -579,11 +541,6 @@ export const EvaluatorHistoryPage: React.FC = () => {
                             variant="outlined"
                             label={item.candidateDecision}
                           />
-                        )}
-                        {item.incompleteReason && (
-                          <Typography variant="caption" color="warning.main">
-                            {item.incompleteReason}
-                          </Typography>
                         )}
                       </Box>
                     </TableCell>

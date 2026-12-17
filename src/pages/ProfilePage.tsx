@@ -342,7 +342,7 @@ export const ProfilePage: React.FC = () => {
   const pageSubtitle = isEvaluatorAdmin
     ? 'Manage your evaluator profile, timezone, availability status, technical skillsets, and review your Main Admin-assigned shift.'
     : isEvaluator
-      ? 'Manage your evaluator profile, timezone, availability status, technical skillsets, and review your Main Admin-assigned shift and payroll.'
+      ? 'Manage your evaluator profile, timezone, availability status, technical skillsets, and view your assigned working shift.'
       : 'Manage your profile, timezone, and personal preferences.';
 
   return (
@@ -485,84 +485,104 @@ export const ProfilePage: React.FC = () => {
               </TextField>
             </Box>
 
-            <Box
-              sx={{
-                p: 2,
-                mb: 2.5,
-                borderRadius: '8px',
-                border: '1px solid var(--color-border-subtle)',
-                backgroundColor: 'var(--color-bg-subtle)',
-                display: 'grid',
-                gridTemplateColumns: {
-                  xs: '1fr',
-                  md: isEvaluatorAdmin ? '1fr' : '1fr 1fr',
-                },
-                gap: 2,
-              }}
-            >
-              <Box>
+            {isEvaluator && !isEvaluatorAdmin ? (
+              <Box
+                sx={{
+                  p: 2,
+                  mb: 2.5,
+                  borderRadius: '8px',
+                  border: '1px solid var(--color-border-subtle)',
+                  backgroundColor: 'var(--color-bg-subtle)',
+                }}
+              >
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mb: 0.5 }}>
-                  Assigned Working Shift (Set by Main Admin)
+                  Assigned Working Shift
                 </Typography>
                 <Typography variant="body2" sx={{ fontWeight: 700 }}>
                   {evalProfile.shiftName || 'Day Shift (IST Standard)'}
                   {evalProfile.shiftCode ? ` (${evalProfile.shiftCode})` : ''} · {format12h(evalProfile.workingHoursStart)} – {format12h(evalProfile.workingHoursEnd)}
                 </Typography>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6, mt: 1 }}>
-                  {(evalProfile.workingDays || []).map((day) => {
-                    const daySlot = evalProfile.dayTimings?.[day as keyof typeof evalProfile.dayTimings];
-                    const customHours =
-                      daySlot &&
-                      (daySlot.start !== evalProfile.workingHoursStart || daySlot.end !== evalProfile.workingHoursEnd);
-                    return (
-                      <Chip
-                        key={day}
-                        size="small"
-                        label={customHours ? `${day} (${format12h(daySlot.start)}–${format12h(daySlot.end)})` : day}
-                        color="primary"
-                        variant="outlined"
-                      />
-                    );
-                  })}
-                </Box>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mt: 1.5, mb: 0.5 }}>
-                  Shift Break Times
-                </Typography>
-                {evalProfile.breakTimes?.length ? (
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6 }}>
-                    {evalProfile.breakTimes.map((brk) => (
-                      <Chip
-                        key={brk.id}
-                        size="small"
-                        variant="outlined"
-                        label={`${brk.label}: ${format12h(brk.startTime)} – ${format12h(brk.endTime)}`}
-                      />
-                    ))}
-                  </Box>
-                ) : (
-                  <Typography variant="caption" color="text.secondary">No scheduled break windows</Typography>
-                )}
               </Box>
-
-              {!isEvaluatorAdmin && (
+            ) : (
+              <Box
+                sx={{
+                  p: 2,
+                  mb: 2.5,
+                  borderRadius: '8px',
+                  border: '1px solid var(--color-border-subtle)',
+                  backgroundColor: 'var(--color-bg-subtle)',
+                  display: 'grid',
+                  gridTemplateColumns: {
+                    xs: '1fr',
+                    md: isEvaluatorAdmin ? '1fr' : '1fr 1fr',
+                  },
+                  gap: 2,
+                }}
+              >
                 <Box>
                   <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mb: 0.5 }}>
-                    Payroll Structure (Set by Main Admin)
+                    Assigned Working Shift (Set by Main Admin)
                   </Typography>
-                  <Chip size="small" label={evalProfile.payrollType || 'Per Evaluation'} color="primary" sx={{ mb: 1, fontWeight: 700 }} />
-                  <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 700 }}>
-                    {evalProfile.payrollType === 'Monthly Fixed'
-                      ? `${evalProfile.currency} ${Number(evalProfile.monthlySalary || 0).toLocaleString()} / month`
-                      : evalProfile.payrollType === 'Hybrid'
-                      ? `${evalProfile.currency} ${Number(evalProfile.monthlySalary || 0).toLocaleString()} / month + ${evalProfile.currency} ${Number(evalProfile.ratePerEvaluation || 0).toLocaleString()} / evaluation`
-                      : `${evalProfile.currency} ${Number(evalProfile.ratePerEvaluation || 0).toLocaleString()} / evaluation`}
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    {evalProfile.shiftName || 'Day Shift (IST Standard)'}
+                    {evalProfile.shiftCode ? ` (${evalProfile.shiftCode})` : ''} · {format12h(evalProfile.workingHoursStart)} – {format12h(evalProfile.workingHoursEnd)}
                   </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
-                    Working shifts, break windows, and payroll terms are fetched from Main Admin profile settings.
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6, mt: 1 }}>
+                    {(evalProfile.workingDays || []).map((day) => {
+                      const daySlot = evalProfile.dayTimings?.[day as keyof typeof evalProfile.dayTimings];
+                      const customHours =
+                        daySlot &&
+                        (daySlot.start !== evalProfile.workingHoursStart || daySlot.end !== evalProfile.workingHoursEnd);
+                      return (
+                        <Chip
+                          key={day}
+                          size="small"
+                          label={customHours ? `${day} (${format12h(daySlot.start)}–${format12h(daySlot.end)})` : day}
+                          color="primary"
+                          variant="outlined"
+                        />
+                      );
+                    })}
+                  </Box>
+                  <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mt: 1.5, mb: 0.5 }}>
+                    Shift Break Times
                   </Typography>
+                  {evalProfile.breakTimes?.length ? (
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6 }}>
+                      {evalProfile.breakTimes.map((brk) => (
+                        <Chip
+                          key={brk.id}
+                          size="small"
+                          variant="outlined"
+                          label={`${brk.label}: ${format12h(brk.startTime)} – ${format12h(brk.endTime)}`}
+                        />
+                      ))}
+                    </Box>
+                  ) : (
+                    <Typography variant="caption" color="text.secondary">No scheduled break windows</Typography>
+                  )}
                 </Box>
-              )}
-            </Box>
+
+                {!isEvaluatorAdmin && (
+                  <Box>
+                    <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 700, display: 'block', mb: 0.5 }}>
+                      Payroll Structure (Set by Main Admin)
+                    </Typography>
+                    <Chip size="small" label={evalProfile.payrollType || 'Per Evaluation'} color="primary" sx={{ mb: 1, fontWeight: 700 }} />
+                    <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 700 }}>
+                      {evalProfile.payrollType === 'Monthly Fixed'
+                        ? `${evalProfile.currency} ${Number(evalProfile.monthlySalary || 0).toLocaleString()} / month`
+                        : evalProfile.payrollType === 'Hybrid'
+                        ? `${evalProfile.currency} ${Number(evalProfile.monthlySalary || 0).toLocaleString()} / month + ${evalProfile.currency} ${Number(evalProfile.ratePerEvaluation || 0).toLocaleString()} / evaluation`
+                        : `${evalProfile.currency} ${Number(evalProfile.ratePerEvaluation || 0).toLocaleString()} / evaluation`}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                      Working shifts, break windows, and payroll terms are fetched from Main Admin profile settings.
+                    </Typography>
+                  </Box>
+                )}
+              </Box>
+            )}
 
             <TextField
               label="Technical Bio"

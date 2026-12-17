@@ -1,31 +1,46 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClientName } from '../../components/ClientName';
-import { Box, Button, Paper, Typography } from '@mui/material';
+import {
+  Box,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from '@mui/material';
 import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
-import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
-import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { StatCard } from '../../components/StatCard';
-import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { EvaluatorProfileDto, InterviewDto } from '../../types';
 import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
 
+type DashboardCardFilter = 'total' | 'pending' | 'completed';
+
+function getRecruiterName(interview: InterviewDto): string {
+  const invitedBy = interview.inviteSentBy?.trim();
+  if (!invitedBy) return '—';
+  return invitedBy.replace(/\s*\(Recruiter\)\s*$/i, '') || '—';
+}
+
 export const EvaluatorDashboard: React.FC = () => {
   const { currentUser, evaluatorId } = useAuth();
   const { showToast } = useToast();
-  const navigate = useNavigate();
 
   const [profile, setProfile] = useState<EvaluatorProfileDto | null>(null);
   const [interviews, setInterviews] = useState<InterviewDto[]>([]);
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
+  const [selectedCard, setSelectedCard] = useState<DashboardCardFilter>('total');
 
   const loadData = useCallback(async () => {
     try {
@@ -67,16 +82,19 @@ export const EvaluatorDashboard: React.FC = () => {
     [filteredInterviews]
   );
 
-  const openSlotsCount =
-    profile?.slots.filter((s) => {
-      if (s.slotType !== 'available') return false;
-      if (!appliedFromDate && !appliedToDate) return true;
-      const dateKey = getLocalDateKey(s.start, s.timezone || evalTz);
-      if (!dateKey) return false;
-      if (appliedFromDate && dateKey < appliedFromDate) return false;
-      if (appliedToDate && dateKey > appliedToDate) return false;
-      return true;
-    }).length ?? 0;
+  const selectedCardHeading =
+    selectedCard === 'pending'
+      ? 'Pending Interviews'
+      : selectedCard === 'completed'
+        ? 'Completed Interviews'
+        : 'Total Interviews';
+
+  const visibleInterviews =
+    selectedCard === 'pending'
+      ? upcomingInterviews
+      : selectedCard === 'completed'
+        ? completedInterviews
+        : filteredInterviews;
 
   return (
     <PageTransition>
@@ -111,82 +129,95 @@ export const EvaluatorDashboard: React.FC = () => {
         </Box>
       </Box>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 2, mb: 3 }}>
-        <StatCard
-          label="Total Interviews"
-          value={filteredInterviews.length}
-          icon={<AssignmentTurnedInOutlinedIcon fontSize="small" />}
-          onClick={() => navigate('/my-evaluations')}
-        />
-        <StatCard
-          label="Pending Interviews"
-          value={upcomingInterviews.length}
-          icon={<CalendarMonthOutlinedIcon fontSize="small" />}
-          accentTone="pending"
-          onClick={() => navigate('/my-evaluations?tab=pending')}
-        />
-        <StatCard
-          label="Completed Interviews"
-          value={completedInterviews.length}
-          icon={<CheckCircleOutlineIcon fontSize="small" />}
-          accentTone="success"
-          onClick={() => navigate('/my-evaluations?tab=completed')}
-        />
-        <StatCard
-          label="Open Slots"
-          value={openSlotsCount}
-          icon={<EventAvailableOutlinedIcon fontSize="small" />}
-          onClick={() => navigate('/calendar')}
-        />
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 2, mb: 3 }}>
+        <Box
+          sx={{
+            borderRadius: '12px',
+            outline: selectedCard === 'total' ? '2px solid var(--color-primary)' : 'none',
+            outlineOffset: '1px',
+          }}
+        >
+          <StatCard
+            label="Total Interviews"
+            value={filteredInterviews.length}
+            icon={<AssignmentTurnedInOutlinedIcon fontSize="small" />}
+            onClick={() => setSelectedCard('total')}
+          />
+        </Box>
+        <Box
+          sx={{
+            borderRadius: '12px',
+            outline: selectedCard === 'pending' ? '2px solid var(--color-pending)' : 'none',
+            outlineOffset: '1px',
+          }}
+        >
+          <StatCard
+            label="Pending Interviews"
+            value={upcomingInterviews.length}
+            icon={<CalendarMonthOutlinedIcon fontSize="small" />}
+            accentTone="pending"
+            onClick={() => setSelectedCard('pending')}
+          />
+        </Box>
+        <Box
+          sx={{
+            borderRadius: '12px',
+            outline: selectedCard === 'completed' ? '2px solid var(--color-success)' : 'none',
+            outlineOffset: '1px',
+          }}
+        >
+          <StatCard
+            label="Completed Interviews"
+            value={completedInterviews.length}
+            icon={<CheckCircleOutlineIcon fontSize="small" />}
+            accentTone="success"
+            onClick={() => setSelectedCard('completed')}
+          />
+        </Box>
       </Box>
 
       <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
-          Assigned Technical Interviews
+          {selectedCardHeading}
         </Typography>
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-          {filteredInterviews.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
-              No interviews assigned in the selected date range.
-            </Typography>
-          ) : (
-            filteredInterviews.map((ev) => (
-              <Box
-                key={ev.id}
-                sx={{
-                  p: 1.75,
-                  borderRadius: '8px',
-                  border: '1px solid var(--color-border-subtle)',
-                  backgroundColor: 'var(--color-bg-subtle)',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 1.5,
-                }}
-              >
-                <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                    {ev.candidateName} — {ev.appliedPosition}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    Client: <strong><ClientName name={ev.clientName} /></strong> · Skills: {ev.requiredSkills.join(', ')}
-                  </Typography>
-                  <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-                    {ev.scheduledStart ? formatDateTime(ev.scheduledStart, profile?.timezone || ev.timezone) : 'Awaiting Slot'}
-                    {ev.meetingPlatform ? ` · ${ev.meetingPlatform}` : ''}
-                  </Typography>
-                </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <StatusBadge status={ev.status} />
-                  <Button size="small" variant="contained" onClick={() => navigate(`/my-evaluations?id=${ev.id}`)}>
-                    Open Interview
-                  </Button>
-                </Box>
-              </Box>
-            ))
-          )}
-        </Box>
+        <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto' }}>
+          <Table size="small" sx={{ minWidth: 720 }}>
+            <TableHead>
+              <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
+                <TableCell sx={{ fontWeight: 700, width: 70 }}>Sr. No.</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Candidate Name</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Role</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Client</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Recruiter Name</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Date and Time</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {visibleInterviews.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'var(--color-text-secondary)' }}>
+                    No records found in {selectedCardHeading.toLowerCase()}.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                visibleInterviews.map((ev, idx) => (
+                  <TableRow key={ev.id} hover>
+                    <TableCell className="font-mono-tabular" sx={{ fontWeight: 600 }}>
+                      {idx + 1}
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>{ev.candidateName}</TableCell>
+                    <TableCell>{ev.appliedPosition}</TableCell>
+                    <TableCell><ClientName name={ev.clientName} /></TableCell>
+                    <TableCell>{getRecruiterName(ev)}</TableCell>
+                    <TableCell className="font-mono-tabular">
+                      {ev.scheduledStart ? formatDateTime(ev.scheduledStart, ev.timezone || evalTz) : 'Awaiting Slot'}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
       </Paper>
     </PageTransition>
   );

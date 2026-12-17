@@ -257,6 +257,10 @@ export const TechEvaluationSheetPage: React.FC = () => {
     }
     setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
     setImages(savedSheet?.images || []);
+    setConclusion((savedSheet?.finalRecommendation as 'Fit' | 'Borderline Fit' | 'Not Fit') || 'Fit');
+    setStrengths(savedSheet?.strengths || '');
+    setAreasOfImprovement(savedSheet?.areasOfImprovement || '');
+    setAdditionalComments(savedSheet?.additionalComments || '');
   }, [selectedEvalId, savedSheet, adminBlankMode]);
 
   const ratedCriteria = criteria.filter(
@@ -903,24 +907,23 @@ export const TechEvaluationSheetPage: React.FC = () => {
               onImagesChange={setImages}
             />
 
-            {currentUser?.role !== UserRole.EVALUATOR && (
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
-                <TextField
-                  select
-                  label="Final Conclusion"
-                  value={conclusion}
-                  disabled={savedSheet?.status === 'Submitted'}
-                  onChange={(e) => setConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
-                >
-                  <MenuItem value="Fit">Fit</MenuItem>
-                  <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
-                  <MenuItem value="Not Fit">Not Fit</MenuItem>
-                </TextField>
-                <TextField label="Strengths" disabled={savedSheet?.status === 'Submitted'} value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
-                <TextField label="Areas of Improvement" disabled={savedSheet?.status === 'Submitted'} value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
-                <TextField label="Additional Comments" disabled={savedSheet?.status === 'Submitted'} value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
-              </Box>
-            )}
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
+              <TextField
+                select
+                label="Final Conclusion"
+                value={conclusion}
+                slotProps={{ select: { readOnly: savedSheet?.status === 'Submitted' } }}
+                sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                onChange={(e) => setConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
+              >
+                <MenuItem value="Fit">Fit</MenuItem>
+                <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
+                <MenuItem value="Not Fit">Not Fit</MenuItem>
+              </TextField>
+              <TextField label="Strengths" slotProps={{ input: { readOnly: savedSheet?.status === 'Submitted' } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
+              <TextField label="Areas of Improvement" slotProps={{ input: { readOnly: savedSheet?.status === 'Submitted' } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
+              <TextField label="Additional Comments" slotProps={{ input: { readOnly: savedSheet?.status === 'Submitted' } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
+            </Box>
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
               {savedSheet?.status !== 'Submitted' && (

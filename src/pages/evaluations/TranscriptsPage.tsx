@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClientName } from '../../components/ClientName';
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Alert,
   Box,
   Button,
@@ -27,6 +30,7 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import MicNoneOutlinedIcon from '@mui/icons-material/MicNoneOutlined';
 import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
@@ -37,7 +41,7 @@ import { UserRole } from '../../types';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../context/ToastContext';
-import { transcriptsApi } from '../../services/apiClient';
+import { interviewsApi, transcriptsApi } from '../../services/apiClient';
 import { TranscriptBundleDto, TranscriptQuestionDto } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
@@ -51,11 +55,15 @@ interface TranscriptsPageProps {
 
 export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterviewId, allowAdminEditing = false }) => {
   const { currentUser } = useAuth();
+  const isEvaluator = currentUser?.role === UserRole.EVALUATOR;
   const readOnly = currentUser?.role === UserRole.EVALUATOR_ADMIN && !allowAdminEditing;
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
 
   const [transcripts, setTranscripts] = useState<TranscriptBundleDto[]>([]);
+  const [notesByInterviewId, setNotesByInterviewId] = useState<Record<string, string>>({});
+  const [notesDraft, setNotesDraft] = useState('');
+  const [savingNotes, setSavingNotes] = useState(false);
   const [selectedInterviewId, setSelectedInterviewId] = useState<string>(
     embeddedInterviewId || searchParams.get('interviewId') || ''
   );
@@ -90,9 +98,19 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
         setTranscripts(res?.transcript ? [res.transcript] : []);
         setSelectedInterviewId(embeddedInterviewId);
       } else {
-        const res = await transcriptsApi.list(searchQuery.trim() || undefined);
+        const [res, intRes] = await Promise.all([
+          transcriptsApi.list(searchQuery.trim() || undefined),
+          isEvaluator ? interviewsApi.list().catch(() => null) : Promise.resolve(null),
+        ]);
         const records = Array.isArray(res?.transcripts) ? res.transcripts : [];
         setTranscripts(records);
+        if (intRes && Array.isArray(intRes.interviews)) {
+          const nextNotes: Record<string, string> = {};
+          for (const iv of intRes.interviews) {
+            nextNotes[iv.id] = iv.notes || '';
+          }
+          setNotesByInterviewId(nextNotes);
+        }
         if (records.length > 0) {
           const requested = searchParams.get('interviewId');
           setSelectedInterviewId((prev) =>
@@ -114,7 +132,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
     } finally {
       setLoading(false);
     }
-  }, [embeddedInterviewId, searchParams, searchQuery, showToast]);
+  }, [embeddedInterviewId, isEvaluator, searchParams, searchQuery, showToast]);
 
   useEffect(() => {
     void loadTranscripts();
@@ -138,8 +156,26 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
   useEffect(() => {
     if (activeTranscript) {
       setConsentObtained(Boolean(activeTranscript.consentObtained));
+      setNotesDraft(notesByInterviewId[activeTranscript.interview_id] || '');
+    } else {
+      setNotesDraft('');
     }
-  }, [activeTranscript?.id]);
+  }, [activeTranscript?.id, activeTranscript?.interview_id, notesByInterviewId]);
+
+  const handleSaveNotes = async () => {
+    if (!activeTranscript) return;
+    setSavingNotes(true);
+    try {
+      const res = await interviewsApi.updateNotes(activeTranscript.interview_id, notesDraft);
+      const updatedNotes = res?.interview?.notes ?? notesDraft;
+      setNotesByInterviewId((prev) => ({ ...prev, [activeTranscript.interview_id]: updatedNotes }));
+      showToast('Evaluator notes saved', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save notes', 'error');
+    } finally {
+      setSavingNotes(false);
+    }
+  };
 
   const replaceTranscript = (updated: TranscriptBundleDto) => {
     setTranscripts((prev) => prev.map((t) => (t.interview_id === updated.interview_id ? updated : t)));
@@ -287,7 +323,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
           <Box>
             <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-              Question-Based Interview Transcripts
+              {isEvaluator ? 'Question-Based Evaluator Transcripts' : 'Question-Based Interview Transcripts'}
             </Typography>
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
               Structured Evaluator Question & Candidate Answer records with follow-up hierarchy, timestamps, edit history, and PDF/DOCX export
@@ -306,7 +342,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
       {!embeddedInterviewId && (
         <Box sx={{ mb: 2 }}>
           <DateRangeFilter
-            label="Interview / Transcript Date"
+            label={isEvaluator ? 'Evaluator / Transcript Date' : 'Interview / Transcript Date'}
             appliedFrom={appliedFromDate}
             appliedTo={appliedToDate}
             onApply={(from, to) => {
@@ -326,7 +362,7 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
           <TextField
             select
             size="small"
-            label="Select Interview Transcript"
+            label={isEvaluator ? 'Select Evaluator Transcript' : 'Select Interview Transcript'}
             value={activeTranscript?.interview_id || ''}
             onChange={(e) => setSelectedInterviewId(e.target.value)}
             sx={{ minWidth: 360 }}
@@ -356,10 +392,11 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
       ) : !activeTranscript ? (
         <Paper sx={{ p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px' }}>
           <Typography color="text.secondary">
-            {searchQuery.trim() ? 'No interview transcripts match your search.' : 'No interview transcripts or interview records are available.'}
+            {searchQuery.trim() ? 'No transcripts match your search.' : 'No transcripts or evaluator records are available.'}
           </Typography>
         </Paper>
-      ) : (
+      ) : (() => {
+        const transcriptCard = (
         <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
           {/* Interview Metadata Header */}
           <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, mb: 2 }}>
@@ -499,7 +536,48 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
             </Alert>
           )}
         </Paper>
-      )}
+        );
+
+        if (isEvaluator && !embeddedInterviewId) {
+          return (
+            <Accordion
+              defaultExpanded
+              disableGutters
+              elevation={0}
+              sx={{
+                border: '1px solid var(--color-border-subtle)',
+                borderRadius: '8px !important',
+                '&::before': { display: 'none' },
+              }}
+            >
+              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  Evaluator Notes &amp; Q&amp;A Transcript
+                </Typography>
+              </AccordionSummary>
+              <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                  <TextField
+                    label="Evaluator Notes"
+                    multiline
+                    minRows={2}
+                    value={notesDraft}
+                    onChange={(e) => setNotesDraft(e.target.value)}
+                  />
+                  <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <Button size="small" variant="outlined" onClick={handleSaveNotes} disabled={savingNotes}>
+                      {savingNotes ? 'Saving...' : 'Save Notes'}
+                    </Button>
+                  </Box>
+                </Box>
+                {transcriptCard}
+              </AccordionDetails>
+            </Accordion>
+          );
+        }
+
+        return transcriptCard;
+      })()}
 
       {/* Edit Q&A Dialog */}
       {!readOnly && <Dialog open={Boolean(editTarget)} onClose={() => setEditTarget(null)} maxWidth="sm" fullWidth>

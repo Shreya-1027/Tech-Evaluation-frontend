@@ -708,7 +708,7 @@ export const FeedbackSubmitPage: React.FC = () => {
                 <Rating
                   value={row.val}
                   precision={0.5}
-                  disabled={isViewOnly}
+                  readOnly={isViewOnly}
                   onChange={(_, v) => v !== null && row.setter(v)}
                   sx={{ '& .MuiRating-iconFilled': { color: 'var(--color-primary)' } }}
                 />
@@ -744,9 +744,9 @@ export const FeedbackSubmitPage: React.FC = () => {
             select
             label="Final Recommendation"
             value={recommendation}
-            disabled={isViewOnly}
             onChange={(e) => setRecommendation(e.target.value as RecommendationOption | '')}
-            slotProps={{ select: { displayEmpty: true } }}
+            slotProps={{ select: { displayEmpty: true, readOnly: isViewOnly } }}
+            sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
           >
             {adminBlankMode && <MenuItem value="">Select recommendation</MenuItem>}
             <MenuItem value="Recommended">Recommended</MenuItem>
@@ -758,7 +758,8 @@ export const FeedbackSubmitPage: React.FC = () => {
             label="Strengths"
             multiline
             minRows={3}
-            disabled={isViewOnly}
+            slotProps={{ input: { readOnly: isViewOnly } }}
+            sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
             required
             placeholder="Describe core technical strengths, architecture decisions, and coding quality..."
             value={strengths}
@@ -769,7 +770,8 @@ export const FeedbackSubmitPage: React.FC = () => {
             label="Areas of Improvement"
             multiline
             minRows={3}
-            disabled={isViewOnly}
+            slotProps={{ input: { readOnly: isViewOnly } }}
+            sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
             required
             placeholder="Highlight gaps, edge cases missed, or topics requiring ramp-up..."
             value={areasOfImprovement}
@@ -780,7 +782,8 @@ export const FeedbackSubmitPage: React.FC = () => {
             label="Additional Comments"
             multiline
             minRows={2}
-            disabled={isViewOnly}
+            slotProps={{ input: { readOnly: isViewOnly } }}
+            sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
             placeholder="Optional context for recruiter or client hiring panel..."
             value={additionalComments}
             onChange={(e) => setAdditionalComments(e.target.value)}

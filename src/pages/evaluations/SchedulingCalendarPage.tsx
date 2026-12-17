@@ -16,6 +16,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import FullCalendar from '@fullcalendar/react';
 import classicThemePlugin from '@fullcalendar/react/themes/classic';
 import dayGridPlugin from '@fullcalendar/react/daygrid';
@@ -585,6 +586,12 @@ export const SchedulingCalendarPage: React.FC = () => {
   const [blockReason, setBlockReason] = useState('');
   const [blockError, setBlockError] = useState<string | null>(null);
   const [blockSaving, setBlockSaving] = useState(false);
+  const [swapDialogOpen, setSwapDialogOpen] = useState(false);
+  const [swapInterviewId, setSwapInterviewId] = useState('');
+  const [swapPreferredEvaluatorId, setSwapPreferredEvaluatorId] = useState('');
+  const [swapReason, setSwapReason] = useState('');
+  const [swapCandidateEvaluators, setSwapCandidateEvaluators] = useState<EvaluatorProfileDto[]>([]);
+  const [swapSubmitting, setSwapSubmitting] = useState(false);
 
   const [evaluatorFilter, setEvaluatorFilter] = useState('All');
   const [evaluatorSearch, setEvaluatorSearch] = useState('');
@@ -688,7 +695,7 @@ export const SchedulingCalendarPage: React.FC = () => {
     );
     const visibleBase = events.filter((ev) => {
       if (isEvaluator) {
-        if (ev.eventType === 'buffer' || ev.eventType === 'available') return false;
+        if (ev.eventType === 'buffer' || ev.eventType === 'available' || ev.eventType === 'break') return false;
         if (
           activeCalendarView === 'dayGridMonth' &&
           ev.eventType !== 'interview' &&
@@ -718,19 +725,11 @@ export const SchedulingCalendarPage: React.FC = () => {
     });
 
     // Reflect assigned shift break windows on Day/Week views (never clutter Month view)
+    // Removed from Technical Evaluator calendar per preference; preserved for Admin calendar view
     const breakEvents: CalendarEventDto[] = [];
     const showBreaksInView = activeCalendarView === 'timeGridDay' || activeCalendarView === 'timeGridWeek';
     const breakSource = isEvaluator
-      ? evaluatorProfile
-        ? {
-            id: evaluatorProfile.id,
-            name: evaluatorProfile.name,
-            availabilityStatus: evaluatorProfile.availabilityStatus,
-            timezone: evaluatorProfile.timezone,
-            workingDays: evaluatorProfile.workingDays || [],
-            breakTimes: evaluatorProfile.breakTimes || [],
-          }
-        : null
+      ? null
       : isAdmin && evaluatorFilter !== 'All' && showBufferAndAvailability
       ? (() => {
           const found = evaluators.find((e) => e.id === evaluatorFilter);
@@ -924,26 +923,28 @@ export const SchedulingCalendarPage: React.FC = () => {
       maxMins = Math.max(...activeWeekly.map((d) => parseHm(d.endTime, defaultEnd)));
     }
 
-    // Ensure assigned shift break windows are within visible shift grid bounds
-    const relevantBreaks = (evaluatorProfile?.breakTimes || []).filter(
-      (brk) =>
-        activeCalendarView !== 'timeGridDay' ||
-        !focusedWeekday ||
-        !brk.days?.length ||
-        brk.days.includes(focusedWeekday)
-    );
-    for (const brk of relevantBreaks) {
-      const bStart = parseHm(brk.startTime, minMins);
-      const bEnd = parseHm(brk.endTime, maxMins);
-      if (bEnd > bStart) {
-        if (bStart < minMins) minMins = bStart;
-        if (bEnd > maxMins) maxMins = bEnd;
+    if (!isEvaluator) {
+      // Ensure assigned shift break windows are within visible shift grid bounds (Admin view)
+      const relevantBreaks = (evaluatorProfile?.breakTimes || []).filter(
+        (brk) =>
+          activeCalendarView !== 'timeGridDay' ||
+          !focusedWeekday ||
+          !brk.days?.length ||
+          brk.days.includes(focusedWeekday)
+      );
+      for (const brk of relevantBreaks) {
+        const bStart = parseHm(brk.startTime, minMins);
+        const bEnd = parseHm(brk.endTime, maxMins);
+        if (bEnd > bStart) {
+          if (bStart < minMins) minMins = bStart;
+          if (bEnd > maxMins) maxMins = bEnd;
+        }
       }
     }
 
     if (maxMins <= minMins) maxMins = Math.min(24 * 60, minMins + 60);
     return { slotMinTime: toHms(minMins), slotMaxTime: toHms(maxMins) };
-  }, [evaluatorProfile, activeCalendarView, dateFilter, focusedDay]);
+  }, [evaluatorProfile, activeCalendarView, dateFilter, focusedDay, isEvaluator]);
 
   const handleQuickStatusChange = async (nextStatus: EvaluatorAvailabilityStatus) => {
     if (!evaluatorId) return;
@@ -1051,6 +1052,63 @@ export const SchedulingCalendarPage: React.FC = () => {
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to submit swap request', 'error');
       throw err;
+    }
+  };
+
+  const swappableInterviews = useMemo(
+    () =>
+      events.filter(
+        (ev) =>
+          ev.eventType === 'interview' &&
+          ev.interviewId &&
+          !['Completed', 'Cancelled'].includes(ev.status) &&
+          ev.swapRequest?.status !== 'Pending Admin Review'
+      ),
+    [events]
+  );
+
+  useEffect(() => {
+    if (!swapDialogOpen || !isEvaluator) return;
+    evaluatorsApi
+      .list()
+      .then((res) =>
+        setSwapCandidateEvaluators(
+          res.evaluators.filter(
+            (ev) => ev.active && ev.id !== evaluatorProfile?.id && ev.availabilityStatus === 'Available'
+          )
+        )
+      )
+      .catch(() => setSwapCandidateEvaluators([]));
+  }, [swapDialogOpen, isEvaluator, evaluatorProfile?.id]);
+
+  const openSwapDialog = (preselectedInterviewId?: string) => {
+    const fallbackId =
+      preselectedInterviewId ||
+      dailyAllottedInterviews.find(
+        (ev) =>
+          ev.interviewId &&
+          !['Completed', 'Cancelled'].includes(ev.status) &&
+          ev.swapRequest?.status !== 'Pending Admin Review'
+      )?.interviewId ||
+      swappableInterviews[0]?.interviewId ||
+      '';
+    setSwapInterviewId(fallbackId);
+    setSwapPreferredEvaluatorId('');
+    setSwapReason('');
+    setSwapDialogOpen(true);
+  };
+
+  const handleSubmitCalendarSwap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!swapInterviewId || !swapReason.trim()) return;
+    setSwapSubmitting(true);
+    try {
+      await handleEvaluatorRequestSwap(swapInterviewId, swapPreferredEvaluatorId, swapReason.trim());
+      setSwapDialogOpen(false);
+      setSwapReason('');
+      setSwapPreferredEvaluatorId('');
+    } finally {
+      setSwapSubmitting(false);
     }
   };
 
@@ -1162,13 +1220,7 @@ export const SchedulingCalendarPage: React.FC = () => {
           {!isEvaluatorAdmin && <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             {isEvaluator
               ? evaluatorProfile
-                ? `Shift: ${evaluatorProfile.shiftName} · ${formatTime12h(evaluatorProfile.workingHoursStart)} – ${formatTime12h(evaluatorProfile.workingHoursEnd)}${
-                    evaluatorProfile.breakTimes?.length
-                      ? ` · Breaks: ${evaluatorProfile.breakTimes
-                          .map((b) => `${b.label} (${formatTime12h(b.startTime)}–${formatTime12h(b.endTime)})`)
-                          .join(', ')}`
-                      : ''
-                  }`
+                ? `Shift: ${evaluatorProfile.shiftName} · ${formatTime12h(evaluatorProfile.workingHoursStart)} – ${formatTime12h(evaluatorProfile.workingHoursEnd)}`
                 : 'View your assigned shift schedule and allotted interviews'
               : 'Consolidated and individual evaluator schedules with client names, buffer periods, and conflict visibility'}
           </Typography>}
@@ -1189,6 +1241,16 @@ export const SchedulingCalendarPage: React.FC = () => {
                 <MenuItem value="Unavailable">Unavailable</MenuItem>
               </TextField>
             )}
+            <Button
+              variant="outlined"
+              color="warning"
+              size="small"
+              startIcon={<SwapHorizOutlinedIcon />}
+              disabled={swappableInterviews.length === 0}
+              onClick={() => openSwapDialog()}
+            >
+              Request Evaluator Swap
+            </Button>
             <Button variant="contained" size="small" onClick={() => openBlockTimeDialog('meeting')}>
               Holiday / Meeting / Vacation
             </Button>
@@ -1336,7 +1398,6 @@ export const SchedulingCalendarPage: React.FC = () => {
                 { label: 'Scheduled (Blue)', color: EVALUATOR_STATUS_COLORS.scheduled.bg },
                 { label: 'In Progress (Amber)', color: EVALUATOR_STATUS_COLORS.inProgress.bg },
                 { label: 'Completed (Green)', color: EVALUATOR_STATUS_COLORS.completed.bg },
-                { label: 'Shift Break (Slate)', color: EVALUATOR_STATUS_COLORS.shiftBreak.bg },
                 { label: 'Unavailable / Cancelled (Red)', color: EVALUATOR_STATUS_COLORS.unavailable.bg },
               ]
             : [
@@ -1608,6 +1669,24 @@ export const SchedulingCalendarPage: React.FC = () => {
                   {ev.swapRequest && (
                     <Chip size="small" color="warning" variant="outlined" label={`Swap: ${ev.swapRequest.status}`} sx={{ mt: 0.75 }} />
                   )}
+                  {ev.interviewId &&
+                    !['Completed', 'Cancelled'].includes(ev.status) &&
+                    ev.swapRequest?.status !== 'Pending Admin Review' && (
+                      <Box sx={{ mt: 1 }}>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="warning"
+                          startIcon={<SwapHorizOutlinedIcon fontSize="small" />}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openSwapDialog(ev.interviewId || undefined);
+                          }}
+                        >
+                          Request Evaluator Swap
+                        </Button>
+                      </Box>
+                    )}
                 </Box>
               ))
             )}
@@ -1625,7 +1704,7 @@ export const SchedulingCalendarPage: React.FC = () => {
           isEvaluator && selectedEvent.eventType === 'interview' && selectedEvent.interviewId ? (
             <>
               <DialogTitle sx={{ fontWeight: 700 }}>
-                Allotted Candidate & Interview Details
+                Allotted Candidate & Evaluator Details
               </DialogTitle>
               <DialogContent dividers>
                 <CandidateInterviewDetails
@@ -1683,7 +1762,7 @@ export const SchedulingCalendarPage: React.FC = () => {
                     navigate(`/my-evaluations?id=${selectedEvent.interviewId}`);
                   }}
                 >
-                  Open in Interviews
+                  Open in Evaluation
                 </Button>
               </DialogActions>
             </>
@@ -1907,6 +1986,62 @@ export const SchedulingCalendarPage: React.FC = () => {
                 <Button onClick={() => setBlockDialogOpen(false)}>Cancel</Button>
                 <Button type="submit" variant="contained" disabled={blockSaving}>
                   {blockSaving ? 'Saving...' : 'Update Calendar'}
+                </Button>
+              </DialogActions>
+            </form>
+          </Dialog>
+
+          <Dialog open={swapDialogOpen} onClose={() => setSwapDialogOpen(false)} maxWidth="xs" fullWidth>
+            <form onSubmit={handleSubmitCalendarSwap}>
+              <DialogTitle sx={{ fontWeight: 700 }}>Request Evaluator Swap</DialogTitle>
+              <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+                <Alert severity="info">
+                  Send a swap request to the Tech Evaluator Admin for an allotted interview.
+                </Alert>
+                <TextField
+                  select
+                  required
+                  label="Select Allotted Interview"
+                  value={swapInterviewId}
+                  onChange={(e) => setSwapInterviewId(e.target.value)}
+                >
+                  {swappableInterviews.map((ev) => (
+                    <MenuItem key={ev.id} value={ev.interviewId || ''}>
+                      {ev.candidateName || ev.title} · {ev.clientName} ({formatDateTime(ev.start, timezone)})
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  select
+                  label="Preferred Available Evaluator (Optional)"
+                  value={swapPreferredEvaluatorId}
+                  onChange={(e) => setSwapPreferredEvaluatorId(e.target.value)}
+                >
+                  <MenuItem value="">Let Admin choose best match</MenuItem>
+                  {swapCandidateEvaluators.map((ev) => (
+                    <MenuItem key={ev.id} value={ev.id}>
+                      {ev.name} ({ev.skillsets.slice(0, 2).map((s) => s.skillName).join(', ')})
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  label="Reason for Swap"
+                  multiline
+                  minRows={3}
+                  required
+                  placeholder="Explain scheduling conflict or domain mismatch..."
+                  value={swapReason}
+                  onChange={(e) => setSwapReason(e.target.value)}
+                />
+              </DialogContent>
+              <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                <Button onClick={() => setSwapDialogOpen(false)}>Cancel</Button>
+                <Button
+                  type="submit"
+                  variant="contained"
+                  disabled={swapSubmitting || !swapInterviewId || !swapReason.trim()}
+                >
+                  {swapSubmitting ? 'Submitting...' : 'Submit Swap Request'}
                 </Button>
               </DialogActions>
             </form>

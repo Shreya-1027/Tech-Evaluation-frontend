@@ -43,6 +43,7 @@ import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import { SidebarNav, SidebarNavItem } from '../components/SidebarNav';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -90,11 +91,18 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
     case UserRole.EVALUATOR:
       return [
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
-        { label: 'Interviews', path: '/my-evaluations', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
+        { label: 'Evaluation', path: '/my-evaluations', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
         { label: 'Calendar', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
-        { label: 'Submit Feedback', path: '/submit-feedback', icon: <RateReviewOutlinedIcon fontSize="small" /> },
-        { label: 'Tech Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
-        { label: 'Evaluation History', path: '/evaluation-history', icon: <HistoryOutlinedIcon fontSize="small" /> },
+        {
+          label: 'Evaluation History',
+          path: '/evaluation-history',
+          icon: <HistoryOutlinedIcon fontSize="small" />,
+          children: [
+            { label: 'Feedback', path: '/submit-feedback', icon: <RateReviewOutlinedIcon fontSize="small" /> },
+            { label: 'Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
+            { label: 'Transcript', path: '/transcripts', icon: <DescriptionOutlinedIcon fontSize="small" /> },
+          ],
+        },
       ];
     case UserRole.FINANCE_AUDITOR:
       return [
@@ -127,7 +135,7 @@ const BREADCRUMB_TITLES: Record<string, string> = {
   'feedback-review': 'Feedback Review',
   'tech-evaluation-sheet': 'Tech Evaluation Sheet',
   approvals: 'Approvals',
-  'my-evaluations': 'Interviews',
+  'my-evaluations': 'Evaluation',
   'submit-feedback': 'Submit Feedback',
   'evaluation-history': 'Evaluation History',
   profile: 'My Profile & Preferences',
@@ -200,7 +208,13 @@ export const DashboardLayout: React.FC = () => {
 
     // Technical Evaluator: keep dedicated Evaluator menu only (no portal merge).
     if (currentUser.role === UserRole.EVALUATOR) {
-      return getNavItemsForRole(currentUser.role).filter(visible);
+      return getNavItemsForRole(currentUser.role).flatMap((item) => {
+        if (item.children && item.children.length > 0) {
+          const visibleChildren = item.children.filter(visible);
+          return visibleChildren.length > 0 ? [{ ...item, children: visibleChildren }] : [];
+        }
+        return visible(item) ? [item] : [];
+      });
     }
 
     // Superadmin + other roles: restore baseline permission-aware navigation.
@@ -384,7 +398,9 @@ export const DashboardLayout: React.FC = () => {
                       ? 'Workload & Switching'
                       : currentUser?.role === UserRole.EVALUATOR_ADMIN && seg === 'interviews'
                         ? 'My Evaluations'
-                        : BREADCRUMB_TITLES[seg] || seg;
+                        : currentUser?.role === UserRole.EVALUATOR && seg === 'transcripts'
+                          ? 'Transcript'
+                          : BREADCRUMB_TITLES[seg] || seg;
                 const isLast = idx === pathSegments.length - 1;
                 return (
                   <Typography

@@ -7,12 +7,16 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
+  IconButton,
   MenuItem,
   Paper,
+  Rating,
   Tab,
   Table,
   TableBody,
@@ -22,10 +26,14 @@ import {
   TableRow,
   Tabs,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
+import CloseIcon from '@mui/icons-material/Close';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import LaunchOutlinedIcon from '@mui/icons-material/LaunchOutlined';
 import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
 import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
@@ -40,15 +48,19 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { useAppState } from '../../context/AppStateContext';
 import { useToast } from '../../context/ToastContext';
-import { interviewsApi } from '../../services/apiClient';
-import { InterviewDto, UserRole } from '../../types';
-import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
+import { feedbackApi, interviewsApi } from '../../services/apiClient';
+import { CandidateDto, InterviewDto, RecommendationOption, UserRole } from '../../types';
+import { formatDateOnly, formatDateTime, getLocalDateKey } from '../../utils/formatters';
+import { exportEvaluationSheetToExcel, isEvaluationSheetComplete } from '../../utils/evaluationSheet';
+import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { TranscriptsPage } from './TranscriptsPage';
 import { ExportMenu } from '../../components/ExportMenu';
 import { exportRows } from '../../utils/exportData';
+import { TeAdminCandidateDetailsDrawer } from '../candidates/TeAdminCandidateDetailsDrawer';
 
-type CandidateBucketTab = 'today' | 'pending' | 'completed' | 'incomplete';
+type CandidateBucketTab = 'today' | 'pending' | 'upcoming' | 'completed' | 'incomplete';
 type CompletedFormFilter = 'all' | 'evaluation-pending' | 'feedback-pending' | 'both-pending' | 'both-submitted';
+type EvaluatorRowSection = 'submitted';
 
 function adminEvalSubmitted(interview: InterviewDto): boolean {
   return interview.adminEvaluationStatus === 'Submitted';
@@ -70,6 +82,52 @@ function adminFeedbackLabel(interview: InterviewDto): string {
   return 'Pending';
 }
 
+/** Recruiter = the person who assigned / shared the interview link with the tech evaluator. */
+function getRecruiterName(interview: InterviewDto): string {
+  const invitedBy = interview.inviteSentBy?.trim();
+  if (!invitedBy) return '—';
+  return invitedBy.replace(/\s*\(Recruiter\)\s*$/i, '') || '—';
+}
+
+function interviewToCandidateDto(iv: InterviewDto): CandidateDto {
+  return {
+    id: iv.candidateId,
+    name: iv.candidateName,
+    email: iv.candidateEmail || '',
+    phone: iv.candidatePhone || '',
+    appliedPosition: iv.appliedPosition,
+    clientId: iv.clientId || '',
+    clientName: iv.clientName,
+    department: iv.department || 'Backend Engineering',
+    team: '',
+    market: iv.market || 'Domestic',
+    requiredExperienceYears: iv.requiredExperienceYears || 0,
+    interviewDurationMins: iv.durationMins || 60,
+    preferredDate: '',
+    preferredTime: '',
+    jobDescription: iv.jobDescription || iv.instructions || '',
+    resumeName: iv.resumeName || '',
+    resumeUrl: iv.resumeUrl || undefined,
+    resumeText: iv.resumeText || '',
+    hasResumeFile: Boolean(iv.resumeName || iv.resumeUrl),
+    recruiterName: getRecruiterName(iv),
+    evaluationStatus: iv.status,
+    currentCompany: '',
+    noticePeriod: '',
+    location: '',
+    summary: '',
+    createdDate: iv.requestedAt,
+    interviewId: iv.id,
+    assignedEvaluatorId: iv.evaluatorId,
+    assignedEvaluatorName: iv.evaluatorName,
+    scheduledStart: iv.scheduledStart,
+    meetingPlatform: iv.meetingPlatform,
+    primarySkills: iv.requiredSkills || [],
+    secondarySkills: [],
+    requiredSkillsets: [],
+  };
+}
+
 const INCOMPLETE_REASONS = [
   'Candidate No Show',
   'Candidate Technical / Network Issue',
@@ -82,16 +140,24 @@ const INCOMPLETE_REASONS = [
 
 export const EvaluatorInterviewsView: React.FC = () => {
   const { currentUser } = useAuth();
-  const { feedbacks, techEvaluationSheets, syncBackendInterviews } = useAppState();
+  const { feedbacks, techEvaluationSheets, saveFeedback, syncBackendInterviews } = useAppState();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
+  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
+  const evaluatorTz = currentUser?.timezone || 'Asia/Kolkata';
+
   const [interviews, setInterviews] = useState<InterviewDto[]>([]);
-  const [activeTab, setActiveTab] = useState<CandidateBucketTab>('today');
+  const [backendFeedbacks, setBackendFeedbacks] = useState<Array<Record<string, unknown>>>([]);
+  const [activeTab, setActiveTab] = useState<CandidateBucketTab>(() =>
+    currentUser?.role === UserRole.EVALUATOR_ADMIN ? 'today' : 'upcoming'
+  );
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
   const [detailInterviewId, setDetailInterviewId] = useState<string | null>(null);
+  const [rowModalSection, setRowModalSection] = useState<EvaluatorRowSection | null>(null);
+  const [docsDrawerCandidate, setDocsDrawerCandidate] = useState<CandidateDto | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
 
   // Completion Outcome Modal State
@@ -105,18 +171,33 @@ export const EvaluatorInterviewsView: React.FC = () => {
   const [adminFormsFocusKey, setAdminFormsFocusKey] = useState(0);
   const [completedFormFilter, setCompletedFormFilter] = useState<CompletedFormFilter>('all');
 
-  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
-  const evaluatorTz = currentUser?.timezone || 'Asia/Kolkata';
+  // Inline Feedback Form state (used inside Incomplete tab -> View popup)
+  const [fbTechSkills, setFbTechSkills] = useState(4);
+  const [fbProblemSolving, setFbProblemSolving] = useState(4);
+  const [fbCommunication, setFbCommunication] = useState(4);
+  const [fbRelevantExp, setFbRelevantExp] = useState(4);
+  const [fbTechKnowledge, setFbTechKnowledge] = useState(4);
+  const [fbRecommendation, setFbRecommendation] = useState<RecommendationOption>('Not Recommended');
+  const [fbStrengths, setFbStrengths] = useState('');
+  const [fbAreasOfImprovement, setFbAreasOfImprovement] = useState('');
+  const [fbAdditionalComments, setFbAdditionalComments] = useState('');
+  const [fbSubmitting, setFbSubmitting] = useState(false);
 
   const loadInterviews = useCallback(async () => {
     try {
-      const res = await interviewsApi.list();
+      const [res, fbRes] = await Promise.all([
+        interviewsApi.list(),
+        !isEvaluatorAdmin ? feedbackApi.list().catch(() => ({ feedback: [] })) : Promise.resolve({ feedback: [] }),
+      ]);
       setInterviews(res.interviews);
       syncBackendInterviews(res.interviews);
+      if (!isEvaluatorAdmin) {
+        setBackendFeedbacks(fbRes.feedback || []);
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load interviews', 'error');
     }
-  }, [showToast, syncBackendInterviews]);
+  }, [isEvaluatorAdmin, showToast, syncBackendInterviews]);
 
   useEffect(() => {
     void loadInterviews();
@@ -156,15 +237,45 @@ export const EvaluatorInterviewsView: React.FC = () => {
     return { today, pending, completed, incomplete };
   }, [interviews, evaluatorTz, appliedFromDate, appliedToDate]);
 
-  // Honor ?tab= and ?id= query params by switching tabs / opening View Details
+  const evaluatorBuckets = useMemo(() => {
+    const isIncompleteOrRejected = (iv: InterviewDto) =>
+      iv.completionOutcome === 'Incomplete' || iv.candidateDecision === 'Rejected';
+    return {
+      upcoming: [...buckets.today, ...buckets.pending],
+      completed: buckets.completed.filter((iv) => !isIncompleteOrRejected(iv)),
+      incomplete: [...buckets.completed.filter(isIncompleteOrRejected), ...buckets.incomplete],
+    };
+  }, [buckets]);
+
+  // Honor ?tab= and ?id= query params by switching tabs / opening Details/Section
   useEffect(() => {
     const tabParam = searchParams.get('tab');
     const paramId = searchParams.get('id');
-    if (!paramId && !isEvaluatorAdmin && tabParam && ['today', 'pending', 'completed', 'incomplete'].includes(tabParam)) {
-      setActiveTab(tabParam as CandidateBucketTab);
-      return;
+    if (!paramId && !isEvaluatorAdmin && tabParam) {
+      if (['upcoming', 'today', 'pending'].includes(tabParam)) {
+        setActiveTab('upcoming');
+        return;
+      }
+      if (tabParam === 'completed') {
+        setActiveTab('completed');
+        return;
+      }
+      if (tabParam === 'incomplete') {
+        setActiveTab('incomplete');
+        return;
+      }
     }
     if (!paramId || interviews.length === 0) return;
+    if (!isEvaluatorAdmin) {
+      if (evaluatorBuckets.upcoming.some((i) => i.id === paramId)) {
+        setActiveTab('upcoming');
+      } else if (evaluatorBuckets.completed.some((i) => i.id === paramId)) {
+        setActiveTab('completed');
+      } else if (evaluatorBuckets.incomplete.some((i) => i.id === paramId)) {
+        setActiveTab('incomplete');
+      }
+      return;
+    }
     if (buckets.today.some((i) => i.id === paramId)) {
       setActiveTab('today');
       setDetailInterviewId(paramId);
@@ -178,7 +289,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
       setActiveTab('incomplete');
       setDetailInterviewId(paramId);
     }
-  }, [searchParams, interviews.length, buckets]);
+  }, [searchParams, interviews.length, buckets, evaluatorBuckets, isEvaluatorAdmin]);
 
   const completedFormCounts = useMemo(() => {
     const all = buckets.completed;
@@ -216,23 +327,76 @@ export const EvaluatorInterviewsView: React.FC = () => {
   }, [buckets.completed, completedFormFilter]);
 
   const tabList = useMemo(() => {
+    if (!isEvaluatorAdmin) {
+      if (activeTab === 'completed') return evaluatorBuckets.completed;
+      if (activeTab === 'incomplete') return evaluatorBuckets.incomplete;
+      return evaluatorBuckets.upcoming;
+    }
     if (activeTab === 'today') return buckets.today;
     if (activeTab === 'pending') return buckets.pending;
     if (activeTab === 'incomplete') return buckets.incomplete;
-    return isEvaluatorAdmin ? filteredCompleted : buckets.completed;
-  }, [activeTab, buckets, filteredCompleted, isEvaluatorAdmin]);
+    return filteredCompleted;
+  }, [activeTab, buckets, evaluatorBuckets, filteredCompleted, isEvaluatorAdmin]);
 
   const isSubmittedToAdmin = useCallback(
     (interviewId: string) =>
       techEvaluationSheets.some((s) => s.evaluationId === interviewId && s.status === 'Submitted') ||
-      feedbacks.some((f) => f.evaluationId === interviewId && f.status !== 'Draft'),
-    [feedbacks, techEvaluationSheets]
+      feedbacks.some((f) => f.evaluationId === interviewId && f.status !== 'Draft') ||
+      backendFeedbacks.some((f) => String(f.interviewId) === interviewId && String(f.status) !== 'Draft'),
+    [backendFeedbacks, feedbacks, techEvaluationSheets]
   );
 
   const activeInterview = useMemo(
     () => interviews.find((i) => i.id === detailInterviewId) || null,
     [interviews, detailInterviewId]
   );
+
+  useEffect(() => {
+    if (!activeInterview || rowModalSection !== 'submitted' || activeTab !== 'incomplete') return;
+    const localFb = feedbacks.find((f) => f.evaluationId === activeInterview.id);
+    const localVer = localFb?.versions[localFb.versions.length - 1];
+    const backendFb = backendFeedbacks.find((f) => String(f.interviewId) === activeInterview.id);
+    if (localVer) {
+      setFbTechSkills(localVer.ratings.technicalSkills);
+      setFbProblemSolving(localVer.ratings.problemSolving);
+      setFbCommunication(localVer.ratings.communication);
+      setFbRelevantExp(localVer.ratings.relevantExperience);
+      setFbTechKnowledge(localVer.ratings.technicalKnowledge);
+      setFbRecommendation(localVer.recommendation);
+      setFbStrengths(localVer.strengths || '');
+      setFbAreasOfImprovement(localVer.areasOfImprovement || '');
+      setFbAdditionalComments(localVer.additionalComments || '');
+      return;
+    }
+    if (backendFb) {
+      const ratingList = Array.isArray(backendFb.ratings)
+        ? (backendFb.ratings as Array<{ skillName?: string; rating?: number }>)
+        : [];
+      const findScore = (match: string) => {
+        const hit = ratingList.find((r) => String(r.skillName || '').toLowerCase().includes(match));
+        return hit?.rating ? Number(hit.rating) : 4;
+      };
+      setFbTechSkills(findScore('technical skill'));
+      setFbProblemSolving(findScore('problem'));
+      setFbCommunication(findScore('communication'));
+      setFbRelevantExp(findScore('relevant'));
+      setFbTechKnowledge(findScore('knowledge'));
+      setFbRecommendation((String(backendFb.recommendation || 'Not Recommended') as RecommendationOption) || 'Not Recommended');
+      setFbStrengths(String(backendFb.strengths || ''));
+      setFbAreasOfImprovement(String(backendFb.areasOfImprovement || ''));
+      setFbAdditionalComments(String(backendFb.additionalComments || ''));
+      return;
+    }
+    setFbTechSkills(4);
+    setFbProblemSolving(4);
+    setFbCommunication(4);
+    setFbRelevantExp(4);
+    setFbTechKnowledge(4);
+    setFbRecommendation('Not Recommended');
+    setFbStrengths(activeInterview.incompleteReason ? `Outcome: ${activeInterview.incompleteReason}` : '');
+    setFbAreasOfImprovement('');
+    setFbAdditionalComments('');
+  }, [activeInterview, activeTab, backendFeedbacks, feedbacks, rowModalSection]);
 
   const openCompletedInterview = (interviewId: string, formTab: 'sheet' | 'feedback' = 'sheet') => {
     setAdminFormTab(formTab);
@@ -275,6 +439,28 @@ export const EvaluatorInterviewsView: React.FC = () => {
       setNotesDraft(activeInterview.notes || '');
     }
   }, [activeInterview?.id]);
+
+  const openEvaluatorSection = (interviewId: string, section: EvaluatorRowSection) => {
+    setDetailInterviewId(interviewId);
+    setRowModalSection(section);
+  };
+
+  const closeDetailDialog = () => {
+    setDetailInterviewId(null);
+    setRowModalSection(null);
+  };
+
+  const handleJoinInterviewDirect = (iv: InterviewDto) => {
+    const effectiveLink = iv.meetingLink || iv.recruiterInviteLink || null;
+    if (!effectiveLink) {
+      showToast('No interview joining link attached yet.', 'info');
+      return;
+    }
+    window.open(effectiveLink, '_blank', 'noopener,noreferrer');
+    if (['Scheduled', 'Upcoming', 'Rescheduled'].includes(iv.status)) {
+      void handleJoinInterview(iv.id);
+    }
+  };
 
   useEffect(() => {
     if (!isEvaluatorAdmin || !adminFormsFocusKey || !detailInterviewId) return;
@@ -397,7 +583,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
       replaceInterview(res.interview);
       syncBackendInterviews([res.interview]);
       setCompleteOpen(false);
-      setActiveTab(completionOutcome === 'Incomplete' ? 'incomplete' : 'completed');
+      setActiveTab(isEvaluatorAdmin && completionOutcome === 'Incomplete' ? 'incomplete' : 'completed');
 
       if (isEvaluatorAdmin) {
         setAdminFormTab(
@@ -444,27 +630,27 @@ export const EvaluatorInterviewsView: React.FC = () => {
         sx={
           isEvaluatorAdmin
             ? {
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 0,
-                '& .MuiOutlinedInput-root': {
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--color-bg-subtle)',
-                },
-              }
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 0,
+              '& .MuiOutlinedInput-root': {
+                borderRadius: '10px',
+                backgroundColor: 'var(--color-bg-subtle)',
+              },
+            }
             : undefined
         }
       >
-      <Box
-        sx={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: isEvaluatorAdmin ? 'flex-start' : 'center',
-          justifyContent: 'space-between',
-          gap: 2,
-          mb: isEvaluatorAdmin ? 2 : 2.5,
-          ...(isEvaluatorAdmin
-            ? {
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: isEvaluatorAdmin ? 'flex-start' : 'center',
+            justifyContent: 'space-between',
+            gap: 2,
+            mb: isEvaluatorAdmin ? 2 : 2.5,
+            ...(isEvaluatorAdmin
+              ? {
                 p: { xs: 1.75, md: 2 },
                 borderRadius: '14px',
                 border: '1px solid var(--color-border-subtle)',
@@ -472,202 +658,214 @@ export const EvaluatorInterviewsView: React.FC = () => {
                   'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
                 boxShadow: 'var(--color-glass-shadow)',
               }
-            : {}),
-        }}
-      >
-        <Box sx={{ minWidth: 0 }}>
-          {isEvaluatorAdmin && (
-            <Typography
-              variant="overline"
-              sx={{
-                color: 'var(--color-success-text)',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                fontSize: '0.68rem',
-              }}
-            >
-              Interview Operations
-            </Typography>
-          )}
-          <Typography
-            variant="h4"
-            sx={{
-              fontWeight: isEvaluatorAdmin ? 800 : 700,
-              fontSize: { xs: '1.35rem', md: isEvaluatorAdmin ? '1.65rem' : '1.7rem' },
-              letterSpacing: isEvaluatorAdmin ? '-0.025em' : undefined,
-              lineHeight: 1.2,
-            }}
-          >
-            Interviews
-          </Typography>
-
-          {!isEvaluatorAdmin && (
-            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-              Candidates grouped by Scheduled for Today, Pending, Completed, and Incomplete Interviews
-            </Typography>
-          )}
-        </Box>
-
-        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: isEvaluatorAdmin ? 1.25 : 1, flexShrink: 0 }}>
-          <DateRangeFilter
-            autoApply
-            label="Interview Date"
-            clearIcon={isEvaluatorAdmin ? undefined : <SyncOutlinedIcon fontSize="small" />}
-            clearTooltip="Reset Date Filter"
-            appliedFrom={appliedFromDate}
-            appliedTo={appliedToDate}
-            onApply={(from, to) => {
-              setAppliedFromDate(from);
-              setAppliedToDate(to);
-            }}
-            onClear={() => {
-              setAppliedFromDate('');
-              setAppliedToDate('');
-            }}
-          />
-
-          {isEvaluatorAdmin && (
-            <ExportMenu
-              onExport={handleExport}
-              disabled={tabList.length === 0}
-            />
-          )}
-        </Box>
-      </Box>
-
-      {/* 4 Category Tabs */}
-      <Paper
-        sx={{
-          mb: 2.5,
-          px: isEvaluatorAdmin ? 1.25 : 1,
-          border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
-          borderRadius: isEvaluatorAdmin ? '16px' : '10px',
-          boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
-          overflow: 'hidden',
-        }}
-      >
-        <Tabs
-          value={activeTab}
-          onChange={(_, v) => setActiveTab(v)}
-          variant="scrollable"
-          scrollButtons="auto"
-          sx={{
-            minHeight: isEvaluatorAdmin ? 44 : undefined,
-            '& .MuiTab-root': {
-              minHeight: isEvaluatorAdmin ? 44 : undefined,
-              px: isEvaluatorAdmin ? 2.25 : undefined,
-              textTransform: 'none',
-              fontWeight: 700,
-              fontSize: isEvaluatorAdmin ? '0.875rem' : undefined,
-            },
+              : {}),
           }}
         >
-          <Tab value="today" label={`Scheduled for Today (${buckets.today.length})`} />
-          <Tab value="pending" label={`Pending (${buckets.pending.length})`} />
-          <Tab value="completed" label={`Completed (${buckets.completed.length})`} />
-          <Tab value="incomplete" label={`Incomplete Interviews (${buckets.incomplete.length})`} />
-        </Tabs>
-      </Paper>
-
-      {isEvaluatorAdmin && activeTab === 'completed' && (
-        <Box sx={{ mb: 2.5 }}>
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(5, minmax(0, 1fr))' },
-              gap: 1.25,
-              mb: 1.5,
-            }}
-          >
-            {([
-              ['all', 'All Completed', completedFormCounts.all],
-              ['evaluation-pending', 'Evaluation Pending', completedFormCounts.evaluationPending],
-              ['feedback-pending', 'Feedback Pending', completedFormCounts.feedbackPending],
-              ['both-pending', 'Both Pending', completedFormCounts.bothPending],
-              ['both-submitted', 'Both Submitted', completedFormCounts.bothSubmitted],
-            ] as Array<[CompletedFormFilter, string, number]>).map(([id, label, count]) => {
-              const selected = completedFormFilter === id;
-              return (
-                <Paper
-                  key={id}
-                  component="button"
-                  type="button"
-                  onClick={() => setCompletedFormFilter(id)}
-                  sx={{
-                    p: 1.5,
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                    border: selected
-                      ? '1px solid color-mix(in srgb, var(--color-primary) 55%, var(--color-border))'
-                      : '1px solid var(--color-border-subtle)',
-                    borderRadius: '12px',
-                    background: selected
-                      ? 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))'
-                      : 'var(--color-card-gloss)',
-                    boxShadow: 'var(--color-glass-shadow)',
-                  }}
-                >
-                  <Typography variant="h5" sx={{ fontWeight: 800, color: 'var(--color-primary)', lineHeight: 1 }}>
-                    {count}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
-                    {label}
-                  </Typography>
-                </Paper>
-              );
-            })}
-          </Box>
-          <Paper
-            sx={{
-              p: 1.25,
-              border: '1px solid var(--color-border-subtle)',
-              borderRadius: '16px',
-              background: 'var(--color-card-gloss)',
-              boxShadow: 'var(--color-glass-shadow)',
-            }}
-          >
-            <Tabs
-              value={completedFormFilter}
-              onChange={(_, value) => setCompletedFormFilter(value as CompletedFormFilter)}
-              variant="scrollable"
-              scrollButtons="auto"
-              sx={{
-                minHeight: 42,
-                '& .MuiTabs-indicator': { display: 'none' },
-                '& .MuiTab-root': {
-                  minHeight: 38,
-                  px: 1.75,
-                  borderRadius: '8px',
-                  textTransform: 'none',
+          <Box sx={{ minWidth: 0 }}>
+            {isEvaluatorAdmin && (
+              <Typography
+                variant="overline"
+                sx={{
+                  color: 'var(--color-success-text)',
                   fontWeight: 700,
-                  color: 'var(--color-text-secondary)',
-                },
-                '& .Mui-selected': {
-                  color: '#FFFFFF !important',
-                  backgroundColor: 'var(--color-primary)',
-                },
+                  letterSpacing: '0.08em',
+                  fontSize: '0.68rem',
+                }}
+              >
+                Interview Operations
+              </Typography>
+            )}
+            <Typography
+              variant="h4"
+              sx={{
+                fontWeight: isEvaluatorAdmin ? 800 : 700,
+                fontSize: { xs: '1.35rem', md: isEvaluatorAdmin ? '1.65rem' : '1.7rem' },
+                letterSpacing: isEvaluatorAdmin ? '-0.025em' : undefined,
+                lineHeight: 1.2,
               }}
             >
-              <Tab value="all" label={`All Completed (${completedFormCounts.all})`} />
-              <Tab value="evaluation-pending" label={`Evaluation Pending (${completedFormCounts.evaluationPending})`} />
-              <Tab value="feedback-pending" label={`Feedback Pending (${completedFormCounts.feedbackPending})`} />
-              <Tab value="both-pending" label={`Both Pending (${completedFormCounts.bothPending})`} />
-              <Tab value="both-submitted" label={`Both Submitted (${completedFormCounts.bothSubmitted})`} />
-            </Tabs>
-          </Paper>
-        </Box>
-      )}
+              {isEvaluatorAdmin ? 'Interviews' : 'Evaluation'}
+            </Typography>
 
-      {/* Simple Row-by-Row Candidate Table */}
-      <TableContainer
-        component={Paper}
-        sx={{
-          border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
-          borderRadius: isEvaluatorAdmin ? '16px' : '10px',
-          boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
-          overflowX: 'auto',
-          ...(isEvaluatorAdmin
-            ? {
+            {!isEvaluatorAdmin && (
+              <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+                Candidates grouped by Upcoming, Completed, and Incomplete Evaluations
+              </Typography>
+            )}
+          </Box>
+
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: isEvaluatorAdmin ? 1.25 : 1, flexShrink: 0 }}>
+            <DateRangeFilter
+              autoApply
+              label={isEvaluatorAdmin ? 'Interview Date' : 'Evaluation Date'}
+              clearIcon={isEvaluatorAdmin ? undefined : <SyncOutlinedIcon fontSize="small" />}
+              clearTooltip="Reset Date Filter"
+              appliedFrom={appliedFromDate}
+              appliedTo={appliedToDate}
+              onApply={(from, to) => {
+                setAppliedFromDate(from);
+                setAppliedToDate(to);
+              }}
+              onClear={() => {
+                setAppliedFromDate('');
+                setAppliedToDate('');
+              }}
+            />
+
+            {isEvaluatorAdmin && (
+              <ExportMenu
+                onExport={handleExport}
+                disabled={tabList.length === 0}
+              />
+            )}
+          </Box>
+        </Box>
+
+        {/* 4 Category Tabs */}
+        <Paper
+          sx={{
+            mb: 2.5,
+            px: isEvaluatorAdmin ? 1.25 : 1,
+            border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+            borderRadius: isEvaluatorAdmin ? '16px' : '10px',
+            boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+            overflow: 'hidden',
+          }}
+        >
+          <Tabs
+            value={activeTab}
+            onChange={(_, v) => {
+              setActiveTab(v);
+            }}
+            variant="scrollable"
+            scrollButtons="auto"
+            sx={{
+              minHeight: isEvaluatorAdmin ? 44 : undefined,
+              '& .MuiTab-root': {
+                minHeight: isEvaluatorAdmin ? 44 : undefined,
+                px: isEvaluatorAdmin ? 2.25 : undefined,
+                textTransform: 'none',
+                fontWeight: 700,
+                fontSize: isEvaluatorAdmin ? '0.875rem' : undefined,
+              },
+            }}
+          >
+            {isEvaluatorAdmin ? (
+              [
+                <Tab key="today" value="today" label={`Scheduled for Today (${buckets.today.length})`} />,
+                <Tab key="pending" value="pending" label={`Pending (${buckets.pending.length})`} />,
+                <Tab key="completed" value="completed" label={`Completed (${buckets.completed.length})`} />,
+                <Tab key="incomplete" value="incomplete" label={`Incomplete Interviews (${buckets.incomplete.length})`} />,
+              ]
+            ) : (
+              [
+                <Tab key="upcoming" value="upcoming" label={`Upcoming (${evaluatorBuckets.upcoming.length})`} />,
+                <Tab key="completed" value="completed" label={`Completed (${evaluatorBuckets.completed.length})`} />,
+                <Tab key="incomplete" value="incomplete" label={`Incomplete (${evaluatorBuckets.incomplete.length})`} />,
+              ]
+            )}
+          </Tabs>
+        </Paper>
+
+        {isEvaluatorAdmin && activeTab === 'completed' && (
+          <Box sx={{ mb: 2.5 }}>
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(5, minmax(0, 1fr))' },
+                gap: 1.25,
+                mb: 1.5,
+              }}
+            >
+              {([
+                ['all', 'All Completed', completedFormCounts.all],
+                ['evaluation-pending', 'Evaluation Pending', completedFormCounts.evaluationPending],
+                ['feedback-pending', 'Feedback Pending', completedFormCounts.feedbackPending],
+                ['both-pending', 'Both Pending', completedFormCounts.bothPending],
+                ['both-submitted', 'Both Submitted', completedFormCounts.bothSubmitted],
+              ] as Array<[CompletedFormFilter, string, number]>).map(([id, label, count]) => {
+                const selected = completedFormFilter === id;
+                return (
+                  <Paper
+                    key={id}
+                    component="button"
+                    type="button"
+                    onClick={() => setCompletedFormFilter(id)}
+                    sx={{
+                      p: 1.5,
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      border: selected
+                        ? '1px solid color-mix(in srgb, var(--color-primary) 55%, var(--color-border))'
+                        : '1px solid var(--color-border-subtle)',
+                      borderRadius: '12px',
+                      background: selected
+                        ? 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))'
+                        : 'var(--color-card-gloss)',
+                      boxShadow: 'var(--color-glass-shadow)',
+                    }}
+                  >
+                    <Typography variant="h5" sx={{ fontWeight: 800, color: 'var(--color-primary)', lineHeight: 1 }}>
+                      {count}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+                      {label}
+                    </Typography>
+                  </Paper>
+                );
+              })}
+            </Box>
+            <Paper
+              sx={{
+                p: 1.25,
+                border: '1px solid var(--color-border-subtle)',
+                borderRadius: '16px',
+                background: 'var(--color-card-gloss)',
+                boxShadow: 'var(--color-glass-shadow)',
+              }}
+            >
+              <Tabs
+                value={completedFormFilter}
+                onChange={(_, value) => setCompletedFormFilter(value as CompletedFormFilter)}
+                variant="scrollable"
+                scrollButtons="auto"
+                sx={{
+                  minHeight: 42,
+                  '& .MuiTabs-indicator': { display: 'none' },
+                  '& .MuiTab-root': {
+                    minHeight: 38,
+                    px: 1.75,
+                    borderRadius: '8px',
+                    textTransform: 'none',
+                    fontWeight: 700,
+                    color: 'var(--color-text-secondary)',
+                  },
+                  '& .Mui-selected': {
+                    color: '#FFFFFF !important',
+                    backgroundColor: 'var(--color-primary)',
+                  },
+                }}
+              >
+                <Tab value="all" label={`All Completed (${completedFormCounts.all})`} />
+                <Tab value="evaluation-pending" label={`Evaluation Pending (${completedFormCounts.evaluationPending})`} />
+                <Tab value="feedback-pending" label={`Feedback Pending (${completedFormCounts.feedbackPending})`} />
+                <Tab value="both-pending" label={`Both Pending (${completedFormCounts.bothPending})`} />
+                <Tab value="both-submitted" label={`Both Submitted (${completedFormCounts.bothSubmitted})`} />
+              </Tabs>
+            </Paper>
+          </Box>
+        )}
+
+        {/* Simple Row-by-Row Candidate Table */}
+        <TableContainer
+          component={Paper}
+          sx={{
+            border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
+            borderRadius: isEvaluatorAdmin ? '16px' : '10px',
+            boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
+            overflowX: 'auto',
+            ...(isEvaluatorAdmin
+              ? {
                 '& .MuiTableHead .MuiTableCell-root': {
                   py: '12px !important',
                   px: '12px !important',
@@ -697,378 +895,923 @@ export const EvaluatorInterviewsView: React.FC = () => {
                   backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg-hover)) !important',
                 },
               }
-            : {}),
-        }}
-      >
-        <Table sx={{ minWidth: isEvaluatorAdmin && activeTab === 'completed' ? 980 : 720 }}>
-          <TableHead>
-            <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
-              <TableCell sx={{ fontWeight: 700, width: 70 }}>Sr. No.</TableCell>
-              <TableCell sx={{ fontWeight: 700 }}>Candidate Name</TableCell>
-              <TableCell sx={{ fontWeight: 700 }}>Job Role</TableCell>
-              <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
-              <TableCell sx={{ fontWeight: 700 }}>Date and Time</TableCell>
-              {isEvaluatorAdmin && activeTab === 'completed' && (
-                <>
-                  <TableCell sx={{ fontWeight: 700 }}>Interview</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>Evaluation</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>Feedback</TableCell>
-                </>
-              )}
-              <TableCell sx={{ fontWeight: 700 }} align="right">
-                {isEvaluatorAdmin && activeTab === 'completed' ? 'Actions' : 'View Details'}
-              </TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {tabList.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={isEvaluatorAdmin && activeTab === 'completed' ? 9 : 6} align="center" sx={{ py: 5, color: 'var(--color-text-secondary)' }}>
-                  {activeTab === 'today'
-                    ? 'No candidates are scheduled for today.'
-                    : activeTab === 'pending'
-                    ? 'No pending candidates assigned right now.'
-                    : activeTab === 'incomplete'
-                    ? 'No incomplete interviews recorded.'
-                    : completedFormFilter !== 'all'
-                    ? 'No completed interviews match this Evaluation / Feedback filter.'
-                    : 'No completed interviews yet.'}
+              : {}),
+          }}
+        >
+          <Table sx={{ minWidth: isEvaluatorAdmin && activeTab === 'completed' ? 980 : !isEvaluatorAdmin ? 860 : 720 }}>
+            <TableHead>
+              <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
+                <TableCell sx={{ fontWeight: 700, width: 70 }}>Sr. No.</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Candidate Name</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Job Role</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
+                {!isEvaluatorAdmin && <TableCell sx={{ fontWeight: 700 }}>Recruiter</TableCell>}
+                <TableCell sx={{ fontWeight: 700 }}>Date and Time</TableCell>
+                {isEvaluatorAdmin && activeTab === 'completed' && (
+                  <>
+                    <TableCell sx={{ fontWeight: 700 }}>Interview</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Evaluation</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Feedback</TableCell>
+                  </>
+                )}
+                <TableCell sx={{ fontWeight: 700 }} align="right">
+                  {isEvaluatorAdmin && activeTab === 'completed' ? 'Actions' : isEvaluatorAdmin ? 'View Details' : 'Actions'}
                 </TableCell>
               </TableRow>
-            ) : (
-              tabList.map((iv, idx) => {
-                const evalDone = adminEvalSubmitted(iv);
-                const feedbackDone = adminFeedbackSubmitted(iv);
-                return (
-                  <TableRow
-                    key={iv.id}
-                    hover
-                    onClick={() => setDetailInterviewId(iv.id)}
-                    sx={{ cursor: 'pointer' }}
+            </TableHead>
+            <TableBody>
+              {tabList.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={isEvaluatorAdmin ? (activeTab === 'completed' ? 9 : 6) : 7}
+                    align="center"
+                    sx={{ py: 5, color: 'var(--color-text-secondary)' }}
                   >
-                    <TableCell>
-                      <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 600 }}>
-                        {idx + 1}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                        {iv.candidateName}
-                      </Typography>
-                      {activeTab === 'incomplete' && iv.incompleteReason && (
-                        <Typography variant="caption" color="warning.main" sx={{ fontWeight: 600 }}>
-                          Reason: {iv.incompleteReason}
+                    {!isEvaluatorAdmin
+                      ? activeTab === 'upcoming'
+                        ? 'No upcoming evaluations scheduled right now.'
+                        : activeTab === 'incomplete'
+                          ? 'No incomplete evaluations recorded.'
+                          : 'No completed evaluations yet.'
+                      : activeTab === 'today'
+                        ? 'No candidates are scheduled for today.'
+                        : activeTab === 'pending'
+                          ? 'No pending candidates assigned right now.'
+                          : activeTab === 'incomplete'
+                            ? 'No incomplete interviews recorded.'
+                            : completedFormFilter !== 'all'
+                              ? 'No completed interviews match this Evaluation / Feedback filter.'
+                              : 'No completed interviews yet.'}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                tabList.map((iv, idx) => {
+                  const evalDone = adminEvalSubmitted(iv);
+                  const feedbackDone = adminFeedbackSubmitted(iv);
+                  return (
+                    <TableRow
+                      key={iv.id}
+                      hover
+                      onClick={isEvaluatorAdmin ? () => setDetailInterviewId(iv.id) : undefined}
+                      sx={{ cursor: isEvaluatorAdmin ? 'pointer' : 'default' }}
+                    >
+                      <TableCell>
+                        <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 600 }}>
+                          {idx + 1}
                         </Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">{iv.appliedPosition}</Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2"><ClientName name={iv.clientName} /></Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2" className="font-mono-tabular">
-                        {iv.scheduledStart
-                          ? formatDateTime(iv.scheduledStart, iv.timezone || evaluatorTz)
-                          : 'Not Scheduled'}
-                      </Typography>
-                    </TableCell>
-                    {isEvaluatorAdmin && activeTab === 'completed' && (
-                      <>
-                        <TableCell>
-                          <StatusBadge status="Completed" />
-                        </TableCell>
-                        <TableCell>
-                          <StatusBadge status={adminEvalLabel(iv)} />
-                        </TableCell>
-                        <TableCell>
-                          <StatusBadge status={adminFeedbackLabel(iv)} />
-                        </TableCell>
-                      </>
-                    )}
-                    <TableCell align="right" onClick={(e) => e.stopPropagation()}>
-                      {isEvaluatorAdmin && activeTab === 'completed' ? (
-                        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.75 }}>
-                          {!evalDone ? (
-                            <Button
-                              size="small"
-                              variant="contained"
-                              startIcon={<TableChartOutlinedIcon fontSize="small" />}
-                              onClick={() => openCompletedInterview(iv.id, 'sheet')}
-                            >
-                              Complete Evaluation
-                            </Button>
-                          ) : (
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              startIcon={<VisibilityOutlinedIcon fontSize="small" />}
-                              onClick={() => openCompletedInterview(iv.id, 'sheet')}
-                            >
-                              View Evaluation
-                            </Button>
+                      </TableCell>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                            {iv.candidateName}
+                          </Typography>
+                          {!isEvaluatorAdmin && activeTab === 'upcoming' && (
+                            <StatusBadge status={iv.status} />
                           )}
-                          {!feedbackDone ? (
-                            <Button
-                              size="small"
-                              variant={evalDone ? 'contained' : 'outlined'}
-                              startIcon={<RateReviewOutlinedIcon fontSize="small" />}
-                              onClick={() => openCompletedInterview(iv.id, 'feedback')}
-                            >
-                              Complete Feedback
-                            </Button>
-                          ) : (
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              startIcon={<VisibilityOutlinedIcon fontSize="small" />}
-                              onClick={() => openCompletedInterview(iv.id, 'feedback')}
-                            >
-                              View Feedback
-                            </Button>
-                          )}
+                          {!isEvaluatorAdmin &&
+                            (activeTab === 'completed' || activeTab === 'incomplete') &&
+                            isSubmittedToAdmin(iv.id) && (
+                              <StatusBadge status="Submitted" />
+                            )}
                         </Box>
-                      ) : (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          startIcon={<VisibilityOutlinedIcon fontSize="small" />}
-                          onClick={() => setDetailInterviewId(iv.id)}
-                        >
-                          View Details
-                        </Button>
+                        {
+                          (activeTab === 'incomplete' || (!isEvaluatorAdmin && iv.completionOutcome === 'Incomplete')) &&
+                          iv.incompleteReason && (
+                            <Typography variant="caption" color="warning.main" sx={{ fontWeight: 600, display: 'block', mt: 0.4 }}>
+                              Reason: {iv.incompleteReason}
+                            </Typography>
+                          )
+                        }
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2">{iv.appliedPosition}</Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2"><ClientName name={iv.clientName} /></Typography>
+                      </TableCell>
+                      {!isEvaluatorAdmin && (
+                        <TableCell>
+                          <Typography variant="body2">{getRecruiterName(iv)}</Typography>
+                        </TableCell>
                       )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
+                      <TableCell>
+                        <Typography variant="body2" className="font-mono-tabular">
+                          {iv.scheduledStart
+                            ? formatDateTime(iv.scheduledStart, iv.timezone || evaluatorTz)
+                            : 'Not Scheduled'}
+                        </Typography>
+                      </TableCell>
+                      {isEvaluatorAdmin && activeTab === 'completed' && (
+                        <>
+                          <TableCell>
+                            <StatusBadge status="Completed" />
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge status={adminEvalLabel(iv)} />
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge status={adminFeedbackLabel(iv)} />
+                          </TableCell>
+                        </>
+                      )}
+                      <TableCell align="right" sx={!isEvaluatorAdmin ? { whiteSpace: 'nowrap' } : undefined} onClick={(e) => e.stopPropagation()}>
+                        {isEvaluatorAdmin && activeTab === 'completed' ? (
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.75 }}>
+                            {!evalDone ? (
+                              <Button
+                                size="small"
+                                variant="contained"
+                                startIcon={<TableChartOutlinedIcon fontSize="small" />}
+                                onClick={() => openCompletedInterview(iv.id, 'sheet')}
+                              >
+                                Complete Evaluation
+                              </Button>
+                            ) : (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+                                onClick={() => openCompletedInterview(iv.id, 'sheet')}
+                              >
+                                View Evaluation
+                              </Button>
+                            )}
+                            {!feedbackDone ? (
+                              <Button
+                                size="small"
+                                variant={evalDone ? 'contained' : 'outlined'}
+                                startIcon={<RateReviewOutlinedIcon fontSize="small" />}
+                                onClick={() => openCompletedInterview(iv.id, 'feedback')}
+                              >
+                                Complete Feedback
+                              </Button>
+                            ) : (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+                                onClick={() => openCompletedInterview(iv.id, 'feedback')}
+                              >
+                                View Feedback
+                              </Button>
+                            )}
+                          </Box>
+                        ) : isEvaluatorAdmin ? (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+                            onClick={() => setDetailInterviewId(iv.id)}
+                          >
+                            View Details
+                          </Button>
+                        ) : (
+                          <Box sx={{ display: 'flex', flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }}>
+                            <Tooltip title="View Resume & JD">
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<DescriptionOutlinedIcon fontSize="small" />}
+                                sx={{ whiteSpace: 'nowrap' }}
+                                onClick={() => setDocsDrawerCandidate(interviewToCandidateDto(iv))}
+                              >
+                                Resume &amp; JD
+                              </Button>
+                            </Tooltip>
+                            {activeTab === 'incomplete' ? (
+                              <Tooltip title="View Submitted Feedback">
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+                                  sx={{ whiteSpace: 'nowrap' }}
+                                  onClick={() => openEvaluatorSection(iv.id, 'submitted')}
+                                >
+                                  View
+                                </Button>
+                              </Tooltip>
+                            ) : activeTab === 'completed' ? (() => {
+                              const submitted = isSubmittedToAdmin(iv.id);
+                              if (submitted) {
+                                return (
+                                  <Tooltip title="View Submitted Profile">
+                                    <Button
+                                      size="small"
+                                      variant="outlined"
+                                      startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+                                      sx={{ whiteSpace: 'nowrap' }}
+                                      onClick={() => openEvaluatorSection(iv.id, 'submitted')}
+                                    >
+                                      View
+                                    </Button>
+                                  </Tooltip>
+                                );
+                              }
+                              return (
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  color="primary"
+                                  startIcon={<CheckCircleOutlineIcon fontSize="small" />}
+                                  sx={{ whiteSpace: 'nowrap' }}
+                                  onClick={() => {
+                                    setDetailInterviewId(iv.id);
+                                    setRowModalSection(null);
+                                    openCompleteDialog();
+                                  }}
+                                >
+                                  Submit to Admin
+                                </Button>
+                              );
+                            })() : (
+                              <Button
+                                size="small"
+                                variant="contained"
+                                startIcon={<LaunchOutlinedIcon fontSize="small" />}
+                                sx={{ whiteSpace: 'nowrap' }}
+                                onClick={() => handleJoinInterviewDirect(iv)}
+                              >
+                                Join Interview
+                              </Button>
+                            )}
+                          </Box>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
       </Box>
 
-      {/* View Details Dialog */}
-      <Dialog
-        open={Boolean(activeInterview)}
-        onClose={() => setDetailInterviewId(null)}
-        maxWidth={isEvaluatorAdmin && activeInterview?.status === 'Completed' ? 'lg' : 'md'}
-        fullWidth
-      >
-        {activeInterview && (
-          <>
-            <DialogTitle sx={{ fontWeight: 700 }}>Candidate Interview Details</DialogTitle>
-            <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <CandidateInterviewDetails
-                data={{
-                  interviewId: activeInterview.id,
-                  candidateName: activeInterview.candidateName,
-                  candidateEmail: activeInterview.candidateEmail,
-                  candidatePhone: activeInterview.candidatePhone,
-                  appliedPosition: activeInterview.appliedPosition,
-                  clientName: activeInterview.clientName,
-                  status: activeInterview.status,
-                  currentEvaluatorId: activeInterview.evaluatorId,
-                  scheduledStart: activeInterview.scheduledStart,
-                  scheduledEnd: activeInterview.scheduledEnd,
-                  durationMins: activeInterview.durationMins,
-                  timezone: activeInterview.timezone,
-                  requiredSkills: activeInterview.requiredSkills,
-                  jobDescription: activeInterview.jobDescription,
-                  instructions: activeInterview.instructions,
-                  resumeName: activeInterview.resumeName,
-                  resumeText: activeInterview.resumeText,
-                  meetingPlatform: activeInterview.meetingPlatform,
-                  meetingLink: activeInterview.meetingLink,
-                  recruiterInviteLink: activeInterview.recruiterInviteLink,
-                  inviteSentBy: activeInterview.inviteSentBy,
-                  inviteForwardedBy: activeInterview.inviteForwardedBy,
-                  completionOutcome: activeInterview.completionOutcome,
-                  candidateDecision: activeInterview.candidateDecision,
-                  incompleteReason: activeInterview.incompleteReason,
-                  adminEvaluationStatus: activeInterview.adminEvaluationStatus,
-                  adminFeedbackStatus: activeInterview.adminFeedbackStatus,
-                  swapRequest: activeInterview.swapRequest,
-                }}
-                displayTimezone={evaluatorTz}
-                isSubmittedToAdmin={isSubmittedToAdmin(activeInterview.id)}
-                onJoinInterview={handleJoinInterview}
-                onRequestSwap={handleRequestSwap}
-                onRequestReschedule={handleRequestReschedule}
-                onAdminSwitchEvaluator={currentUser?.role === UserRole.EVALUATOR_ADMIN ? handleAdminSwitchEvaluator : undefined}
-                onOpenAdminEvaluationSheet={
-                  isEvaluatorAdmin
-                    ? () => {
-                        setAdminFormTab('sheet');
-                        setAdminFormsFocusKey((key) => key + 1);
-                      }
-                    : undefined
-                }
-                onOpenAdminFeedbackForm={
-                  isEvaluatorAdmin
-                    ? () => {
-                        setAdminFormTab('feedback');
-                        setAdminFormsFocusKey((key) => key + 1);
-                      }
-                    : undefined
-                }
-              />
 
-              {['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(activeInterview.status) ||
-              (activeInterview.status === 'Completed' &&
-                !isSubmittedToAdmin(activeInterview.id) &&
-                !activeInterview.candidateDecision &&
-                activeInterview.completionOutcome !== 'Incomplete') ? (
-                <Box
-                  sx={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    gap: 1,
-                    pt: 1.5,
-                    borderTop: '1px solid var(--color-border-subtle)',
-                  }}
-                >
-                  <Button
-                    variant="outlined"
-                    color="primary"
-                    startIcon={<CheckCircleOutlineIcon />}
-                    onClick={openCompleteDialog}
-                  >
-                    Complete Interview — Submit to Tech Evaluator Admin
-                  </Button>
-                </Box>
-              ) : activeInterview.status === 'Completed' ? (
-                <Box
-                  sx={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    gap: 1,
-                    pt: 1.5,
-                    borderTop: '1px solid var(--color-border-subtle)',
-                  }}
-                >
-                  <Button
-                    variant={isSubmittedToAdmin(activeInterview.id) ? 'contained' : 'outlined'}
-                    color={isSubmittedToAdmin(activeInterview.id) ? 'success' : 'inherit'}
-                    startIcon={<CheckCircleOutlineIcon />}
-                    sx={
-                      isSubmittedToAdmin(activeInterview.id)
-                        ? undefined
-                        : {
-                            backgroundColor: 'var(--color-pending-soft)',
-                            borderColor: 'var(--color-pending-border)',
-                            color: 'var(--color-pending-text)',
-                            fontWeight: 600,
-                            '&:hover': {
-                              backgroundColor: 'var(--color-pending-soft)',
-                              borderColor: 'var(--color-pending)',
-                            },
-                          }
-                    }
-                    onClick={() => {
-                      if (isSubmittedToAdmin(activeInterview.id)) return;
-                      if (activeInterview.completionOutcome !== 'Incomplete' && activeInterview.candidateDecision === 'Selected') {
-                        navigate(`/tech-evaluation-sheet?evalId=${encodeURIComponent(activeInterview.id)}`);
-                      } else if (
-                        activeInterview.completionOutcome === 'Incomplete' ||
-                        activeInterview.candidateDecision === 'Rejected'
-                      ) {
-                        navigate(`/submit-feedback?evalId=${encodeURIComponent(activeInterview.id)}`);
-                      } else {
-                        openCompleteDialog();
-                      }
-                    }}
-                  >
-                    {isSubmittedToAdmin(activeInterview.id)
-                      ? 'Completed & Submitted to Admin'
-                      : activeInterview.completionOutcome !== 'Incomplete' && activeInterview.candidateDecision === 'Selected'
-                      ? 'Fill & Submit Tech Sheet to Admin'
-                      : 'Submit Feedback to Admin'}
-                  </Button>
-                </Box>
-              ) : null}
 
-              <Accordion
-                disableGutters
-                elevation={0}
-                sx={{
-                  border: '1px solid var(--color-border-subtle)',
-                  borderRadius: '8px !important',
-                  '&::before': { display: 'none' },
-                }}
-              >
-                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    Interview Notes &amp; Q&amp;A Transcript
-                  </Typography>
-                </AccordionSummary>
-                <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                    <TextField
-                      label="Evaluator Notes"
-                      multiline
-                      minRows={2}
-                      value={notesDraft}
-                      onChange={(e) => setNotesDraft(e.target.value)}
-                    />
-                    <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                      <Button size="small" variant="outlined" onClick={handleSaveNotes}>
-                        Save Notes
-                      </Button>
-                    </Box>
-                  </Box>
-                  <TranscriptsPage
-                    embeddedInterviewId={activeInterview.id}
-                    allowAdminEditing={false}
-                  />
-                </AccordionDetails>
-              </Accordion>
-
-              {isEvaluatorAdmin && activeInterview.status === 'Completed' && (
-                <Box key={`${activeInterview.id}-${adminFormsFocusKey}`} id="admin-interview-evaluation-forms">
-                  <AdminInterviewEvaluationPanel
-                    interview={{
+      {/* Evaluator Admin View Details Dialog (unchanged) */}
+      {
+        isEvaluatorAdmin ? (
+          <Dialog
+            open={Boolean(activeInterview)}
+            onClose={closeDetailDialog}
+            maxWidth={activeInterview?.status === 'Completed' ? 'lg' : 'md'}
+            fullWidth
+          >
+            {activeInterview && (
+              <>
+                <DialogTitle sx={{ fontWeight: 700 }}>Candidate Interview Details</DialogTitle>
+                <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <CandidateInterviewDetails
+                    data={{
                       interviewId: activeInterview.id,
                       candidateName: activeInterview.candidateName,
-                      clientName: activeInterview.clientName,
+                      candidateEmail: activeInterview.candidateEmail,
+                      candidatePhone: activeInterview.candidatePhone,
                       appliedPosition: activeInterview.appliedPosition,
-                      requiredSkills: activeInterview.requiredSkills || [],
+                      clientName: activeInterview.clientName,
+                      status: activeInterview.status,
+                      currentEvaluatorId: activeInterview.evaluatorId,
                       scheduledStart: activeInterview.scheduledStart,
-                      requestedAt: activeInterview.requestedAt,
+                      scheduledEnd: activeInterview.scheduledEnd,
+                      durationMins: activeInterview.durationMins,
+                      timezone: activeInterview.timezone,
+                      requiredSkills: activeInterview.requiredSkills,
+                      jobDescription: activeInterview.jobDescription,
+                      instructions: activeInterview.instructions,
+                      resumeName: activeInterview.resumeName,
+                      resumeText: activeInterview.resumeText,
+                      meetingPlatform: activeInterview.meetingPlatform,
+                      meetingLink: activeInterview.meetingLink,
+                      recruiterInviteLink: activeInterview.recruiterInviteLink,
+                      inviteSentBy: activeInterview.inviteSentBy,
+                      inviteForwardedBy: activeInterview.inviteForwardedBy,
+                      completionOutcome: activeInterview.completionOutcome,
+                      candidateDecision: activeInterview.candidateDecision,
+                      incompleteReason: activeInterview.incompleteReason,
+                      adminEvaluationStatus: activeInterview.adminEvaluationStatus,
+                      adminFeedbackStatus: activeInterview.adminFeedbackStatus,
+                      swapRequest: activeInterview.swapRequest,
                     }}
-                    initialTab={adminFormTab}
-                    onSubmitted={() => {
-                      void loadInterviews();
+                    displayTimezone={evaluatorTz}
+                    isSubmittedToAdmin={isSubmittedToAdmin(activeInterview.id)}
+                    onJoinInterview={handleJoinInterview}
+                    onRequestSwap={handleRequestSwap}
+                    onRequestReschedule={handleRequestReschedule}
+                    onAdminSwitchEvaluator={handleAdminSwitchEvaluator}
+                    onOpenAdminEvaluationSheet={() => {
+                      setAdminFormTab('sheet');
+                      setAdminFormsFocusKey((key) => key + 1);
+                    }}
+                    onOpenAdminFeedbackForm={() => {
+                      setAdminFormTab('feedback');
+                      setAdminFormsFocusKey((key) => key + 1);
                     }}
                   />
-                </Box>
-              )}
-            </DialogContent>
-            <DialogActions sx={{ px: 3, pb: 2.5 }}>
-              <Button variant="outlined" onClick={() => setDetailInterviewId(null)}>
-                Close
-              </Button>
-            </DialogActions>
-          </>
-        )}
-      </Dialog>
+
+                  {['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(activeInterview.status) && (
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'flex-end',
+                        gap: 1,
+                        pt: 1.5,
+                        borderTop: '1px solid var(--color-border-subtle)',
+                      }}
+                    >
+                      <Button
+                        variant="outlined"
+                        color="primary"
+                        startIcon={<CheckCircleOutlineIcon />}
+                        onClick={openCompleteDialog}
+                      >
+                        Complete Interview — Submit to Tech Evaluator Admin
+                      </Button>
+                    </Box>
+                  )}
+
+                  <Accordion
+                    disableGutters
+                    elevation={0}
+                    sx={{
+                      border: '1px solid var(--color-border-subtle)',
+                      borderRadius: '8px !important',
+                      '&::before': { display: 'none' },
+                    }}
+                  >
+                    <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                        Interview Notes &amp; Q&amp;A Transcript
+                      </Typography>
+                    </AccordionSummary>
+                    <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        <TextField
+                          label="Evaluator Notes"
+                          multiline
+                          minRows={2}
+                          value={notesDraft}
+                          onChange={(e) => setNotesDraft(e.target.value)}
+                        />
+                        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <Button size="small" variant="outlined" onClick={handleSaveNotes}>
+                            Save Notes
+                          </Button>
+                        </Box>
+                      </Box>
+                      <TranscriptsPage
+                        embeddedInterviewId={activeInterview.id}
+                        allowAdminEditing={false}
+                      />
+                    </AccordionDetails>
+                  </Accordion>
+
+                  {activeInterview.status === 'Completed' && (
+                    <Box key={`${activeInterview.id}-${adminFormsFocusKey}`} id="admin-interview-evaluation-forms">
+                      <AdminInterviewEvaluationPanel
+                        interview={{
+                          interviewId: activeInterview.id,
+                          candidateName: activeInterview.candidateName,
+                          clientName: activeInterview.clientName,
+                          appliedPosition: activeInterview.appliedPosition,
+                          requiredSkills: activeInterview.requiredSkills || [],
+                          scheduledStart: activeInterview.scheduledStart,
+                          requestedAt: activeInterview.requestedAt,
+                        }}
+                        initialTab={adminFormTab}
+                        onSubmitted={() => {
+                          void loadInterviews();
+                        }}
+                      />
+                    </Box>
+                  )}
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                  <Button variant="outlined" onClick={closeDetailDialog}>
+                    Close
+                  </Button>
+                </DialogActions>
+              </>
+            )}
+          </Dialog>
+        ) : (
+          <Dialog
+            open={Boolean(activeInterview && rowModalSection)}
+            onClose={closeDetailDialog}
+            maxWidth="md"
+            fullWidth
+          >
+            {activeInterview && rowModalSection === 'submitted' && (() => {
+              const isIncompleteTabView = activeTab === 'incomplete';
+              const submittedSheet = techEvaluationSheets.find(
+                (s) => s.evaluationId === activeInterview.id && s.status === 'Submitted'
+              );
+              const submittedFeedback = feedbacks.find(
+                (f) => f.evaluationId === activeInterview.id && f.status !== 'Draft'
+              );
+              const latestVersion =
+                submittedFeedback && submittedFeedback.versions.length > 0
+                  ? submittedFeedback.versions[submittedFeedback.versions.length - 1]
+                  : null;
+              const submittedBackendFb = backendFeedbacks.find(
+                (f) => String(f.interviewId) === activeInterview.id && String(f.status) !== 'Draft'
+              );
+              const hasSubmittedFeedback = Boolean((submittedFeedback && latestVersion) || submittedBackendFb);
+              const filledCriteria = submittedSheet
+                ? submittedSheet.criteria.filter((c) => c.criterion.trim() && c.rating !== null)
+                : [];
+              const sheetConclusion =
+                submittedSheet?.finalRecommendation ||
+                latestVersion?.recommendation ||
+                (submittedBackendFb ? String(submittedBackendFb.conclusion || submittedBackendFb.recommendation || '') : '');
+              const sheetStrengths =
+                submittedSheet?.strengths ||
+                latestVersion?.strengths ||
+                (submittedBackendFb ? String(submittedBackendFb.strengths || '') : '');
+              const sheetImprovements =
+                submittedSheet?.areasOfImprovement ||
+                latestVersion?.areasOfImprovement ||
+                (submittedBackendFb ? String(submittedBackendFb.areasOfImprovement || '') : '');
+              const sheetComments =
+                submittedSheet?.additionalComments ||
+                latestVersion?.additionalComments ||
+                (submittedBackendFb ? String(submittedBackendFb.additionalComments || '') : '');
+
+              const inlineOverallRating = Number(
+                ((fbTechSkills + fbProblemSolving + fbCommunication + fbRelevantExp + fbTechKnowledge) / 5).toFixed(1)
+              );
+
+              const handleInlineFeedbackSubmit = async (e: React.FormEvent) => {
+                e.preventDefault();
+                if (!fbStrengths.trim() || !fbAreasOfImprovement.trim()) {
+                  showToast('Strengths and Areas of Improvement are required before submitting feedback.', 'error');
+                  return;
+                }
+                setFbSubmitting(true);
+                try {
+                  await feedbackApi.submit(activeInterview.id, {
+                    overallRating: inlineOverallRating,
+                    recommendation: String(fbRecommendation),
+                    strengths: fbStrengths.trim(),
+                    areasOfImprovement: fbAreasOfImprovement.trim(),
+                    additionalComments: fbAdditionalComments.trim(),
+                    conclusion: String(fbRecommendation),
+                    ratings: [
+                      { skillName: 'Technical Skills', rating: Number(fbTechSkills), remarks: '' },
+                      { skillName: 'Problem-Solving Skills', rating: Number(fbProblemSolving), remarks: '' },
+                      { skillName: 'Communication Skills', rating: Number(fbCommunication), remarks: '' },
+                      { skillName: 'Relevant Experience', rating: Number(fbRelevantExp), remarks: '' },
+                      { skillName: 'Technical Knowledge', rating: Number(fbTechKnowledge), remarks: '' },
+                    ],
+                  });
+                  saveFeedback(
+                    activeInterview.id,
+                    {
+                      ratings: {
+                        technicalSkills: fbTechSkills,
+                        problemSolving: fbProblemSolving,
+                        communication: fbCommunication,
+                        relevantExperience: fbRelevantExp,
+                        technicalKnowledge: fbTechKnowledge,
+                      },
+                      overallRating: inlineOverallRating,
+                      recommendation: fbRecommendation,
+                      strengths: fbStrengths.trim(),
+                      areasOfImprovement: fbAreasOfImprovement.trim(),
+                      additionalComments: fbAdditionalComments.trim(),
+                    },
+                    false
+                  );
+                  const refreshed = await feedbackApi.list().catch(() => ({ feedback: [] }));
+                  setBackendFeedbacks(refreshed.feedback || []);
+                  showToast(`Feedback submitted to Tech Evaluator Admin for ${activeInterview.candidateName}`, 'success');
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Failed to submit feedback', 'error');
+                } finally {
+                  setFbSubmitting(false);
+                }
+              };
+
+              const fbReadOnly = hasSubmittedFeedback;
+              const ratingFields: Array<{ label: string; value: number; setter: (v: number) => void }> = [
+                { label: 'Technical Skills Rating', value: fbTechSkills, setter: setFbTechSkills },
+                { label: 'Problem-Solving Ability', value: fbProblemSolving, setter: setFbProblemSolving },
+                { label: 'Communication Skills', value: fbCommunication, setter: setFbCommunication },
+                { label: 'Relevant Experience', value: fbRelevantExp, setter: setFbRelevantExp },
+                { label: 'Technical Knowledge', value: fbTechKnowledge, setter: setFbTechKnowledge },
+              ];
+
+              return (
+                <>
+                  <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                      <span>
+                        {isIncompleteTabView
+                          ? `Evaluation Feedback Form — ${activeInterview.candidateName}`
+                          : `Tech Evaluation Sheet — ${activeInterview.candidateName}`}
+                      </span>
+                      {(isIncompleteTabView ? hasSubmittedFeedback : Boolean(submittedSheet)) && (
+                        <Chip
+                          size="small"
+                          color="success"
+                          label="Submitted"
+                          icon={<CheckCircleOutlineIcon fontSize="small" />}
+                        />
+                      )}
+                    </Box>
+                    <IconButton size="small" aria-label="Close" onClick={closeDetailDialog}>
+                      <CloseIcon fontSize="small" />
+                    </IconButton>
+                  </DialogTitle>
+                  <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5 }}>
+                      <Box>
+                        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                          {activeInterview.appliedPosition}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          Client: <strong><ClientName name={activeInterview.clientName} /></strong>
+                          {activeInterview.scheduledStart
+                            ? ` · ${formatDateTime(activeInterview.scheduledStart, activeInterview.timezone || evaluatorTz)}`
+                            : ''}
+                        </Typography>
+                        {(activeInterview.candidateEmail || activeInterview.candidatePhone) && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                            {activeInterview.candidateEmail || ''}
+                            {activeInterview.candidateEmail && activeInterview.candidatePhone ? ' · ' : ''}
+                            {activeInterview.candidatePhone || ''}
+                          </Typography>
+                        )}
+                      </Box>
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                        {activeInterview.completionOutcome && (
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            color={activeInterview.completionOutcome === 'Incomplete' ? 'warning' : 'success'}
+                            label={
+                              activeInterview.completionOutcome === 'Incomplete'
+                                ? `Incomplete${activeInterview.incompleteReason ? `: ${activeInterview.incompleteReason}` : ''}`
+                                : activeInterview.candidateDecision
+                                  ? `Completed · ${activeInterview.candidateDecision}`
+                                  : 'Completed'
+                            }
+                          />
+                        )}
+                      </Box>
+                    </Box>
+
+                    {activeInterview.requiredSkills.length > 0 && (
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                        {activeInterview.requiredSkills.map((sk) => (
+                          <Chip key={sk} size="small" label={sk} />
+                        ))}
+                      </Box>
+                    )}
+
+                    {isIncompleteTabView ? (
+                      <form id="incomplete-inline-feedback-form" onSubmit={handleInlineFeedbackSubmit}>
+                        <Paper variant="outlined" sx={{ p: 2, borderRadius: '10px' }}>
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                              Competency Rubric Ratings
+                            </Typography>
+                            {(latestVersion?.submittedAt || typeof submittedBackendFb?.submittedAt === 'string') && (
+                              <Typography variant="caption" color="text.secondary">
+                                Submitted by{' '}
+                                {latestVersion?.submittedBy ||
+                                  submittedFeedback?.evaluatorName ||
+                                  String(submittedBackendFb?.evaluatorName || 'Evaluator')}{' '}
+                                on{' '}
+                                {formatDateTime(
+                                  latestVersion?.submittedAt || String(submittedBackendFb?.submittedAt),
+                                  evaluatorTz
+                                )}
+                              </Typography>
+                            )}
+                          </Box>
+
+                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mb: 2.25 }}>
+                            {ratingFields.map((rf) => (
+                              <Box
+                                key={rf.label}
+                                sx={{
+                                  p: 1.5,
+                                  borderRadius: '8px',
+                                  border: '1px solid var(--color-border-subtle)',
+                                  backgroundColor: 'var(--color-bg-subtle)',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                  {rf.label}
+                                </Typography>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                  <Rating
+                                    value={rf.value}
+                                    precision={0.5}
+                                    readOnly={fbReadOnly}
+                                    onChange={(_, v) => v !== null && rf.setter(v)}
+                                    sx={{ '& .MuiRating-iconFilled': { color: 'var(--color-primary)' } }}
+                                  />
+                                  <Typography variant="caption" className="tabular-nums" sx={{ fontWeight: 700, minWidth: 24 }}>
+                                    {rf.value.toFixed(1)}
+                                  </Typography>
+                                </Box>
+                              </Box>
+                            ))}
+
+                            <Box
+                              sx={{
+                                p: 1.5,
+                                borderRadius: '8px',
+                                border: '1px solid var(--color-border)',
+                                background: 'var(--color-primary-soft-bg)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                                Calculated Overall Rating
+                              </Typography>
+                              <Typography variant="subtitle1" className="tabular-nums" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
+                                {inlineOverallRating} / 5.0
+                              </Typography>
+                            </Box>
+                          </Box>
+
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <TextField
+                              select
+                              label="Final Recommendation"
+                              value={fbRecommendation}
+                              slotProps={{ select: { readOnly: fbReadOnly } }}
+                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                              onChange={(e) => setFbRecommendation(e.target.value as RecommendationOption)}
+                            >
+                              <MenuItem value="Recommended">Recommended</MenuItem>
+                              <MenuItem value="Recommended with Conditions">Recommended with Conditions</MenuItem>
+                              <MenuItem value="Not Recommended">Not Recommended</MenuItem>
+                            </TextField>
+
+                            <TextField
+                              label="Strengths"
+                              multiline
+                              minRows={2}
+                              slotProps={{ input: { readOnly: fbReadOnly } }}
+                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                              required
+                              placeholder="Describe core observations and candidate response..."
+                              value={fbStrengths}
+                              onChange={(e) => setFbStrengths(e.target.value)}
+                            />
+
+                            <TextField
+                              label="Areas of Improvement"
+                              multiline
+                              minRows={2}
+                              slotProps={{ input: { readOnly: fbReadOnly } }}
+                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                              required
+                              placeholder="Highlight gaps, incomplete reason context, or areas requiring ramp-up..."
+                              value={fbAreasOfImprovement}
+                              onChange={(e) => setFbAreasOfImprovement(e.target.value)}
+                            />
+
+                            <TextField
+                              label="Additional Comments"
+                              multiline
+                              minRows={2}
+                              slotProps={{ input: { readOnly: fbReadOnly } }}
+                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                              placeholder="Optional context for recruiter or hiring panel..."
+                              value={fbAdditionalComments}
+                              onChange={(e) => setFbAdditionalComments(e.target.value)}
+                            />
+                          </Box>
+                        </Paper>
+                      </form>
+                    ) : submittedSheet ? (
+                      <Paper variant="outlined" sx={{ p: 2, borderRadius: '10px', backgroundColor: 'var(--color-bg-subtle)' }}>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                          <Box>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                              Submitted Tech Evaluation Sheet
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              Submitted by {submittedSheet.submittedBy || submittedSheet.evaluatorName || 'Evaluator'}
+                              {submittedSheet.submittedAt ? ` on ${formatDateTime(submittedSheet.submittedAt, evaluatorTz)}` : ''}
+                            </Typography>
+                          </Box>
+                          <Chip
+                            size="small"
+                            color="primary"
+                            variant="outlined"
+                            label={`Overall Rating: ${submittedSheet.overallRating} / 5.0`}
+                            sx={{ fontWeight: 700 }}
+                          />
+                        </Box>
+
+                        {filledCriteria.length > 0 && (
+                          <TableContainer component={Paper} variant="outlined">
+                            <Table size="small">
+                              <TableHead>
+                                <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
+                                  <TableCell sx={{ fontWeight: 700, width: 64 }}>Sr. No.</TableCell>
+                                  <TableCell sx={{ fontWeight: 700 }}>Criteria</TableCell>
+                                  <TableCell sx={{ fontWeight: 700, width: 120 }}>Evaluator&apos;s Rating</TableCell>
+                                  <TableCell sx={{ fontWeight: 700 }}>Remarks / Notes / Observation</TableCell>
+                                </TableRow>
+                              </TableHead>
+                              <TableBody>
+                                {filledCriteria.map((row, rIdx) => (
+                                  <TableRow key={row.id}>
+                                    <TableCell className="font-mono-tabular">{rIdx + 1}</TableCell>
+                                    <TableCell sx={{ fontWeight: 600 }}>{row.criterion}</TableCell>
+                                    <TableCell className="font-mono-tabular" sx={{ fontWeight: 700 }}>{row.rating} / 5</TableCell>
+                                    <TableCell>{row.remarks || '—'}</TableCell>
+                                  </TableRow>
+                                ))}
+                                <TableRow sx={{ background: 'var(--color-primary-soft-bg)' }}>
+                                  <TableCell colSpan={2} sx={{ fontWeight: 700 }}>Calculated Overall Rating</TableCell>
+                                  <TableCell colSpan={2} sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
+                                    {submittedSheet.overallRating} / 5.0
+                                  </TableCell>
+                                </TableRow>
+                              </TableBody>
+                            </Table>
+                          </TableContainer>
+                        )}
+
+                        {submittedSheet.images && submittedSheet.images.length > 0 && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+                            Attached Snapshots: {submittedSheet.images.map((img) => img.name).join(', ')}
+                          </Typography>
+                        )}
+
+                        {(sheetConclusion || sheetStrengths || sheetImprovements || sheetComments) && (
+                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2 }}>
+                            <TextField
+                              label="Final Conclusion"
+                              value={sheetConclusion || '—'}
+                              slotProps={{ input: { readOnly: true } }}
+                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                              size="small"
+                            />
+                            <TextField
+                              label="Strengths"
+                              value={sheetStrengths || '—'}
+                              slotProps={{ input: { readOnly: true } }}
+                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                              multiline
+                              minRows={2}
+                              size="small"
+                            />
+                            <TextField
+                              label="Areas of Improvement"
+                              value={sheetImprovements || '—'}
+                              slotProps={{ input: { readOnly: true } }}
+                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                              multiline
+                              minRows={2}
+                              size="small"
+                            />
+                            <TextField
+                              label="Additional Comments"
+                              value={sheetComments || '—'}
+                              slotProps={{ input: { readOnly: true } }}
+                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                              multiline
+                              minRows={2}
+                              size="small"
+                            />
+                          </Box>
+                        )}
+                      </Paper>
+                    ) : (
+                      <Alert severity="info">
+                        No Tech Evaluation Sheet has been submitted for this candidate yet.
+                      </Alert>
+                    )}
+
+                    {activeInterview.notes && (
+                      <Paper variant="outlined" sx={{ p: 1.75, borderRadius: '8px' }}>
+                        <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mb: 0.5 }}>
+                          Evaluator Notes
+                        </Typography>
+                        <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>
+                          {activeInterview.notes}
+                        </Typography>
+                      </Paper>
+                    )}
+                  </DialogContent>
+                  <DialogActions sx={{ px: 3, pb: 2.5, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                    <Button variant="outlined" onClick={closeDetailDialog}>
+                      Close
+                    </Button>
+                    {isIncompleteTabView && !fbReadOnly && (
+                      <Button
+                        type="submit"
+                        form="incomplete-inline-feedback-form"
+                        variant="contained"
+                        disabled={fbSubmitting}
+                      >
+                        {fbSubmitting ? 'Submitting...' : 'Submit Feedback'}
+                      </Button>
+                    )}
+                    {!isIncompleteTabView && submittedSheet && (() => {
+                      const check = isEvaluationSheetComplete(submittedSheet.criteria);
+                      if (!check.complete) return null;
+                      return (
+                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                          <Button
+                            variant="outlined"
+                            onClick={() => {
+                              void exportEvaluationSheetToExcel({
+                                candidateName: submittedSheet.candidateName,
+                                evaluationId: submittedSheet.evaluationId,
+                                skills: submittedSheet.skills.join(', '),
+                                evaluationDate: formatDateOnly(submittedSheet.evaluationDate),
+                                rows: check.filledRows,
+                                images: submittedSheet.images || [],
+                                overallRating: submittedSheet.overallRating,
+                                recommendation: submittedSheet.finalRecommendation,
+                                strengths: submittedSheet.strengths,
+                                areasOfImprovement: submittedSheet.areasOfImprovement,
+                                additionalComments: submittedSheet.additionalComments,
+                                submittedBy: submittedSheet.submittedBy || submittedSheet.evaluatorName,
+                              });
+                            }}
+                          >
+                            Export Excel
+                          </Button>
+                          <Button
+                            variant="contained"
+                            onClick={() => {
+                              const bytes = buildEvaluationSheetPdfBytes({
+                                candidateName: submittedSheet.candidateName,
+                                evaluationId: submittedSheet.evaluationId,
+                                skills: submittedSheet.skills.join(', '),
+                                evaluationDate: formatDateOnly(submittedSheet.evaluationDate),
+                                overallRating: submittedSheet.overallRating,
+                                rows: check.filledRows,
+                                images: submittedSheet.images || [],
+                                recommendation: submittedSheet.finalRecommendation,
+                                strengths: submittedSheet.strengths,
+                                areasOfImprovement: submittedSheet.areasOfImprovement,
+                                additionalComments: submittedSheet.additionalComments,
+                                submittedBy: submittedSheet.submittedBy || submittedSheet.evaluatorName,
+                              });
+                              triggerPdfDownload(
+                                bytes,
+                                `${submittedSheet.candidateName.replace(/\s+/g, '_')}_${submittedSheet.evaluationId}_evaluation_sheet.pdf`
+                              );
+                            }}
+                          >
+                            Download PDF
+                          </Button>
+                        </Box>
+                      );
+                    })()}
+                  </DialogActions>
+                </>
+              );
+            })()}
+          </Dialog>
+        )
+      }
+
+      {!isEvaluatorAdmin && (
+        <TeAdminCandidateDetailsDrawer
+          open={Boolean(docsDrawerCandidate)}
+          candidate={docsDrawerCandidate}
+          onClose={() => setDocsDrawerCandidate(null)}
+        />
+      )}
 
       {/* Interview Completion Outcome Dialog */}
-      <Dialog open={completeOpen} onClose={() => setCompleteOpen(false)} maxWidth="xs" fullWidth>
+      <Dialog
+        open={completeOpen}
+        onClose={() => {
+          setCompleteOpen(false);
+          if (!rowModalSection) setDetailInterviewId(null);
+        }}
+        maxWidth="xs"
+        fullWidth
+      >
         <form onSubmit={handleConfirmCompleteInterview}>
-          <DialogTitle sx={{ fontWeight: 700 }}>Complete Interview</DialogTitle>
+          <DialogTitle sx={{ fontWeight: 700 }}>{isEvaluatorAdmin ? 'Complete Interview' : 'Complete Evaluation'}</DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
             <Alert severity="info">
               Confirm the completion outcome for <strong>{activeInterview?.candidateName}</strong> to proceed to the next step.
             </Alert>
             <TextField
               select
-              label="Interview Outcome"
+              label={isEvaluatorAdmin ? 'Interview Outcome' : 'Evaluation Outcome'}
               value={completionOutcome}
               onChange={(e) => setCompletionOutcome(e.target.value as 'Completed Successfully' | 'Incomplete')}
               required
@@ -1095,8 +1838,8 @@ export const EvaluatorInterviewsView: React.FC = () => {
                       ? 'Next step: blank Technical Evaluation Sheet and Feedback Form stay in this interview workspace.'
                       : 'Next step: blank Feedback Form and Evaluation Sheet stay in this interview workspace.'
                     : candidateDecision === 'Selected'
-                    ? 'Next step: Technical Evaluation Sheet will open for this candidate.'
-                    : 'Next step: Feedback form will open for this candidate.'}
+                      ? 'Next step: Technical Evaluation Sheet will open for this candidate.'
+                      : 'Next step: Feedback form will open for this candidate.'}
                 </Typography>
               </>
             ) : (
@@ -1133,19 +1876,26 @@ export const EvaluatorInterviewsView: React.FC = () => {
             )}
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
-            <Button onClick={() => setCompleteOpen(false)}>Cancel</Button>
+            <Button
+              onClick={() => {
+                setCompleteOpen(false);
+                if (!rowModalSection) setDetailInterviewId(null);
+              }}
+            >
+              Cancel
+            </Button>
             <Button type="submit" variant="contained" color="primary" disabled={submittingComplete}>
               {submittingComplete
                 ? 'Saving...'
                 : isEvaluatorAdmin
-                ? 'Complete Interview'
-                : completionOutcome === 'Completed Successfully' && candidateDecision === 'Selected'
-                ? 'Complete & Open Tech Sheet'
-                : 'Complete & Open Feedback'}
+                  ? 'Complete Interview'
+                  : completionOutcome === 'Completed Successfully' && candidateDecision === 'Selected'
+                    ? 'Complete & Open Tech Sheet'
+                    : 'Complete & Open Feedback'}
             </Button>
           </DialogActions>
         </form>
       </Dialog>
-    </PageTransition>
+    </PageTransition >
   );
 };
