@@ -254,6 +254,8 @@ export interface TechEvaluationSheetRecord {
   updatedAt: string;
   submittedAt?: string;
   submittedBy?: string;
+  /** EVALUATOR = peer evaluator; ADMIN = Technical Evaluator Admin own My Evaluations submission */
+  submissionSource?: 'EVALUATOR' | 'ADMIN' | string;
   finalRecommendation?: string;
   strengths?: string;
   areasOfImprovement?: string;
@@ -757,6 +759,9 @@ export interface InterviewDto {
   adminEvaluationStatus?: 'Pending' | 'Draft' | 'Submitted' | string;
   /** Admin Evaluator Feedback Form status (independent of interview completion). */
   adminFeedbackStatus?: 'Pending' | 'Draft' | 'Submitted' | string;
+  /** TE Admin only — true after Send to Evaluation Review & Approval. */
+  adminSentToReview?: boolean;
+  adminSentToReviewAt?: string | null;
   adminEvaluationSheetId?: string | null;
   adminEvaluationSubmittedAt?: string | null;
   adminEvaluationSubmittedBy?: string | null;

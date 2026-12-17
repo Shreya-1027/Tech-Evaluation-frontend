@@ -20,7 +20,7 @@ import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import { StatusBadge } from '../../components/StatusBadge';
 import { candidatesApi } from '../../services/apiClient';
 import { CandidateDto } from '../../types';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime, toTeAdminCandidateStatus } from '../../utils/formatters';
 import { buildCandidateResumePdfBytes, buildJobDescriptionPdfBytes } from '../../utils/pdfExport';
 import { getCandidateJobDescription, prepareCandidateDocument } from './candidateDocumentStorage';
 
@@ -395,7 +395,7 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
                     {interviewLabel}
                   </Typography>
                 </Box>
-                <StatusBadge status={candidate.evaluationStatus} />
+                <StatusBadge status={toTeAdminCandidateStatus(candidate)} />
               </Box>
             </Box>
           </Box>

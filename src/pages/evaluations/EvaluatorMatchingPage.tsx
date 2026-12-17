@@ -37,6 +37,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { candidatesApi, evaluatorsApi, interviewsApi, matchingApi } from '../../services/apiClient';
+import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import {
   CandidateDto,
   InterviewDto,
@@ -446,6 +447,10 @@ export const EvaluatorMatchingPage: React.FC = () => {
     void loadBase();
   }, [loadBase]);
 
+  useTeAdminAccountSync(() => {
+    void loadBase();
+  }, isTechEvaluatorAdmin);
+
   useEffect(() => {
     if (!isTechEvaluatorAdmin) return;
     if (
@@ -812,7 +817,11 @@ export const EvaluatorMatchingPage: React.FC = () => {
               : undefined
           }
         >
-          <EvaluatorDailyWorkloadPanel hideTitle={isTechEvaluatorAdmin} />
+          <EvaluatorDailyWorkloadPanel
+            hideTitle={isTechEvaluatorAdmin}
+            allowAssign={isTechEvaluatorAdmin}
+            selfEvaluatorId={selfEvaluatorId}
+          />
         </Box>
       )}
 

@@ -398,6 +398,14 @@ export const FeedbackSubmitPage: React.FC = () => {
     setSubmitting(true);
     try {
       await feedbackApi.submit(selectedEval.id, {
+        ...(isTechEvaluatorAdmin
+          ? {
+              submissionSource: 'ADMIN',
+              submittedBy: currentUser?.name || 'Technical Evaluator Admin',
+              evaluatorId: currentUser?.evaluatorId || 'EV-ADMIN',
+              evaluatorName: currentUser?.name || 'Technical Evaluator Admin',
+            }
+          : {}),
         overallRating,
         recommendation: String(recommendation),
         strengths: strengths.trim(),

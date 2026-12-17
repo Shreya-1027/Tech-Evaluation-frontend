@@ -36,6 +36,7 @@ import {
   feedbackApi,
   interviewsApi,
 } from '../../services/apiClient';
+import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { CandidateDto, ClientDto, EvaluatorProfileDto, InterviewDto } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 
@@ -272,6 +273,10 @@ export const EvaluatorAdminDashboard: React.FC = () => {
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
+
+  useTeAdminAccountSync(() => {
+    void loadDashboard();
+  });
 
   const range = useMemo(
     () => resolveRange(rangeKey, customFrom, customTo),

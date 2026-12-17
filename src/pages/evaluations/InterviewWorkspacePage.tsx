@@ -33,11 +33,15 @@ import { candidatesApi, interviewsApi } from '../../services/apiClient';
 import { InterviewDto, MeetingPlatformType, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { EvaluatorInterviewsView } from './EvaluatorInterviewsView';
+import { TeAdminInterviewsView } from './TeAdminInterviewsView';
 import { TranscriptsPage } from './TranscriptsPage';
 
 export const InterviewWorkspacePage: React.FC = () => {
   const { currentUser } = useAuth();
-  if (currentUser?.role === UserRole.EVALUATOR || currentUser?.role === UserRole.EVALUATOR_ADMIN) {
+  if (currentUser?.role === UserRole.EVALUATOR_ADMIN) {
+    return <TeAdminInterviewsView />;
+  }
+  if (currentUser?.role === UserRole.EVALUATOR) {
     return <EvaluatorInterviewsView />;
   }
   return <AdminInterviewWorkspaceView />;

@@ -82,6 +82,43 @@ export function formatDateOnly(isoString?: string): string {
   }
 }
 
+/** TE Admin Candidate Evaluations — simplified workflow labels only. */
+export type TeAdminCandidateStatus = 'Pending' | 'Assigned' | 'Completed';
+
+const TE_ADMIN_COMPLETED_STATUSES = new Set([
+  'Completed',
+  'Approved',
+  'Report Generated',
+]);
+
+const TE_ADMIN_ASSIGNED_STATUSES = new Set([
+  'Assigned',
+  'Scheduled',
+  'In Progress',
+  'Awaiting Feedback',
+  'Feedback Submitted',
+  'Under Review',
+  'Correction Required',
+  'Additional Information Requested',
+  'Rescheduled',
+  'Reschedule Requested',
+  'Swap Requested',
+]);
+
+/**
+ * Maps underlying evaluation/interview workflow statuses to the three TE Admin
+ * Candidate Evaluations labels: Pending → Assigned → Completed.
+ */
+export function toTeAdminCandidateStatus(candidate: {
+  evaluationStatus?: string | null;
+  assignedEvaluatorId?: string | null;
+}): TeAdminCandidateStatus {
+  const status = String(candidate.evaluationStatus || '').trim();
+  if (TE_ADMIN_COMPLETED_STATUSES.has(status)) return 'Completed';
+  if (candidate.assignedEvaluatorId || TE_ADMIN_ASSIGNED_STATUSES.has(status)) return 'Assigned';
+  return 'Pending';
+}
+
 export function getStatusVisual(status: string): {
   bg: string;
   text: string;
@@ -109,6 +146,7 @@ export function getStatusVisual(status: string): {
     case 'Submitted':
     case 'Recommended with Conditions':
     case 'Processing':
+    case 'In Progress':
       return {
         bg: 'var(--color-primary-soft-bg)',
         text: 'var(--color-primary)',

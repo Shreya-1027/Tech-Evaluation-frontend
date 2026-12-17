@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Chip,
   CircularProgress,
   Dialog,
@@ -10,9 +11,11 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  FormControlLabel,
   IconButton,
   InputAdornment,
   LinearProgress,
+  MenuItem,
   TextField,
   Typography,
 } from '@mui/material';
@@ -25,10 +28,12 @@ import WorkOutlineOutlinedIcon from '@mui/icons-material/WorkOutlineOutlined';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../context/ToastContext';
 import { candidatesApi, interviewsApi, matchingApi } from '../../services/apiClient';
+import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import {
   CandidateDto,
   EvaluatorProfileDto,
   EvaluatorRecommendationDto,
+  InterviewDto,
 } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 
@@ -41,13 +46,37 @@ export type AvailabilitySlotSelection = {
   timezone: string;
   startIso: string;
   endIso: string;
+  state?: string;
+  detail?: string;
+  isPast?: boolean;
+  isBreak?: boolean;
 };
+
+const DURATION_PRESETS = [30, 45, 60, 90] as const;
+
+function addMinutesIso(startIso: string, mins: number) {
+  return new Date(Date.parse(startIso) + mins * 60_000).toISOString();
+}
+
+function formatClock(iso: string, timezone: string) {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone: timezone,
+    }).format(new Date(iso));
+  } catch {
+    return iso.slice(11, 16);
+  }
+}
 
 interface TeAdminAssignFromAvailabilityDialogProps {
   open: boolean;
   slot: AvailabilitySlotSelection | null;
   evaluator: EvaluatorProfileDto | null;
   selfEvaluatorId: string | null;
+  interviews?: InterviewDto[];
   onClose: () => void;
   onAssigned: () => Promise<void> | void;
 }
@@ -59,6 +88,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
   slot,
   evaluator,
   selfEvaluatorId,
+  interviews = [],
   onClose,
   onAssigned,
 }) => {
@@ -77,8 +107,16 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
     availabilityWeight: 20,
   });
   const [submitting, setSubmitting] = useState(false);
+  const [durationMins, setDurationMins] = useState(60);
+  const [customDuration, setCustomDuration] = useState(75);
+  const [useCustomDuration, setUseCustomDuration] = useState(false);
+  const [breakOverrideConfirmed, setBreakOverrideConfirmed] = useState(false);
 
   const isSelf = Boolean(selfEvaluatorId && evaluator?.id === selfEvaluatorId);
+  const effectiveDuration = useCustomDuration ? Math.max(15, customDuration || 15) : durationMins;
+  const computedEndIso = slot ? addMinutesIso(slot.startIso, effectiveDuration) : '';
+  const slotIsPast = Boolean(slot && (slot.isPast || Date.parse(slot.startIso) < Date.now()));
+  const isBreakSlot = Boolean(slot?.isBreak);
 
   const pendingCandidates = useMemo(
     () =>
@@ -114,35 +152,68 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
     [pendingCandidates, selectedCandidateId]
   );
 
+  const conflictingInterview = useMemo(() => {
+    if (!slot || !evaluator || !computedEndIso) return null;
+    const start = Date.parse(slot.startIso);
+    const end = Date.parse(computedEndIso);
+    return (
+      interviews.find((item) => {
+        if (item.evaluatorId !== evaluator.id || !item.scheduledStart || item.status === 'Cancelled') return false;
+        const existingStart = Date.parse(item.scheduledStart);
+        const existingEnd = Date.parse(item.scheduledEnd || item.scheduledStart);
+        const buffer = Number(item.bufferMins || 0) * 60_000;
+        return start < existingEnd + buffer && end > existingStart - buffer;
+      }) || null
+    );
+  }, [slot, evaluator, computedEndIso, interviews]);
+
+  const reloadCandidates = useCallback(async () => {
+    if (!open) return;
+    setLoadingCandidates(true);
+    try {
+      const response = await candidatesApi.list();
+      setCandidates(response.candidates);
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : 'Unable to load pending candidates.', 'error');
+    } finally {
+      setLoadingCandidates(false);
+    }
+  }, [open, showToast]);
+
   useEffect(() => {
     if (!open) {
       setSelectedCandidateId('');
       setCandidateQuery('');
       setMatchInfo(null);
       setMatchError('');
+      setBreakOverrideConfirmed(false);
+      setUseCustomDuration(false);
+      setDurationMins(60);
+      setCustomDuration(75);
       return;
     }
 
-    let active = true;
-    setLoadingCandidates(true);
-    candidatesApi
-      .list()
-      .then((response) => {
-        if (!active) return;
-        setCandidates(response.candidates);
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        showToast(error instanceof Error ? error.message : 'Unable to load pending candidates.', 'error');
-      })
-      .finally(() => {
-        if (active) setLoadingCandidates(false);
-      });
+    if (slot) {
+      const slotMins = Math.max(
+        15,
+        Math.round((Date.parse(slot.endIso) - Date.parse(slot.startIso)) / 60_000) || 60
+      );
+      if ((DURATION_PRESETS as readonly number[]).includes(slotMins)) {
+        setUseCustomDuration(false);
+        setDurationMins(slotMins);
+      } else {
+        setUseCustomDuration(true);
+        setCustomDuration(slotMins);
+      }
+    }
 
-    return () => {
-      active = false;
-    };
-  }, [open, showToast]);
+    void reloadCandidates();
+  }, [open, reloadCandidates, slot]);
+
+  // Keep the pending-candidate list live while the dialog stays open (e.g. assignment elsewhere).
+  useTeAdminAccountSync(() => {
+    void reloadCandidates();
+  }, open);
 
   useEffect(() => {
     if (!open || !selectedCandidate || !slot || !evaluator) {
@@ -156,18 +227,13 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
     setMatchError('');
     setMatchInfo(null);
 
-    const durationMins = Math.max(
-      30,
-      Math.round((new Date(slot.endIso).getTime() - new Date(slot.startIso).getTime()) / 60_000) || selectedCandidate.interviewDurationMins || 60
-    );
-
     // Include all scored evaluators so this slot's evaluator always returns a match score,
     // even when not fully eligible (Admin can still override).
     matchingApi
       .getRecommendations(selectedCandidate.id, {
         startIso: slot.startIso,
-        endIso: slot.endIso,
-        durationMins,
+        endIso: computedEndIso || slot.endIso,
+        durationMins: effectiveDuration,
         includeUnavailable: true,
         interviewId: selectedCandidate.interviewId || undefined,
       })
@@ -211,11 +277,26 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
     return () => {
       active = false;
     };
-  }, [open, selectedCandidate, slot, evaluator]);
+  }, [open, selectedCandidate, slot, evaluator, computedEndIso, effectiveDuration]);
 
   const handleAssign = async () => {
     if (!slot || !evaluator || !selectedCandidate) {
       showToast('Select a pending candidate to assign.', 'error');
+      return;
+    }
+    if (slotIsPast) {
+      showToast('Past time slots cannot be edited or assigned.', 'error');
+      return;
+    }
+    if (isBreakSlot && !breakOverrideConfirmed) {
+      showToast('Confirm break override before assigning into a break period.', 'error');
+      return;
+    }
+    if (conflictingInterview) {
+      showToast(
+        `Conflicts with confirmed interview for ${conflictingInterview.candidateName}. Reschedule that interview first.`,
+        'error'
+      );
       return;
     }
     if (selectedCandidate.assignedEvaluatorId) {
@@ -226,15 +307,12 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
     setSubmitting(true);
     try {
       let interviewId = selectedCandidate.interviewId;
-      const durationMins = Math.max(
-        30,
-        Math.round((new Date(slot.endIso).getTime() - new Date(slot.startIso).getTime()) / 60_000) || selectedCandidate.interviewDurationMins || 60
-      );
+      const endIso = computedEndIso || slot.endIso;
 
       if (!interviewId) {
         const created = await interviewsApi.create({
           candidateId: selectedCandidate.id,
-          durationMins,
+          durationMins: effectiveDuration,
           timezone: slot.timezone,
         });
         interviewId = created.interview.id;
@@ -252,19 +330,21 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
       await interviewsApi.assignAndSchedule(interviewId, {
         evaluatorId: evaluator.id,
         startIso: slot.startIso,
-        endIso: slot.endIso,
+        endIso,
         timezone: slot.timezone,
         isManualOverride: true,
-        overrideReason: isSelf
-          ? 'Technical Evaluator Admin self-assignment from Availability calendar'
-          : 'Technical Evaluator Admin assignment from Availability calendar',
+        overrideReason: isBreakSlot
+          ? 'TE Admin break override assignment from Availability calendar'
+          : isSelf
+            ? 'Technical Evaluator Admin self-assignment from Availability calendar'
+            : 'Technical Evaluator Admin assignment from Availability calendar',
         recommendationScore: matchInfo?.totalScore,
-        allowUnavailableOverride: isSelf,
+        allowUnavailableOverride: isSelf || isBreakSlot,
         skipWorkingHoursCheck: true,
       });
 
       showToast(
-        `Assigned ${selectedCandidate.name} to ${evaluator.name}${isSelf ? ' (You)' : ''} for ${slot.date} ${slot.startTime}–${slot.endTime}.`,
+        `Assigned ${selectedCandidate.name} to ${evaluator.name}${isSelf ? ' (You)' : ''} for ${slot.date} ${slot.startTime}–${formatClock(endIso, slot.timezone)} (${effectiveDuration}m).`,
         'success'
       );
       onClose();
@@ -381,7 +461,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
               />
             </Box>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-              {formatDateTime(slot.startIso, slot.timezone)} → {formatDateTime(slot.endIso, slot.timezone)}
+              {formatDateTime(slot.startIso, slot.timezone)} → {formatDateTime(computedEndIso || slot.endIso, slot.timezone)}
               {' · '}
               {slot.timezone}
               {' · '}
@@ -389,6 +469,85 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
             </Typography>
           </Box>
         )}
+
+        {slotIsPast && (
+          <Alert severity="error" sx={{ borderRadius: '10px' }}>
+            Past time slots cannot be edited. Choose a future availability cell.
+          </Alert>
+        )}
+
+        {isBreakSlot && !slotIsPast && (
+          <Alert severity="warning" sx={{ borderRadius: '10px' }}>
+            This slot falls in a break. Assigning requires an explicit override and still cannot overlap a confirmed interview.
+            <FormControlLabel
+              sx={{ display: 'flex', mt: 0.75, ml: 0 }}
+              control={
+                <Checkbox
+                  size="small"
+                  checked={breakOverrideConfirmed}
+                  onChange={(event) => setBreakOverrideConfirmed(event.target.checked)}
+                />
+              }
+              label={<Typography variant="body2">I confirm overriding this break for the assignment</Typography>}
+            />
+          </Alert>
+        )}
+
+        {conflictingInterview && (
+          <Alert severity="error" sx={{ borderRadius: '10px' }}>
+            Scheduling conflict with confirmed interview for <strong>{conflictingInterview.candidateName}</strong>
+            {' '}({conflictingInterview.status}). Availability changes do not move existing assignments — reschedule that interview explicitly first.
+          </Alert>
+        )}
+
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: useCustomDuration ? '1fr 1fr 1fr' : '1fr 1fr' },
+            gap: 1.25,
+          }}
+        >
+          <TextField
+            select
+            size="small"
+            label="Interview duration"
+            value={useCustomDuration ? 'custom' : String(durationMins)}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === 'custom') {
+                setUseCustomDuration(true);
+                return;
+              }
+              setUseCustomDuration(false);
+              setDurationMins(Number(value));
+            }}
+            disabled={slotIsPast}
+          >
+            {DURATION_PRESETS.map((mins) => (
+              <MenuItem key={mins} value={String(mins)}>
+                {mins} minutes
+              </MenuItem>
+            ))}
+            <MenuItem value="custom">Custom duration</MenuItem>
+          </TextField>
+          {useCustomDuration && (
+            <TextField
+              size="small"
+              type="number"
+              label="Custom minutes"
+              value={customDuration}
+              onChange={(event) => setCustomDuration(Math.max(15, Number(event.target.value) || 15))}
+              inputProps={{ min: 15, step: 5 }}
+              disabled={slotIsPast}
+            />
+          )}
+          <TextField
+            size="small"
+            label="Calculated end"
+            value={slot ? `${formatClock(computedEndIso, slot.timezone)} (${slot.timezone})` : '—'}
+            InputProps={{ readOnly: true }}
+          />
+        </Box>
 
         <Box>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
@@ -692,7 +851,15 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
         <Button
           variant="contained"
           startIcon={<HowToRegOutlinedIcon />}
-          disabled={submitting || !selectedCandidateId || loadingCandidates || matchLoading}
+          disabled={
+            submitting
+            || !selectedCandidateId
+            || loadingCandidates
+            || matchLoading
+            || slotIsPast
+            || Boolean(conflictingInterview)
+            || (isBreakSlot && !breakOverrideConfirmed)
+          }
           onClick={() => void handleAssign()}
           sx={{ fontWeight: 700, textTransform: 'none', borderRadius: '10px', px: 2 }}
         >

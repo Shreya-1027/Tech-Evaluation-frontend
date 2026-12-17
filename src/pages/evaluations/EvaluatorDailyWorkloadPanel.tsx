@@ -15,12 +15,15 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../context/ToastContext';
 import { clientsApi, evaluatorsApi, interviewsApi } from '../../services/apiClient';
+import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
+import { TeAdminAssignCandidateDialog } from '../evaluators/TeAdminAssignCandidateDialog';
 
 type WorkloadRange = 'today' | 'tomorrow' | 'week' | 'custom';
 
@@ -137,7 +140,11 @@ const STATUS_OPTIONS = [
   'Upcoming',
 ];
 
-export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({ hideTitle = false }) => {
+export const EvaluatorDailyWorkloadPanel: React.FC<{
+  hideTitle?: boolean;
+  allowAssign?: boolean;
+  selfEvaluatorId?: string | null;
+}> = ({ hideTitle = false, allowAssign = false, selfEvaluatorId = null }) => {
   const { showToast } = useToast();
   const defaultTz = 'Asia/Kolkata';
   const [range, setRange] = useState<WorkloadRange>('today');
@@ -146,8 +153,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({
   const [evaluatorFilter, setEvaluatorFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [clientFilter, setClientFilter] = useState('All');
-  const [jobRoleFilter, setJobRoleFilter] = useState('');
-  const [skillFilter, setSkillFilter] = useState('');
+  const [jobIdFilter, setJobIdFilter] = useState('');
   const [search, setSearch] = useState('');
   const [clients, setClients] = useState<Array<{ id: string; name: string }>>([]);
   const [evaluatorOptions, setEvaluatorOptions] = useState<Array<{ id: string; label: string }>>([]);
@@ -157,6 +163,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({
   const [loading, setLoading] = useState(false);
   const [selectedEvaluator, setSelectedEvaluator] = useState<WorkloadEvaluatorRow | null>(null);
   const [selectedInterview, setSelectedInterview] = useState<WorkloadScheduleItem | null>(null);
+  const [assignOpen, setAssignOpen] = useState(false);
 
   const loadWorkload = useCallback(async () => {
     setLoading(true);
@@ -169,8 +176,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({
         evaluatorId: evaluatorFilter !== 'All' ? evaluatorFilter : undefined,
         status: statusFilter !== 'All' ? statusFilter : undefined,
         clientId: clientFilter !== 'All' ? clientFilter : undefined,
-        jobRole: jobRoleFilter.trim() || undefined,
-        skill: skillFilter.trim() || undefined,
+        jobId: jobIdFilter.trim() || undefined,
         search: search.trim() || undefined,
       });
       const nextEvaluators = Array.isArray(res.evaluators)
@@ -211,11 +217,15 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({
     } finally {
       setLoading(false);
     }
-  }, [range, dateFrom, dateTo, evaluatorFilter, statusFilter, clientFilter, jobRoleFilter, skillFilter, search, showToast]);
+  }, [range, dateFrom, dateTo, evaluatorFilter, statusFilter, clientFilter, jobIdFilter, search, showToast]);
 
   useEffect(() => {
     void loadWorkload();
   }, [loadWorkload]);
+
+  useTeAdminAccountSync(() => {
+    void loadWorkload();
+  });
 
   useEffect(() => {
     clientsApi
@@ -418,8 +428,34 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
       {!hideTitle && (
-        <Box>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.25 }}>
           <Typography variant="h6" sx={{ fontWeight: 700 }}>Evaluator Daily Workload & Candidate Schedule</Typography>
+          {allowAssign && (
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<HowToRegOutlinedIcon />}
+              onClick={() => setAssignOpen(true)}
+              sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', boxShadow: 'none' }}
+            >
+              Assign Candidate
+            </Button>
+          )}
+        </Box>
+      )}
+
+      {hideTitle && allowAssign && (
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<HowToRegOutlinedIcon />}
+            onClick={() => setAssignOpen(true)}
+            sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', boxShadow: 'none' }}
+          >
+            Assign Candidate
+            {summary?.unassignedCandidates ? ` (${summary.unassignedCandidates})` : ''}
+          </Button>
         </Box>
       )}
 
@@ -500,7 +536,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({
           )}
         </Box>
 
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(6, minmax(0, 1fr))' }, gap: 1.5 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(5, minmax(0, 1fr))' }, gap: 1.5 }}>
           <TextField size="small" label="Search" placeholder="Evaluator, employee ID, candidate..." value={search} onChange={(event) => setSearch(event.target.value)} />
           <TextField select size="small" label="Evaluator" value={evaluatorFilter} onChange={(event) => setEvaluatorFilter(event.target.value)}>
             <MenuItem value="All">All Evaluators</MenuItem>
@@ -519,26 +555,9 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({
               <MenuItem key={client.id} value={client.id}><ClientName name={client.name} /></MenuItem>
             ))}
           </TextField>
-          <TextField size="small" label="Job Role" placeholder="Filter by role" value={jobRoleFilter} onChange={(event) => setJobRoleFilter(event.target.value)} />
-          <TextField size="small" label="Technical Skill" placeholder="Filter by skill" value={skillFilter} onChange={(event) => setSkillFilter(event.target.value)} />
+          <TextField size="small" label="Job ID" placeholder="Filter by job ID" value={jobIdFilter} onChange={(event) => setJobIdFilter(event.target.value)} />
         </Box>
       </Paper>
-
-      {summary && summary.unassignedCandidates > 0 && (
-        <Alert
-          severity="warning"
-          sx={{
-            borderRadius: '12px',
-            py: 1.25,
-            bgcolor: 'color-mix(in srgb, #F59E0B 10%, #fff)',
-            border: '1px solid color-mix(in srgb, #F59E0B 28%, var(--color-border))',
-            color: 'var(--color-text-primary)',
-            '& .MuiAlert-icon': { color: '#B45309' },
-          }}
-        >
-          {summary.unassignedCandidates} candidate{summary.unassignedCandidates === 1 ? '' : 's'} awaiting evaluator assignment. Use Evaluator Recommendation & Assignment to assign them — this view does not change assignments.
-        </Alert>
-      )}
 
       <Paper
         sx={{
@@ -676,9 +695,6 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({
               {selectedInterview.completionOutcome && (
                 <Typography variant="body2"><strong>Completion:</strong> {selectedInterview.completionOutcome}{selectedInterview.candidateDecision ? ` · ${selectedInterview.candidateDecision}` : ''}</Typography>
               )}
-              <Alert severity="info" sx={{ mt: 1 }}>
-                This panel is read-only for assignments. Use Evaluator Recommendation & Assignment to reassign, or Evaluator Switching Requests for switch workflows.
-              </Alert>
             </DialogContent>
             <DialogActions>
               <Button onClick={() => setSelectedInterview(null)}>Close</Button>
@@ -686,6 +702,18 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{ hideTitle?: boolean }> = ({
           </>
         )}
       </Dialog>
+
+      {allowAssign && (
+        <TeAdminAssignCandidateDialog
+          open={assignOpen}
+          selfEvaluatorId={selfEvaluatorId}
+          onClose={() => setAssignOpen(false)}
+          onAssigned={async () => {
+            setAssignOpen(false);
+            await loadWorkload();
+          }}
+        />
+      )}
     </Box>
   );
 };

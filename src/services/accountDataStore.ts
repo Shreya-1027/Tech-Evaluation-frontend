@@ -131,7 +131,14 @@ function applyMutation(data: unknown, mutation: StoredMutation, requestPath: str
 
   if (arrayKey && Array.isArray(result[arrayKey]) && !nestedEvaluatorMutation) {
     const rows = result[arrayKey] as Array<Record<string, unknown>>;
-    const index = rows.findIndex((row) => String(row.id || '') === mutation.entityId || String(row.interviewId || row.interview_id || '') === mutation.entityId);
+    // Match by entity id first. For sheets/feedback also accept interviewId, but never
+    // evaluationId alone — multiple sheets can share one evaluationId (ADMIN vs EVALUATOR).
+    const index = rows.findIndex((row) => {
+      const id = String(row.id || '');
+      if (id && id === mutation.entityId) return true;
+      const interviewKey = String(row.interviewId || row.interview_id || '');
+      return Boolean(interviewKey) && interviewKey === mutation.entityId;
+    });
     if (mutation.entityId === '__all__' && mutation.entity?.read === true) {
       rows.forEach((row) => { row.read = true; });
     } else if (mutation.removed) {
@@ -342,20 +349,79 @@ function findExistingEntity(family: string, entityId: string): Record<string, un
 function listAccountEntities(data: AccountData, family: string): Array<Record<string, unknown>> {
   const key = arrayKeyForFamily(family);
   if (!key) return [];
+  const snapshotPath = family === 'sheets' ? '/feedback/sheets/list' : `/${family}`;
   const base = Object.entries(data.snapshots).find(([path, value]) =>
-    path.split('?')[0] === `/${family}` && value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>)[key])
+    path.split('?')[0] === snapshotPath && value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>)[key])
   )?.[1] as Record<string, unknown> | undefined;
   const rows = Array.isArray(base?.[key]) ? clone(base![key] as Array<Record<string, unknown>>) : [];
   for (const mutation of data.mutations.filter((item) => item.family === family)) {
-    const index = rows.findIndex((row) => String(row.id || row.interviewId || row.interview_id || '') === mutation.entityId);
+    const index = rows.findIndex((row) => {
+      const id = String(row.id || '');
+      const interviewKey = String(row.interviewId || row.interview_id || row.evaluationId || '');
+      return id === mutation.entityId || interviewKey === mutation.entityId;
+    });
     if (mutation.removed) {
       if (index >= 0) rows.splice(index, 1);
     } else if (mutation.entity) {
       if (index >= 0) rows[index] = { ...rows[index], ...mutation.entity };
-      else if (mutation.method === 'POST') rows.unshift(mutation.entity);
+      else if (mutation.method === 'POST' || mutation.method === 'PUT' || mutation.method === 'PATCH') {
+        rows.unshift(mutation.entity);
+      }
     }
   }
   return rows;
+}
+
+/** Active-account collection with mutations applied — shared source for mock derived endpoints. */
+export function getAccountCollection(family: string): Array<Record<string, unknown>> | null {
+  if (!activeAccountId) return null;
+  return listAccountEntities(getAccountData(activeAccountId), family);
+}
+
+/** Upsert an entity into the account snapshot so Review lists see it without relying only on mutations. */
+function upsertAccountSnapshotEntity(
+  data: AccountData,
+  familyName: 'sheets' | 'feedback' | 'interviews',
+  entity: Record<string, unknown>
+): void {
+  const snapshotPath =
+    familyName === 'sheets' ? '/feedback/sheets/list' : familyName === 'feedback' ? '/feedback' : `/${familyName}`;
+  const key = arrayKeyForFamily(familyName);
+  if (!key) return;
+  const existingSnap =
+    (data.snapshots[snapshotPath] as Record<string, unknown> | undefined) || { [key]: [] };
+  const rows = Array.isArray(existingSnap[key])
+    ? clone(existingSnap[key] as Array<Record<string, unknown>>)
+    : [];
+  const entityId = String(entity.id || '');
+  const index = rows.findIndex((row) => String(row.id || '') === entityId);
+  if (index >= 0) rows[index] = { ...rows[index], ...entity };
+  else rows.unshift(entity);
+  data.snapshots[snapshotPath] = { ...existingSnap, [key]: rows };
+}
+
+/**
+ * Restore the active demo account to the original workspace seed.
+ * Clears API mutations/snapshots and the parallel AppState localStorage copy.
+ */
+export function resetAccountDemoData(): void {
+  if (!activeAccountId) throw new Error('Sign in before resetting demo data.');
+  const fresh: AccountData = { snapshots: structuredClone(workspace), mutations: [] };
+  ensureAdminEvaluatorInAccount(fresh);
+  memoryStore.set(activeAccountId, fresh);
+  saveAccountData(activeAccountId, fresh);
+  try {
+    localStorage.removeItem(`sylvaeval_account_state_v1_${encodeURIComponent(activeAccountId)}`);
+  } catch {
+    // Ignore storage failures; API store reset still applies.
+  }
+  notifyAccountDataChanged({
+    family: 'account',
+    path: '/reset',
+    method: 'RESET',
+    entityId: activeAccountId,
+    action: 'reset-demo-data',
+  });
 }
 
 function validateLocalAssignment(data: AccountData, interviewId: string, payload: Record<string, unknown>): void {
@@ -364,6 +430,9 @@ function validateLocalAssignment(data: AccountData, interviewId: string, payload
   const end = Date.parse(String(payload.endIso || ''));
   if (!evaluatorId || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     throw new Error('Choose an evaluator and a valid interview time.');
+  }
+  if (start < Date.now()) {
+    throw new Error('Past time slots cannot be edited.');
   }
   const interviews = listAccountEntities(data, 'interviews');
   const conflict = interviews.find((item) => {
@@ -515,6 +584,331 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
     notifyAccountDataChanged({ family: 'interviews', path: cleanPath, entity: data.mutations[data.mutations.length - 1].entity, method });
     return { ok: true, replacementEvaluatorId: replacementId, originalEvaluatorId: originalId };
   }
+
+  // TE Admin — send own submitted sheet/feedback into Evaluation Review & Approval.
+  if (family === 'interviews' && cleanPath.endsWith('/admin-send-review')) {
+    const interviewId = String(segments[1] || '');
+    if (!interviewId) throw new Error('Interview id is required.');
+    const interview = findExistingEntity('interviews', interviewId) || { id: interviewId };
+    const now = new Date().toISOString();
+    const candidateId = String(interview.candidateId || '');
+    const candidateName = String(interview.candidateName || '');
+    const sheetRows = listAccountEntities(data, 'sheets');
+    const feedbackRows = listAccountEntities(data, 'feedback');
+    const sheetIds: string[] = [];
+    const feedbackIds: string[] = [];
+
+    for (const sheet of sheetRows) {
+      const matchesInterview =
+        String(sheet.evaluationId || sheet.evaluation_id || '') === interviewId ||
+        String(sheet.id || '') === `TES-ADMIN-${interviewId}`;
+      if (
+        matchesInterview &&
+        String(sheet.submissionSource || 'EVALUATOR') === 'ADMIN' &&
+        String(sheet.status || '') === 'Submitted'
+      ) {
+        const sheetId = String(sheet.id || `TES-ADMIN-${interviewId}`);
+        // Idempotent — avoid duplicate PATCH rows when Send is clicked again.
+        if (sheetIds.includes(sheetId)) continue;
+        sheetIds.push(sheetId);
+        const stamped = {
+          ...sheet,
+          id: sheetId,
+          evaluationId: interviewId,
+          candidateId: String(sheet.candidateId || candidateId || ''),
+          candidateName: String(sheet.candidateName || candidateName || ''),
+          submissionSource: 'ADMIN',
+          status: 'Submitted',
+          reportStatus: String(sheet.reportStatus || 'Submitted'),
+          sentForReview: true,
+          sentForReviewAt: sheet.sentForReviewAt || now,
+          updatedAt: now,
+        };
+        upsertAccountSnapshotEntity(data, 'sheets', stamped);
+        data.mutations.push({
+          family: 'sheets',
+          path: `/feedback/sheets/${encodeURIComponent(sheetId)}`,
+          method: 'PATCH',
+          entityId: sheetId,
+          entity: stamped,
+        });
+      }
+    }
+
+    for (const feedback of feedbackRows) {
+      const matchesInterview =
+        String(feedback.interviewId || feedback.evaluationId || '') === interviewId ||
+        String(feedback.id || '') === `FDB-ADMIN-${interviewId}`;
+      if (
+        matchesInterview &&
+        String(feedback.submissionSource || 'EVALUATOR') === 'ADMIN' &&
+        String(feedback.status || '') !== 'Draft' &&
+        String(feedback.status || '') !== 'Report Pending'
+      ) {
+        const feedbackId = String(feedback.id || `FDB-ADMIN-${interviewId}`);
+        if (feedbackIds.includes(feedbackId)) continue;
+        feedbackIds.push(feedbackId);
+        const stamped = {
+          ...feedback,
+          id: feedbackId,
+          interviewId,
+          evaluationId: interviewId,
+          candidateId: String(feedback.candidateId || candidateId || ''),
+          candidateName: String(feedback.candidateName || candidateName || ''),
+          submissionSource: 'ADMIN',
+          sentForReview: true,
+          sentForReviewAt: feedback.sentForReviewAt || now,
+          updatedAt: now,
+        };
+        upsertAccountSnapshotEntity(data, 'feedback', stamped);
+        data.mutations.push({
+          family: 'feedback',
+          path: `/feedback/${encodeURIComponent(feedbackId)}`,
+          method: 'PATCH',
+          entityId: feedbackId,
+          entity: stamped,
+        });
+      }
+    }
+
+    if (sheetIds.length === 0 && feedbackIds.length === 0) {
+      throw new Error('Submit Evaluation Sheet and/or Feedback before sending to review.');
+    }
+
+    const updatedInterview = {
+      ...interview,
+      id: interviewId,
+      candidateId: candidateId || interview.candidateId,
+      candidateName: candidateName || interview.candidateName,
+      adminSentToReview: true,
+      adminSentToReviewAt: interview.adminSentToReviewAt || now,
+      updatedAt: now,
+    };
+    data.mutations.push({
+      family: 'interviews',
+      path: cleanPath,
+      method: 'POST',
+      entityId: interviewId,
+      entity: updatedInterview,
+    });
+    upsertAccountSnapshotEntity(data, 'interviews', updatedInterview);
+    saveAccountData(activeAccountId, data);
+    notifyAccountDataChanged({ family: 'interviews', path: cleanPath, entityId: interviewId, entity: updatedInterview, method });
+    if (sheetIds.length) {
+      notifyAccountDataChanged({ family: 'sheets', path: '/feedback/sheets/list', method: 'PATCH' });
+    }
+    if (feedbackIds.length) {
+      notifyAccountDataChanged({ family: 'feedback', path: '/feedback', method: 'PATCH' });
+    }
+    return { interview: updatedInterview, sheetIds, feedbackIds };
+  }
+
+  // Evaluation sheet submit — upsert by evaluationId + submissionSource (ADMIN vs EVALUATOR stay independent).
+  if (family === 'sheets' && cleanPath.includes('/sheets/submit/')) {
+    const evaluationId = String(segments[segments.length - 1] || '');
+    const source = String(payload.submissionSource || 'EVALUATOR');
+    const sheetsSnap = getAccountSnapshot<{ sheets?: Array<Record<string, unknown>> }>('/feedback/sheets/list');
+    const sheetRows = Array.isArray(sheetsSnap?.sheets) ? sheetsSnap!.sheets! : [];
+    const existingSheet =
+      sheetRows.find(
+        (row) =>
+          String(row.evaluationId || row.evaluation_id || '') === evaluationId &&
+          String(row.submissionSource || 'EVALUATOR') === source
+      ) || {};
+    // TE Admin submitted sheets are immutable — no edit / overwrite / resubmit.
+    if (
+      source === 'ADMIN' &&
+      existingSheet.id &&
+      String(existingSheet.status || '') === 'Submitted'
+    ) {
+      throw new Error('This evaluation sheet is already submitted and is read-only.');
+    }
+    const interview = findExistingEntity('interviews', evaluationId) || {};
+    const now = new Date().toISOString();
+    const status = String(payload.status || existingSheet.status || 'Submitted');
+    const submittedAt =
+      status === 'Submitted'
+        ? String(payload.submittedAt || existingSheet.submittedAt || now)
+        : existingSheet.submittedAt || null;
+    const entityId = String(existingSheet.id || (source === 'ADMIN' ? `TES-ADMIN-${evaluationId}` : makeId('sheets')));
+    const entity: Record<string, unknown> = {
+      ...existingSheet,
+      ...payload,
+      id: entityId,
+      evaluationId,
+      candidateId: payload.candidateId || existingSheet.candidateId || interview.candidateId || '',
+      candidateName: payload.candidateName || existingSheet.candidateName || interview.candidateName || '',
+      evaluatorId: payload.evaluatorId || existingSheet.evaluatorId || interview.evaluatorId || (source === 'ADMIN' ? 'EV-ADMIN' : ''),
+      evaluatorName:
+        payload.evaluatorName ||
+        existingSheet.evaluatorName ||
+        interview.evaluatorName ||
+        (source === 'ADMIN' ? getActiveApiAccountName() || 'Technical Evaluator Admin' : ''),
+      department: payload.department || existingSheet.department || interview.department || '',
+      market: payload.market || existingSheet.market || interview.market || 'Domestic',
+      clientName: payload.clientName || existingSheet.clientName || interview.clientName || '',
+      skills: Array.isArray(payload.skills)
+        ? payload.skills
+        : Array.isArray(existingSheet.skills)
+          ? existingSheet.skills
+          : Array.isArray(interview.requiredSkills)
+            ? interview.requiredSkills
+            : [],
+      evaluationDate:
+        payload.evaluationDate ||
+        existingSheet.evaluationDate ||
+        interview.scheduledStart ||
+        interview.completedAt ||
+        now,
+      criteria: Array.isArray(payload.criteria) ? payload.criteria : existingSheet.criteria || [],
+      images: Array.isArray(payload.images) ? payload.images : existingSheet.images || [],
+      overallRating:
+        payload.overallRating !== undefined
+          ? payload.overallRating
+          : existingSheet.overallRating !== undefined
+            ? existingSheet.overallRating
+            : 0,
+      status,
+      reportStatus:
+        status === 'Submitted'
+          ? String(existingSheet.reportStatus || 'Submitted') === 'Approved'
+            ? 'Approved'
+            : 'Submitted'
+          : existingSheet.reportStatus || undefined,
+      submissionSource: source,
+      // ADMIN submissions stay out of Review until Send to Evaluation Review & Approval.
+      sentForReview:
+        source === 'ADMIN'
+          ? Boolean(existingSheet.sentForReview)
+          : existingSheet.sentForReview !== false,
+      sentForReviewAt: source === 'ADMIN' ? existingSheet.sentForReviewAt || null : existingSheet.sentForReviewAt || now,
+      submittedBy:
+        payload.submittedBy ||
+        existingSheet.submittedBy ||
+        getActiveApiAccountName() ||
+        (source === 'ADMIN' ? 'Technical Evaluator Admin' : 'Evaluator'),
+      submittedAt,
+      updatedAt: now,
+      ...(existingSheet.createdAt ? {} : { createdAt: now }),
+    };
+    data.mutations.push({
+      family: 'sheets',
+      path: cleanPath,
+      method: existingSheet.id ? 'PUT' : 'POST',
+      entityId,
+      entity,
+    });
+    // Materialize into snapshot so Evaluation Review & My Evaluations share one source of truth.
+    upsertAccountSnapshotEntity(data, 'sheets', entity);
+    saveAccountData(activeAccountId, data);
+    notifyAccountDataChanged({ family: 'sheets', path: cleanPath, entityId, entity, method });
+    return { sheet: entity };
+  }
+
+  // Feedback submit / draft — upsert by interviewId + submissionSource.
+  if (
+    family === 'feedback' &&
+    (cleanPath.includes('/feedback/submit/') || cleanPath.includes('/feedback/drafts/'))
+  ) {
+    const interviewId = String(segments[segments.length - 1] || '');
+    const source = String(payload.submissionSource || 'EVALUATOR');
+    const feedbackSnap = getAccountSnapshot<{ feedback?: Array<Record<string, unknown>> }>('/feedback');
+    const feedbackRows = Array.isArray(feedbackSnap?.feedback) ? feedbackSnap!.feedback! : [];
+    const existingFeedback =
+      feedbackRows.find(
+        (row) =>
+          String(row.interviewId || row.evaluationId || '') === interviewId &&
+          String(row.submissionSource || 'EVALUATOR') === source
+      ) || {};
+    const existingFeedbackStatus = String(existingFeedback.status || '');
+    // TE Admin submitted feedback is immutable — no draft overwrite or resubmit.
+    if (
+      source === 'ADMIN' &&
+      existingFeedback.id &&
+      existingFeedbackStatus &&
+      existingFeedbackStatus !== 'Draft' &&
+      existingFeedbackStatus !== 'Report Pending'
+    ) {
+      throw new Error('This feedback is already submitted and is read-only.');
+    }
+    const interview = findExistingEntity('interviews', interviewId) || {};
+    const now = new Date().toISOString();
+    const isDraft = cleanPath.includes('/feedback/drafts/');
+    const status = isDraft
+      ? 'Draft'
+      : String(payload.status || existingFeedback.status || 'Submitted');
+    const submittedAt =
+      !isDraft && status !== 'Draft' && status !== 'Report Pending'
+        ? String(payload.submittedAt || existingFeedback.submittedAt || now)
+        : existingFeedback.submittedAt || null;
+    const entityId = String(
+      existingFeedback.id || (source === 'ADMIN' ? `FDB-ADMIN-${interviewId}` : makeId('feedback'))
+    );
+    const currentVersion = Number(existingFeedback.currentVersion || 0);
+    const nextVersion =
+      !isDraft && status !== 'Draft' ? (submittedAt && existingFeedback.submittedAt ? currentVersion || 1 : currentVersion + 1 || 1) : currentVersion;
+    const entity: Record<string, unknown> = {
+      ...existingFeedback,
+      ...payload,
+      id: entityId,
+      interviewId,
+      evaluationId: interviewId,
+      candidateId: payload.candidateId || existingFeedback.candidateId || interview.candidateId || '',
+      candidateName: payload.candidateName || existingFeedback.candidateName || interview.candidateName || '',
+      clientName: payload.clientName || existingFeedback.clientName || interview.clientName || '',
+      appliedPosition:
+        payload.appliedPosition || existingFeedback.appliedPosition || interview.appliedPosition || '',
+      evaluatorId:
+        payload.evaluatorId ||
+        existingFeedback.evaluatorId ||
+        interview.evaluatorId ||
+        (source === 'ADMIN' ? 'EV-ADMIN' : ''),
+      evaluatorName:
+        payload.evaluatorName ||
+        existingFeedback.evaluatorName ||
+        interview.evaluatorName ||
+        (source === 'ADMIN' ? getActiveApiAccountName() || 'Technical Evaluator Admin' : ''),
+      interviewDate:
+        payload.interviewDate ||
+        existingFeedback.interviewDate ||
+        interview.scheduledStart ||
+        interview.completedAt ||
+        null,
+      durationMins: payload.durationMins || existingFeedback.durationMins || interview.durationMins || 60,
+      interviewStatus: payload.interviewStatus || existingFeedback.interviewStatus || interview.status || '',
+      status,
+      submissionSource: source,
+      sentForReview:
+        source === 'ADMIN'
+          ? Boolean(existingFeedback.sentForReview)
+          : existingFeedback.sentForReview !== false,
+      sentForReviewAt:
+        source === 'ADMIN' ? existingFeedback.sentForReviewAt || null : existingFeedback.sentForReviewAt || now,
+      submittedBy:
+        payload.submittedBy ||
+        existingFeedback.submittedBy ||
+        getActiveApiAccountName() ||
+        (source === 'ADMIN' ? 'Technical Evaluator Admin' : 'Evaluator'),
+      submittedAt,
+      currentVersion: nextVersion || existingFeedback.currentVersion || (status === 'Draft' ? 0 : 1),
+      isLocked: status === 'Approved' ? true : Boolean(existingFeedback.isLocked),
+      versions: Array.isArray(existingFeedback.versions) ? existingFeedback.versions : [],
+      updatedAt: now,
+      ...(existingFeedback.createdAt ? {} : { createdAt: now }),
+    };
+    data.mutations.push({
+      family: 'feedback',
+      path: cleanPath,
+      method: existingFeedback.id ? 'PUT' : 'POST',
+      entityId,
+      entity,
+    });
+    upsertAccountSnapshotEntity(data, 'feedback', entity);
+    saveAccountData(activeAccountId, data);
+    notifyAccountDataChanged({ family: 'feedback', path: cleanPath, entityId, entity, method });
+    return { feedback: entity };
+  }
+
   const singularKey = responseEntityKey(family, cleanPath);
   const rootIndex = segments.indexOf(family);
   const resourceSegments = rootIndex >= 0 ? segments.slice(rootIndex + 1) : segments.slice(1);
@@ -532,9 +926,12 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
           : resourceSegments.find((part) => !['sheets', 'submit', 'list', 'review', 'read', 'read-all', 'active', 'assign', 'start', 'complete', 'incomplete', 'cancel', 'process', 'finalize', 'questions', 'skillsets', 'availability', 'weekly', 'slots', 'preferences', 'switch-permission', 'validate-slot', 'weights', 'config'].includes(part)) || makeId(family);
   const existing = findExistingEntity(family, entityId) || {};
   const now = new Date().toISOString();
+  // Action endpoints (complete/start/...) send control fields only — do not spread them over the entity
+  // or they wipe interview/candidate fields and can blank the UI after Save Outcome.
+  const actionOnlyPath = /\/(assign|start|complete|incomplete|cancel|request-reschedule|request-swap|read|read-all|active)$/.test(cleanPath);
   const entity: Record<string, unknown> = {
     ...existing,
-    ...payload,
+    ...(isCreate || !actionOnlyPath ? payload : {}),
     id: entityId,
     updatedAt: now,
     ...(isCreate ? { createdAt: now } : {}),
@@ -618,7 +1015,21 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
       });
     }
     if (cleanPath.endsWith('/start')) Object.assign(entity, { status: 'In Progress', startedAt: now });
-    if (cleanPath.endsWith('/complete')) Object.assign(entity, { status: 'Completed', completedAt: now });
+    if (cleanPath.endsWith('/complete')) {
+      const outcome = String(payload.completionOutcome || entity.completionOutcome || 'Completed Successfully');
+      Object.assign(entity, {
+        id: entityId,
+        status: 'Completed',
+        completedAt: now,
+        completionOutcome: outcome,
+        candidateDecision: payload.candidateDecision ?? entity.candidateDecision ?? null,
+        incompleteReason:
+          outcome === 'Incomplete'
+            ? payload.incompleteReason ?? entity.incompleteReason ?? null
+            : null,
+        notes: payload.notes !== undefined ? payload.notes : entity.notes,
+      });
+    }
     if (cleanPath.endsWith('/incomplete')) Object.assign(entity, { status: 'Incomplete', incompleteReason: payload.reason });
     if (cleanPath.endsWith('/cancel')) Object.assign(entity, { status: 'Cancelled', cancellationReason: payload.reason });
     if (cleanPath.endsWith('/request-reschedule')) Object.assign(entity, { status: 'Reschedule Requested', rescheduleReason: payload.reason });
@@ -635,7 +1046,13 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
   }
   if (family === 'candidates' && cleanPath.endsWith('/submission-hold')) Object.assign(entity, { submissionHold: true, submissionHoldReason: payload.reason });
   if (family === 'candidates' && cleanPath.endsWith('/submission-release')) Object.assign(entity, { submissionHold: false, submissionHoldReason: '' });
-  if (family === 'feedback' || family === 'sheets') Object.assign(entity, { status: payload.action || 'Submitted', comments: payload.comments || '' });
+  if ((family === 'feedback' || family === 'sheets') && cleanPath.includes('/review')) {
+    Object.assign(entity, {
+      status: payload.action || 'Submitted',
+      reportStatus: payload.action || entity.reportStatus || 'Submitted',
+      comments: payload.comments || '',
+    });
+  }
   if (family === 'evaluators' && cleanPath.endsWith('/active')) Object.assign(entity, { active: payload.active, profileStatus: payload.active ? 'Active' : 'Inactive' });
   if (family === 'evaluators' && cleanPath.endsWith('/switch-permission')) Object.assign(entity, { candidateSwitchEnabled: payload.enabled });
   if (family === 'notifications' && cleanPath.endsWith('/read')) Object.assign(entity, { read: true });
@@ -740,6 +1157,17 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
 }
 
 export function getActiveApiAccountId(): string | null {
+  if (activeAccountId) return activeAccountId;
+  // Recover after HMR / refresh races so mock mutations stay on the signed-in demo account.
+  const remembered = getRememberedApiAccountId();
+  if (remembered) {
+    activeAccountId = remembered;
+    try {
+      activeAccountName = sessionStorage.getItem('sylvaeval_active_account_name');
+    } catch {
+      // keep null name; id recovery is enough for store writes
+    }
+  }
   return activeAccountId;
 }
 
@@ -764,13 +1192,8 @@ export function getLocalMatchingRecommendations(path: string): unknown | undefin
   const candidate = findExistingEntity('candidates', candidateId);
   if (!candidate) return undefined;
 
-  const evaluatorSnapshot = Object.entries(data.snapshots).find(([key]) => key.split('?')[0] === '/evaluators')?.[1] as { evaluators?: Array<Record<string, unknown>> } | undefined;
-  if (!evaluatorSnapshot?.evaluators) return undefined;
-
-  // Keep TE Admin self-assignment profile available even when older account snapshots predate EV-ADMIN.
-  evaluatorSnapshot.evaluators = ensureAdminEvaluatorSeed(evaluatorSnapshot.evaluators);
-  data.snapshots['/evaluators'] = evaluatorSnapshot;
-  saveAccountData(activeAccountId, data);
+  let evaluators = listAccountEntities(data, 'evaluators');
+  evaluators = ensureAdminEvaluatorSeed(evaluators);
 
   const weightsSnapshot = Object.entries(data.snapshots).find(([key]) => key.split('?')[0] === '/matching/weights')?.[1] as Record<string, unknown> | undefined;
   const weights = (weightsSnapshot || {
@@ -784,7 +1207,7 @@ export function getLocalMatchingRecommendations(path: string): unknown | undefin
 
   return buildMatchingRecommendationsPayload({
     candidate,
-    evaluators: evaluatorSnapshot.evaluators,
+    evaluators,
     weights,
     includeUnavailable: query.get('includeUnavailable') === 'true',
     bufferMinutes: weights.bufferMinutes || 15,

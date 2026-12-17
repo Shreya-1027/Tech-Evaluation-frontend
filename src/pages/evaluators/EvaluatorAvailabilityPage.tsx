@@ -35,6 +35,7 @@ import '@fullcalendar/react/themes/classic/theme.css';
 import AddIcon from '@mui/icons-material/Add';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -43,6 +44,7 @@ import { useToast } from '../../context/ToastContext';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
 import { evaluatorsApi, interviewsApi } from '../../services/apiClient';
+import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
 import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, InterviewDto, ShiftDayName, UserRole, WeeklyAvailabilityDto } from '../../types';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
@@ -52,6 +54,34 @@ import {
   AvailabilitySlotSelection,
   TeAdminAssignFromAvailabilityDialog,
 } from './TeAdminAssignFromAvailabilityDialog';
+import { TeAdminAssignCandidateDialog } from './TeAdminAssignCandidateDialog';
+import {
+  TeAdminSlotEditorPopover,
+  TeAdminSlotEditPayload,
+} from './TeAdminSlotEditorPopover';
+import type { AvailabilityGridSelection } from './RecruiterAvailabilityGrid';
+
+function zonedWallTimeToIso(date: string, time: string, timezone: string) {
+  const [year, month, day] = date.split('-').map(Number);
+  const [hour, minute] = time.split(':').map(Number);
+  const desired = Date.UTC(year, month - 1, day, hour, minute);
+  let guess = desired;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(guess));
+    const get = (type: string) => Number(parts.find((part) => part.type === type)?.value || 0);
+    const represented = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'));
+    guess += desired - represented;
+  }
+  return new Date(guess).toISOString();
+}
 
 const ALL_DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -89,6 +119,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const [evaluators, setEvaluators] = useState<EvaluatorProfileDto[]>([]);
   const [interviews, setInterviews] = useState<InterviewDto[]>([]);
   const [assignSlot, setAssignSlot] = useState<AvailabilitySlotSelection | null>(null);
+  const [assignCandidateOpen, setAssignCandidateOpen] = useState(false);
   const [selectedEvaluatorId, setSelectedEvaluatorId] = useState<string>(
     searchParams.get('evaluatorId') || evaluatorId || ''
   );
@@ -109,7 +140,12 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const [selectedCalendarEvent, setSelectedCalendarEvent] = useState<CalendarEventDetail | null>(null);
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
-
+  const [slotIntervalMins, setSlotIntervalMins] = useState(60);
+  const [interviewDurationMins, setInterviewDurationMins] = useState(60);
+  const [slotEditor, setSlotEditor] = useState<{
+    selection: AvailabilityGridSelection;
+    anchorEl: HTMLElement;
+  } | null>(null);
   const loadAll = useCallback(async () => {
     try {
       const [evRes, intRes] = await Promise.all([evaluatorsApi.list(), interviewsApi.list()]);
@@ -131,6 +167,10 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useTeAdminAccountSync(() => {
+    void loadAll();
+  }, isTechEvaluatorAdmin);
 
   const activeEvaluator = useMemo(
     () => evaluators.find((e) => e.id === selectedEvaluatorId) || evaluators[0] || null,
@@ -349,6 +389,10 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       showToast('End time must be after start time.', 'error');
       return;
     }
+    if (Date.parse(startIso) < Date.now()) {
+      showToast('Past time slots cannot be edited.', 'error');
+      return;
+    }
     try {
       const res = await evaluatorsApi.addSlot(activeEvaluator.id, {
         title: slotTitle.trim() || slotType,
@@ -368,6 +412,11 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
 
   const handleDeleteSlot = async (slotId: string) => {
     if (!activeEvaluator) return;
+    const existing = activeEvaluator.slots.find((slot) => slot.id === slotId);
+    if (existing && Date.parse(existing.start) < Date.now()) {
+      showToast('Past time slots cannot be edited.', 'error');
+      return;
+    }
     try {
       const res = await evaluatorsApi.deleteSlot(activeEvaluator.id, slotId);
       setEvaluators((prev) => prev.map((e) => (e.id === res.evaluator.id ? res.evaluator : e)));
@@ -376,6 +425,110 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       showToast(err instanceof Error ? err.message : 'Unable to delete slot', 'error');
     }
   };
+
+  const handleTeAdminSaveSlotEdit = async (
+    selection: AvailabilityGridSelection,
+    payload: TeAdminSlotEditPayload
+  ) => {
+    const evaluator = evaluators.find((item) => item.id === selection.evaluatorId);
+    if (!evaluator) return;
+    if (selection.isPast || Date.parse(selection.startIso) < Date.now()) {
+      showToast('Past time slots cannot be edited.', 'error');
+      return;
+    }
+
+    const startIso = zonedWallTimeToIso(selection.date, payload.startTime, selection.timezone);
+    const endIso = zonedWallTimeToIso(selection.date, payload.endTime, selection.timezone);
+    const startMs = Date.parse(startIso);
+    const endMs = Date.parse(endIso);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+      showToast('End time must be after start time.', 'error');
+      return;
+    }
+
+    const interviewConflict = interviews.find((item) => {
+      if (item.evaluatorId !== evaluator.id || !item.scheduledStart || item.status === 'Cancelled') return false;
+      const existingStart = Date.parse(item.scheduledStart);
+      const existingEnd = Date.parse(item.scheduledEnd || item.scheduledStart);
+      return startMs < existingEnd && endMs > existingStart;
+    });
+    if (interviewConflict) {
+      showToast(
+        `Cannot change this slot — confirmed interview with ${interviewConflict.candidateName} is scheduled. Reschedule that interview first.`,
+        'error'
+      );
+      return;
+    }
+
+    setInterviewDurationMins(payload.durationMins);
+    try {
+      const overlapping = (evaluator.slots || []).filter((slot) => {
+        if (slot.slotType === 'booked') return false;
+        const slotStart = Date.parse(slot.start);
+        const slotEnd = Date.parse(slot.end);
+        return Number.isFinite(slotStart) && Number.isFinite(slotEnd) && startMs < slotEnd && endMs > slotStart;
+      });
+      for (const slot of overlapping) {
+        if (Date.parse(slot.start) < Date.now()) continue;
+        await evaluatorsApi.deleteSlot(evaluator.id, slot.id);
+      }
+
+      if (payload.status === 'available') {
+        await evaluatorsApi.addSlot(evaluator.id, {
+          title: 'Open Evaluation Window',
+          slotType: 'available',
+          start: startIso,
+          end: endIso,
+          timezone: selection.timezone,
+          reason: 'Date-specific availability from grid',
+        });
+      } else {
+        const slotType = payload.status === 'break' ? 'unavailable' : payload.status;
+        const title =
+          payload.status === 'break' ? 'Break' : payload.status === 'leave' ? 'Leave' : 'Unavailable';
+        await evaluatorsApi.addSlot(evaluator.id, {
+          title,
+          slotType,
+          start: startIso,
+          end: endIso,
+          timezone: selection.timezone,
+          reason: payload.status === 'break' ? 'Break' : `${title} set from Availability grid`,
+        });
+      }
+
+      setSelectedEvaluatorId(selection.evaluatorId);
+      setSlotEditor(null);
+      await loadAll();
+      showToast(
+        `${selection.evaluatorName}: ${payload.startTime}–${payload.endTime} marked ${
+          payload.status === 'break'
+            ? 'Break'
+            : payload.status === 'leave'
+              ? 'Leave'
+              : payload.status === 'unavailable'
+                ? 'Unavailable'
+                : 'Available'
+        }.`,
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update slot.', 'error');
+    }
+  };
+
+  const slotEditorBookedLabel = useMemo(() => {
+    if (!slotEditor) return null;
+    const selection = slotEditor.selection;
+    const startMs = Date.parse(selection.startIso);
+    const endMs = Date.parse(selection.endIso);
+    const booking = interviews.find((item) => {
+      if (item.evaluatorId !== selection.evaluatorId || !item.scheduledStart || item.status === 'Cancelled') return false;
+      const existingStart = Date.parse(item.scheduledStart);
+      const existingEnd = Date.parse(item.scheduledEnd || item.scheduledStart);
+      return startMs < existingEnd && endMs > existingStart;
+    });
+    return booking ? `${booking.candidateName} · ${booking.appliedPosition} · ${booking.status}` : null;
+  }, [slotEditor, interviews]);
 
   if (currentUser?.role === UserRole.RECRUITER) {
     return (
@@ -520,11 +673,24 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             {isAdmin ? 'Evaluator Availability Management' : 'My Availability & Working Hours'}
           </Typography>
         </Box>
-        {!isTechEvaluatorAdmin && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setSlotModalOpen(true)} disabled={!activeEvaluator}>
-            Add Slot / Leave / Block
-          </Button>
-        )}
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+          {isTechEvaluatorAdmin && (
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<HowToRegOutlinedIcon />}
+              onClick={() => setAssignCandidateOpen(true)}
+              sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', boxShadow: 'none' }}
+            >
+              Assign Candidate
+            </Button>
+          )}
+          {!isTechEvaluatorAdmin && (
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setSlotModalOpen(true)} disabled={!activeEvaluator}>
+              Add Slot / Leave / Block
+            </Button>
+          )}
+        </Box>
       </Box>
 
       {/* Controls Strip */}
@@ -644,10 +810,63 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             shifts={shiftMaster}
             fromDate={appliedFromDate}
             toDate={appliedToDate}
+            slotIntervalMins={isTechEvaluatorAdmin ? slotIntervalMins : 60}
+            includeSunday={isTechEvaluatorAdmin}
+            protectPastSlots={isTechEvaluatorAdmin}
+            allowBreakOverrideSelect={isTechEvaluatorAdmin}
+            preferProfileSchedule={isTechEvaluatorAdmin}
+            enableSlotStatusEdit={isTechEvaluatorAdmin}
+            toolbarExtras={
+              isTechEvaluatorAdmin ? (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', mr: 0.5 }}>
+                  <TextField
+                    select
+                    size="small"
+                    label="Interval"
+                    value={slotIntervalMins}
+                    onChange={(event) => setSlotIntervalMins(Number(event.target.value))}
+                    sx={{ minWidth: 110 }}
+                  >
+                    {[30, 45, 60, 90].map((mins) => (
+                      <MenuItem key={mins} value={mins}>{mins}m</MenuItem>
+                    ))}
+                  </TextField>
+                  <TextField
+                    select
+                    size="small"
+                    label="Duration"
+                    value={interviewDurationMins}
+                    onChange={(event) => setInterviewDurationMins(Number(event.target.value))}
+                    sx={{ minWidth: 120 }}
+                  >
+                    {[30, 45, 60, 90].map((mins) => (
+                      <MenuItem key={mins} value={mins}>{mins}m</MenuItem>
+                    ))}
+                  </TextField>
+                </Box>
+              ) : undefined
+            }
+            onEditSlot={
+              isTechEvaluatorAdmin
+                ? (selection, anchorEl) => {
+                    setSelectedEvaluatorId(selection.evaluatorId);
+                    setSlotEditor({ selection, anchorEl });
+                  }
+                : undefined
+            }
             onSelectAvailableSlot={(selectedAvailability) => {
               setSelectedEvaluatorId(selectedAvailability.evaluatorId);
               if (isTechEvaluatorAdmin) {
-                setAssignSlot(selectedAvailability);
+                if (selectedAvailability.isPast) {
+                  showToast('Past time slots cannot be edited.', 'info');
+                  return;
+                }
+                setAssignSlot({
+                  ...selectedAvailability,
+                  endIso: new Date(
+                    Date.parse(selectedAvailability.startIso) + interviewDurationMins * 60_000
+                  ).toISOString(),
+                });
                 return;
               }
               showToast(
@@ -660,17 +879,51 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       )}
 
       {isTechEvaluatorAdmin && (
-        <TeAdminAssignFromAvailabilityDialog
-          open={Boolean(assignSlot)}
-          slot={assignSlot}
-          evaluator={evaluators.find((item) => item.id === assignSlot?.evaluatorId) || null}
-          selfEvaluatorId={selfEvaluatorId}
-          onClose={() => setAssignSlot(null)}
-          onAssigned={async () => {
-            setAssignSlot(null);
-            await loadAll();
-          }}
-        />
+        <>
+          <TeAdminSlotEditorPopover
+            open={Boolean(slotEditor)}
+            anchorEl={slotEditor?.anchorEl || null}
+            selection={slotEditor?.selection || null}
+            defaultDurationMins={interviewDurationMins}
+            bookedLabel={slotEditorBookedLabel}
+            onClose={() => setSlotEditor(null)}
+            onSave={(selection, payload) => {
+              void handleTeAdminSaveSlotEdit(selection, payload);
+            }}
+            onAssign={(selection, durationMins) => {
+              setInterviewDurationMins(durationMins);
+              setSlotEditor(null);
+              setAssignSlot({
+                ...selection,
+                isBreak: selection.state === 'Break' || selection.isBreak,
+                endIso: new Date(Date.parse(selection.startIso) + durationMins * 60_000).toISOString(),
+              });
+            }}
+          />
+
+          <TeAdminAssignFromAvailabilityDialog
+            open={Boolean(assignSlot)}
+            slot={assignSlot}
+            evaluator={evaluators.find((item) => item.id === assignSlot?.evaluatorId) || null}
+            selfEvaluatorId={selfEvaluatorId}
+            interviews={interviews}
+            onClose={() => setAssignSlot(null)}
+            onAssigned={async () => {
+              setAssignSlot(null);
+              await loadAll();
+            }}
+          />
+
+          <TeAdminAssignCandidateDialog
+            open={assignCandidateOpen}
+            selfEvaluatorId={selfEvaluatorId}
+            onClose={() => setAssignCandidateOpen(false)}
+            onAssigned={async () => {
+              setAssignCandidateOpen(false);
+              await loadAll();
+            }}
+          />
+        </>
       )}
 
       {!isTechEvaluatorAdmin && (

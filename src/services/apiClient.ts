@@ -25,10 +25,13 @@ import {
   getActiveApiAccountName,
   getLocalMatchingRecommendations,
   getActiveApiAccountId,
+  resetAccountDemoData,
   saveAccountSnapshot,
   saveLocalApiMutation,
   validateAccountAssignment,
 } from './accountDataStore';
+
+export { resetAccountDemoData };
 import { IS_FRONTEND_MOCK_LAYER, mockHandleRequest } from './mockBackend';
 import { demoAccount, demoRoomLink, directoryAction } from './demoDirectory';
 import * as XLSX from 'xlsx';
@@ -133,7 +136,14 @@ async function apiRequest(path: string, init: RequestInit = {}): Promise<Respons
 }
 
 function isDemoSession(accountId: string | null): boolean {
-  return Boolean(accountId && getStoredToken() === accountId);
+  if (!accountId) return false;
+  const token = getStoredToken();
+  if (!token) return false;
+  // demo1234 login stores token === user id
+  if (token === accountId) return true;
+  // mockBackend login stores mock-token-<userId>
+  if (token.startsWith('mock-token-') && token.slice('mock-token-'.length) === accountId) return true;
+  return false;
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -166,14 +176,14 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     if (localRecommendations !== undefined) return localRecommendations as T;
   }
 
-  // Daily workload is filter-derived; always rebuild so stale/wrong-shaped snapshots cannot blank the tab.
-  if (method === 'GET' && path.startsWith('/interviews/daily-workload')) {
-    const response = await apiRequest(path, init);
-    return (await response.json()) as T;
-  }
-
-  // Swap requests: always use live mock seed so stale empty account snapshots do not hide demo rows.
-  if (method === 'GET' && path.split('?')[0] === '/interviews/swap-requests') {
+  // Derived views must rebuild from live account collections (never a stale first-load snapshot).
+  if (
+    method === 'GET' &&
+    (path.startsWith('/interviews/daily-workload') ||
+      path.split('?')[0] === '/calendar' ||
+      path.split('?')[0] === '/interviews/swap-requests' ||
+      path.split('?')[0] === '/interviews/assignment-history')
+  ) {
     const response = await apiRequest(path, init);
     return (await response.json()) as T;
   }
@@ -741,8 +751,7 @@ export const interviewsApi = {
     evaluatorId?: string;
     status?: string;
     clientId?: string;
-    jobRole?: string;
-    skill?: string;
+    jobId?: string;
     search?: string;
   }) => {
     const qs = new URLSearchParams();
@@ -754,8 +763,7 @@ export const interviewsApi = {
     if (filters?.evaluatorId) qs.set('evaluatorId', filters.evaluatorId);
     if (filters?.status) qs.set('status', filters.status);
     if (filters?.clientId) qs.set('clientId', filters.clientId);
-    if (filters?.jobRole) qs.set('jobRole', filters.jobRole);
-    if (filters?.skill) qs.set('skill', filters.skill);
+    if (filters?.jobId) qs.set('jobId', filters.jobId);
     if (filters?.search) qs.set('search', filters.search);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiFetch<{
@@ -866,6 +874,12 @@ export const interviewsApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  /** TE Admin — push own sheet/feedback into Evaluation Review & Approval. */
+  sendAdminToReview: (interviewId: string) =>
+    apiFetch<{ interview: InterviewDto; sheetIds: string[]; feedbackIds: string[] }>(
+      `/interviews/${encodeURIComponent(interviewId)}/admin-send-review`,
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
   markIncomplete: (interviewId: string, payload: { reason: string; remarks?: string }) =>
     apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(interviewId)}/incomplete`, {
       method: 'POST',

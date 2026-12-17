@@ -47,6 +47,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { TableSkeleton } from '../../components/TableSkeleton';
 import { PageTransition } from '../../components/PageTransition';
 import { adminApi, evaluatorsApi } from '../../services/apiClient';
+import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import {
   CurrencyType,
   EvaluatorPayrollType,
@@ -242,6 +243,10 @@ export const EvaluatorsPage: React.FC = () => {
   useEffect(() => {
     void loadEvaluators();
   }, [loadEvaluators]);
+
+  useTeAdminAccountSync(() => {
+    void loadEvaluators();
+  }, isEvaluatorAdmin);
 
   useEffect(() => {
     if (!canViewShifts) {
@@ -1358,9 +1363,23 @@ export const EvaluatorsPage: React.FC = () => {
             <Box sx={{ p: 3 }}>
               <EmptyState
                 title="No matching evaluators"
-                description="Adjust your active filters or add a new evaluator to populate this directory."
-                actionLabel={hasPermission('Evaluations', 'create') ? 'Add Evaluator' : undefined}
-                onAction={hasPermission('Evaluations', 'create') ? () => openForm(null) : undefined}
+                description={
+                  statusFilter === 'Busy'
+                    ? 'No evaluators are currently Busy. Adjust filters to see other statuses.'
+                    : statusFilter !== 'All'
+                      ? `No evaluators match the ${statusFilter} filter. Adjust your active filters to see more results.`
+                      : 'Adjust your active filters or add a new evaluator to populate this directory.'
+                }
+                actionLabel={
+                  statusFilter === 'All' && hasPermission('Evaluations', 'create')
+                    ? 'Add Evaluator'
+                    : undefined
+                }
+                onAction={
+                  statusFilter === 'All' && hasPermission('Evaluations', 'create')
+                    ? () => openForm(null)
+                    : undefined
+                }
               />
             </Box>
           ) : (

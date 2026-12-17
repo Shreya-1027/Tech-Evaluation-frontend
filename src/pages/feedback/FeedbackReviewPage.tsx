@@ -43,7 +43,8 @@ import { formatDateOnly } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { buildEvaluationSheetDocxBytes, downloadEvaluationSheetDocx, exportEvaluationSheetToExcel, isEvaluationSheetComplete } from '../../utils/evaluationSheet';
 import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
-import { feedbackApi } from '../../services/apiClient';
+import { feedbackApi, interviewsApi } from '../../services/apiClient';
+import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { ExportMenu } from '../../components/ExportMenu';
 import { exportRows } from '../../utils/exportData';
 
@@ -77,21 +78,57 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   >(null);
   const [forwarding, setForwarding] = useState(false);
 
-  useEffect(() => {
+  const [adminSentInterviewIds, setAdminSentInterviewIds] = useState<Set<string>>(() => new Set());
+
+  const reloadReviewQueues = React.useCallback(() => {
     void feedbackApi.listSheets()
       .then((res) => setSubmittedSheets(res.sheets as unknown as TechEvaluationSheetRecord[]))
       .catch(() => setSubmittedSheets([]));
     void feedbackApi.list()
       .then((res) => setSubmittedFeedback(Array.isArray(res.feedback) ? res.feedback : []))
       .catch(() => setSubmittedFeedback([]));
-  }, []);
+    if (isEvaluatorAdmin) {
+      void interviewsApi
+        .list()
+        .then((res) => {
+          const ids = new Set(
+            (res.interviews || [])
+              .filter((item) => Boolean(item.adminSentToReview))
+              .map((item) => item.id)
+          );
+          setAdminSentInterviewIds(ids);
+        })
+        .catch(() => setAdminSentInterviewIds(new Set()));
+    }
+  }, [isEvaluatorAdmin]);
+
+  useEffect(() => {
+    reloadReviewQueues();
+  }, [reloadReviewQueues]);
+
+  useTeAdminAccountSync(reloadReviewQueues, isEvaluatorAdmin);
+
+  const isMySubmission = (record: { submissionSource?: unknown } | Record<string, unknown> | null | undefined) =>
+    isEvaluatorAdmin && String(record?.submissionSource || '') === 'ADMIN';
+
+  const isQueuedForReview = (record: Record<string, unknown>) => {
+    const source = String(record.submissionSource || 'EVALUATOR');
+    // Evaluator submissions enter the review queue on submit.
+    if (source !== 'ADMIN') return true;
+    // TE Admin own submissions appear only after Send to Evaluation Review & Approval.
+    if (record.sentForReview || record.sentForReviewAt) return true;
+    const interviewKey = String(record.evaluationId || record.interviewId || '');
+    return Boolean(interviewKey && adminSentInterviewIds.has(interviewKey));
+  };
 
   const filteredSubmittedSheets = useMemo(
     () => submittedSheets.filter((sheet) => sheet.status === 'Submitted').filter((sheet) => {
+      const raw = sheet as unknown as Record<string, unknown>;
+      if (!isQueuedForReview(raw)) return false;
       const date = (sheet.submittedAt || sheet.updatedAt || '').slice(0, 10);
       if (appliedFromDate && date && date < appliedFromDate) return false;
       if (appliedToDate && date && date > appliedToDate) return false;
-      const sheetStatus = String((sheet as unknown as Record<string, unknown>).reportStatus || 'Submitted');
+      const sheetStatus = String(raw.reportStatus || 'Submitted');
       if (statusFilter === 'All') return true;
       if (statusFilter === 'Pending Review') return sheetStatus === 'Submitted';
       if (statusFilter === 'Returned for Correction') return sheetStatus === 'Correction Required';
@@ -99,12 +136,13 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       if (statusFilter === 'Approved') return sheetStatus === 'Approved';
       return true;
     }),
-    [submittedSheets, appliedFromDate, appliedToDate, statusFilter]
+    [submittedSheets, appliedFromDate, appliedToDate, statusFilter, adminSentInterviewIds]
   );
 
   const filteredSubmittedFeedback = useMemo(
     () =>
       submittedFeedback.filter((record) => {
+        if (!isQueuedForReview(record)) return false;
         const feedbackStatus = String(record.status || 'Submitted');
         // Review lists submitted records only — drafts stay in the Interview workspace forms.
         if (feedbackStatus === 'Draft' || (feedbackStatus === 'Report Pending' && !record.submittedAt)) return false;
@@ -120,7 +158,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         if (statusFilter === 'Approved') return feedbackStatus === 'Approved';
         return true;
       }),
-    [appliedFromDate, appliedToDate, statusFilter, submittedFeedback]
+    [appliedFromDate, appliedToDate, statusFilter, submittedFeedback, adminSentInterviewIds]
   );
 
   const reviewSummary = useMemo(() => {
@@ -274,6 +312,10 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
     sheet: TechEvaluationSheetRecord,
     action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested'
   ) => {
+    if (isMySubmission(sheet as unknown as Record<string, unknown>)) {
+      showToast('Your own evaluation sheet submissions are read-only and cannot be self-approved.', 'info');
+      return;
+    }
     if (action !== 'Approved' && !sheetReviewComment.trim()) {
       showToast('Enter reviewer comments for correction or additional information.', 'error');
       return;
@@ -291,6 +333,10 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   };
 
   const handleFeedbackReview = async (record: Record<string, unknown>, action: 'Approved' | 'Returned for Correction') => {
+    if (isMySubmission(record)) {
+      showToast('Your own feedback submissions are read-only and cannot be self-approved.', 'info');
+      return;
+    }
     if (action !== 'Approved' && !feedbackReviewComment.trim()) {
       showToast('Enter reviewer comments before returning feedback.', 'error');
       return;
@@ -308,10 +354,18 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   };
 
   const requestForwardSheet = (sheet: TechEvaluationSheetRecord) => {
+    if (isMySubmission(sheet as unknown as Record<string, unknown>)) {
+      showToast('Your own submissions cannot be forwarded from this view.', 'info');
+      return;
+    }
     setForwardTarget({ kind: 'sheet', sheet });
   };
 
   const requestForwardFeedback = (record: Record<string, unknown>) => {
+    if (isMySubmission(record)) {
+      showToast('Your own submissions cannot be forwarded from this view.', 'info');
+      return;
+    }
     setForwardTarget({ kind: 'feedback', record });
   };
 
@@ -739,18 +793,37 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                       id: 'evaluator',
                       label: 'Submitted By',
                       minWidth: isEvaluatorAdmin ? 130 : 140,
-                      render: (sheet) => (
-                        <Box sx={{ minWidth: 0 }}>
-                          <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {sheet.submittedBy || sheet.evaluatorName}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {String((sheet as unknown as Record<string, unknown>).submissionSource || 'EVALUATOR') === 'ADMIN'
-                              ? 'Admin'
-                              : 'Evaluator'}
-                          </Typography>
-                        </Box>
-                      ),
+                      render: (sheet) => {
+                        const mine = isMySubmission(sheet as unknown as Record<string, unknown>);
+                        return (
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {sheet.submittedBy || sheet.evaluatorName}
+                            </Typography>
+                            {mine ? (
+                              <Chip
+                                size="small"
+                                label="My Submission"
+                                sx={{
+                                  mt: 0.35,
+                                  height: 20,
+                                  fontSize: '0.65rem',
+                                  fontWeight: 700,
+                                  bgcolor: 'color-mix(in srgb, #0EA5E9 12%, var(--color-bg-card))',
+                                  color: 'color-mix(in srgb, #0369A1 75%, var(--color-text-primary))',
+                                  border: '1px solid color-mix(in srgb, #0EA5E9 28%, transparent)',
+                                }}
+                              />
+                            ) : (
+                              <Typography variant="caption" color="text.secondary">
+                                {String((sheet as unknown as Record<string, unknown>).submissionSource || 'EVALUATOR') === 'ADMIN'
+                                  ? 'Admin'
+                                  : 'Evaluator'}
+                              </Typography>
+                            )}
+                          </Box>
+                        );
+                      },
                     },
                     {
                       id: 'status',
@@ -786,8 +859,10 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                       align: 'right',
                       minWidth: isEvaluatorAdmin ? 268 : 180,
                       render: (sheet) => {
+                        const mine = isMySubmission(sheet as unknown as Record<string, unknown>);
                         const canForward =
-                          String((sheet as unknown as Record<string, unknown>).reportStatus) === 'Approved'
+                          !mine
+                          && String((sheet as unknown as Record<string, unknown>).reportStatus) === 'Approved'
                           && !String((sheet as unknown as Record<string, unknown>).forwardedAt || '');
                         if (!isEvaluatorAdmin) {
                           return (
@@ -806,14 +881,14 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                         }
                         return (
                           <Box sx={teAdminActionsSx} onClick={(event) => event.stopPropagation()}>
-                            <Tooltip title="Review evaluation sheet" arrow>
+                            <Tooltip title={mine ? 'View your submitted evaluation sheet (read-only)' : 'Review evaluation sheet'} arrow>
                               <Button
                                 size="small"
                                 variant="outlined"
                                 startIcon={<VisibilityOutlinedIcon sx={{ fontSize: 15 }} />}
                                 onClick={() => void openSheet(sheet)}
                               >
-                                Review
+                                {mine ? 'View' : 'Review'}
                               </Button>
                             </Tooltip>
                             <Box sx={{ '& .MuiButton-root': { width: '100%', minWidth: 0 } }}>
@@ -916,16 +991,35 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                     id: 'evaluator',
                     label: 'Submitted By',
                     minWidth: 130,
-                    render: (row) => (
-                      <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {String(row.submittedBy || row.evaluatorName || '—')}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          {String(row.submissionSource || 'EVALUATOR') === 'ADMIN' ? 'Admin' : 'Evaluator'}
-                        </Typography>
-                      </Box>
-                    ),
+                    render: (row) => {
+                      const mine = isMySubmission(row);
+                      return (
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {String(row.submittedBy || row.evaluatorName || '—')}
+                          </Typography>
+                          {mine ? (
+                            <Chip
+                              size="small"
+                              label="My Submission"
+                              sx={{
+                                mt: 0.35,
+                                height: 20,
+                                fontSize: '0.65rem',
+                                fontWeight: 700,
+                                bgcolor: 'color-mix(in srgb, #0EA5E9 12%, var(--color-bg-card))',
+                                color: 'color-mix(in srgb, #0369A1 75%, var(--color-text-primary))',
+                                border: '1px solid color-mix(in srgb, #0EA5E9 28%, transparent)',
+                              }}
+                            />
+                          ) : (
+                            <Typography variant="caption" color="text.secondary">
+                              {String(row.submissionSource || 'EVALUATOR') === 'ADMIN' ? 'Admin' : 'Evaluator'}
+                            </Typography>
+                          )}
+                        </Box>
+                      );
+                    },
                   },
                   {
                     id: 'recommendation',
@@ -966,8 +1060,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                     align: 'right',
                     minWidth: isEvaluatorAdmin ? 268 : 180,
                     render: (row) => {
-                      const canApprove = row.status !== 'Approved' && row.status !== 'Draft';
-                      const canForward = row.status === 'Approved' && !row.forwardedAt;
+                      const mine = isMySubmission(row);
+                      const canApprove = !mine && row.status !== 'Approved' && row.status !== 'Draft';
+                      const canForward = !mine && row.status === 'Approved' && !row.forwardedAt;
                       if (!isEvaluatorAdmin) {
                         return (
                           <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5 }}>
@@ -997,7 +1092,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                       }
                       return (
                         <Box sx={teAdminActionsSx} onClick={(event) => event.stopPropagation()}>
-                          <Tooltip title="Review feedback details" arrow>
+                          <Tooltip title={mine ? 'View your submitted feedback (read-only)' : 'Review feedback details'} arrow>
                             <Button
                               size="small"
                               variant="outlined"
@@ -1007,7 +1102,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                                 setFeedbackReviewComment('');
                               }}
                             >
-                              Review
+                              {mine ? 'View' : 'Review'}
                             </Button>
                           </Tooltip>
                           <Box sx={{ '& .MuiButton-root': { width: '100%', minWidth: 0 } }}>
@@ -1063,14 +1158,23 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       )}
 
       <Dialog open={Boolean(selectedFeedback)} onClose={() => setSelectedFeedback(null)} maxWidth="md" fullWidth>
-        {selectedFeedback && <>
-          <DialogTitle sx={{ fontWeight: 700 }}>Evaluator Feedback Review · {String(selectedFeedback.candidateName)}</DialogTitle>
+        {selectedFeedback && (() => {
+          const mine = isMySubmission(selectedFeedback);
+          return <>
+          <DialogTitle sx={{ fontWeight: 700 }}>
+            {mine ? 'My Feedback Submission' : 'Evaluator Feedback Review'} · {String(selectedFeedback.candidateName)}
+          </DialogTitle>
           <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {mine && (
+              <Alert severity="info" sx={{ borderRadius: '8px' }}>
+                This is your own My Evaluations feedback submission. It is read-only — edit, resubmit, and self-approval are not available.
+              </Alert>
+            )}
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="body2"><strong>Candidate:</strong> {String(selectedFeedback.candidateName)} · {String(selectedFeedback.candidateId)} · {String(selectedFeedback.appliedPosition)} · <ClientName name={String(selectedFeedback.clientName)} /></Typography>
-              <Typography variant="body2"><strong>Evaluator:</strong> {String(selectedFeedback.evaluatorName)} · <strong>Submitted by:</strong> {String(selectedFeedback.submittedBy || selectedFeedback.evaluatorName)}</Typography>
+              <Typography variant="body2"><strong>Evaluator:</strong> {String(selectedFeedback.evaluatorName)} · <strong>Submitted by:</strong> {String(selectedFeedback.submittedBy || selectedFeedback.evaluatorName)}{mine ? ' · My Submission' : ''}</Typography>
               <Typography variant="body2"><strong>Interview:</strong> {String(selectedFeedback.interviewId)} · {selectedFeedback.interviewDate ? formatDateTime(String(selectedFeedback.interviewDate)) : 'Date unavailable'} · {String(selectedFeedback.durationMins)} mins · {String(selectedFeedback.interviewStatus)}</Typography>
-              <Typography variant="body2"><strong>Submission:</strong> {selectedFeedback.submittedAt ? formatDateTime(String(selectedFeedback.submittedAt)) : 'Unknown'} · <strong>Approval:</strong> {String(selectedFeedback.status)} · <strong>Forwarding:</strong> {selectedFeedback.forwardedAt ? `Forwarded by ${String(selectedFeedback.forwardedBy)} on ${formatDateTime(String(selectedFeedback.forwardedAt))}` : 'Not forwarded'}</Typography>
+              <Typography variant="body2"><strong>Submission:</strong> {selectedFeedback.submittedAt ? formatDateTime(String(selectedFeedback.submittedAt)) : 'Unknown'} · <strong>Status:</strong> {String(selectedFeedback.status)} · <strong>Forwarding:</strong> {selectedFeedback.forwardedAt ? `Forwarded by ${String(selectedFeedback.forwardedBy)} on ${formatDateTime(String(selectedFeedback.forwardedAt))}` : 'Not forwarded'}</Typography>
             </Paper>
             <Typography variant="h6" sx={{ fontWeight: 700 }}>Submitted Ratings</Typography>
             <TableContainer component={Paper} variant="outlined"><Table size="small"><TableHead><TableRow><TableCell>Technical criterion</TableCell><TableCell>Rating</TableCell><TableCell>Observation</TableCell></TableRow></TableHead><TableBody>
@@ -1085,33 +1189,54 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
             </Paper>
             <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Submission and approval history</Typography>
             {(Array.isArray(selectedFeedback.versions) ? selectedFeedback.versions as Array<Record<string, unknown>> : []).map((version) => <Alert key={String(version.id || version.version)} severity={version.reviewAction === 'Approved' ? 'success' : 'info'}>{`v${String(version.version)} · Submitted by ${String(version.submittedBy || 'Evaluator')} · ${formatDateTime(String(version.submittedAt))}${version.reviewAction ? ` · ${String(version.reviewAction)} by ${String(version.reviewerName || 'Admin')} on ${formatDateTime(String(version.reviewedAt))}` : ' · Awaiting review'}${version.reviewComments ? ` · ${String(version.reviewComments)}` : ''}`}</Alert>)}
-            {selectedFeedback.status !== 'Approved' && <TextField label="Admin review comments (required to return)" value={feedbackReviewComment} onChange={(event) => setFeedbackReviewComment(event.target.value)} multiline minRows={2} fullWidth />}
+            {!mine && selectedFeedback.status !== 'Approved' && <TextField label="Admin review comments (required to return)" value={feedbackReviewComment} onChange={(event) => setFeedbackReviewComment(event.target.value)} multiline minRows={2} fullWidth />}
           </DialogContent>
-          <DialogActions><Button onClick={() => setSelectedFeedback(null)}>Close</Button>{selectedFeedback.status !== 'Approved' && selectedFeedback.status !== 'Draft' && <><Button color="error" disabled={!feedbackReviewComment.trim()} onClick={() => void handleFeedbackReview(selectedFeedback, 'Returned for Correction')}>Return for correction</Button><Button variant="contained" onClick={() => void handleFeedbackReview(selectedFeedback, 'Approved')}>Approve Feedback</Button></>}{selectedFeedback.status === 'Approved' && !selectedFeedback.forwardedAt && <Button variant="contained" onClick={() => requestForwardFeedback(selectedFeedback)}>Forward to Recruiter</Button>}</DialogActions>
-        </>}
+          <DialogActions>
+            <Button onClick={() => setSelectedFeedback(null)}>Close</Button>
+            {!mine && selectedFeedback.status !== 'Approved' && selectedFeedback.status !== 'Draft' && (
+              <>
+                <Button color="error" disabled={!feedbackReviewComment.trim()} onClick={() => void handleFeedbackReview(selectedFeedback, 'Returned for Correction')}>Return for correction</Button>
+                <Button variant="contained" onClick={() => void handleFeedbackReview(selectedFeedback, 'Approved')}>Approve Feedback</Button>
+              </>
+            )}
+            {!mine && selectedFeedback.status === 'Approved' && !selectedFeedback.forwardedAt && (
+              <Button variant="contained" onClick={() => requestForwardFeedback(selectedFeedback)}>Forward to Recruiter</Button>
+            )}
+          </DialogActions>
+        </>;
+        })()}
       </Dialog>
 
       <Dialog open={Boolean(selectedSheet)} onClose={() => setSelectedSheet(null)} maxWidth="lg" fullWidth>
-        {displayedSheet && selectedSheet && (
+        {displayedSheet && selectedSheet && (() => {
+          const mine = isMySubmission(selectedSheet as unknown as Record<string, unknown>);
+          return (
           <>
             <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
               <Box>
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>Technical Evaluation Sheet — {selectedSheet.candidateName}</Typography>
+                <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                  {mine ? 'My Evaluation Sheet' : 'Technical Evaluation Sheet'} — {selectedSheet.candidateName}
+                </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {selectedSheet.evaluationId} · Evaluator: {selectedSheet.evaluatorName} · Client: <ClientName name={selectedSheet.clientName} />
+                  {selectedSheet.evaluationId} · {mine ? 'My Submission' : `Evaluator: ${selectedSheet.evaluatorName}`} · Client: <ClientName name={selectedSheet.clientName} />
                 </Typography>
               </Box>
               <StatusBadge status={String((selectedSheet as unknown as Record<string,unknown>).reportStatus || 'Submitted')} size="md" />
             </DialogTitle>
             <Divider />
             <DialogContent sx={{ py: 2.5 }}>
+              {mine && (
+                <Alert severity="info" sx={{ borderRadius: '8px', mb: 2 }}>
+                  This is your own My Evaluations sheet submission. It is read-only — edit, resubmit, and self-approval are not available.
+                </Alert>
+              )}
               <Box sx={{ mb: 2, p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
                 <Typography variant="body2"><strong>Candidate:</strong> {selectedSheet.candidateName} ({selectedSheet.candidateId})</Typography>
                 <Typography variant="body2"><strong>Interview ID:</strong> {selectedSheet.evaluationId}</Typography>
                 <Typography variant="body2"><strong>Job Position:</strong> {selectedSheet.skills.join(', ')}</Typography>
                 <Typography variant="body2"><strong>Interview Date:</strong> {formatDateOnly(selectedSheet.evaluationDate)}</Typography>
-                <Typography variant="body2"><strong>Evaluator:</strong> {selectedSheet.evaluatorName}</Typography>
-                <Typography variant="body2"><strong>Approval:</strong> {String((selectedSheet as unknown as Record<string,unknown>).reportStatus || 'Submitted')} · <strong>Forwarding:</strong> {String((selectedSheet as unknown as Record<string,unknown>).forwardedAt || '') ? `Forwarded by ${String((selectedSheet as unknown as Record<string,unknown>).forwardedBy)} on ${formatDateTime(String((selectedSheet as unknown as Record<string,unknown>).forwardedAt))}` : 'Not forwarded'}</Typography>
+                <Typography variant="body2"><strong>Submitted by:</strong> {selectedSheet.submittedBy || selectedSheet.evaluatorName}{mine ? ' · My Submission' : ''}</Typography>
+                <Typography variant="body2"><strong>Status:</strong> {String((selectedSheet as unknown as Record<string,unknown>).reportStatus || 'Submitted')} · <strong>Forwarding:</strong> {String((selectedSheet as unknown as Record<string,unknown>).forwardedAt || '') ? `Forwarded by ${String((selectedSheet as unknown as Record<string,unknown>).forwardedBy)} on ${formatDateTime(String((selectedSheet as unknown as Record<string,unknown>).forwardedAt))}` : 'Not forwarded'}</Typography>
               </Box>
 
               <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto', mb: 2 }}>
@@ -1160,7 +1285,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               )}
 
               <Alert severity="info" sx={{ borderRadius: '8px' }}>
-                This report is preserved exactly as submitted by the evaluator. Administrative approval comments are tracked separately in version history.
+                {mine
+                  ? 'This report is preserved exactly as you submitted it from My Evaluations.'
+                  : 'This report is preserved exactly as submitted by the evaluator. Administrative approval comments are tracked separately in version history.'}
               </Alert>
               <Paper variant="outlined" sx={{ mt: 2, p: 2, borderRadius: '8px' }}>
                 <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>Evaluation History &amp; Feedback History</Typography>
@@ -1171,33 +1298,39 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                 {sheetHistory.actions.map((a,i)=><Typography key={i} variant="body2" sx={{mb:.5}}><strong>{String(a.action)}</strong> · {String(a.userName)} · {formatDateTime(String(a.createdAt))}{a.comments ? ` — ${String(a.comments)}` : ''}</Typography>)}
                 {!sheetHistory.versions.length && <Typography variant="body2" color="text.secondary">No historical versions recorded.</Typography>}
               </Paper>
-              <TextField
-                label="Admin Review Comments"
-                multiline
-                minRows={2}
-                fullWidth
-                value={sheetReviewComment}
-                onChange={(e) => setSheetReviewComment(e.target.value)}
-                placeholder="Required for return or additional information; optional for approval"
-                sx={{ mt: 2 }}
-              />
+              {!mine && (
+                <TextField
+                  label="Admin Review Comments"
+                  multiline
+                  minRows={2}
+                  fullWidth
+                  value={sheetReviewComment}
+                  onChange={(e) => setSheetReviewComment(e.target.value)}
+                  placeholder="Required for return; optional for approval"
+                  sx={{ mt: 2 }}
+                />
+              )}
             </DialogContent>
             <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
               <Button onClick={() => setSelectedSheet(null)}>Close</Button>
               <ExportMenu onExport={(format) => handleSheetExport(displayedSheet, format)} />
-              <Button variant="outlined" color="error" onClick={() => void handleSheetReview(selectedSheet, 'Returned for Correction')}>
-                Return for Correction
-              </Button>
-              <Button variant="outlined" onClick={() => void handleSheetReview(selectedSheet, 'Additional Information Requested')}>
-                Request Information
-              </Button>
-              <Button variant="contained" startIcon={<CheckCircleOutlineIcon fontSize="small" />} onClick={() => void handleSheetReview(selectedSheet, 'Approved')}>
-                Approve Sheet
-              </Button>
-              {String((selectedSheet as unknown as Record<string,unknown>).reportStatus) === 'Approved' && !String((selectedSheet as unknown as Record<string,unknown>).forwardedAt || '') && <Button variant="contained" color="success" onClick={() => requestForwardSheet(selectedSheet)}>Forward to Recruiter</Button>}
+              {!mine && (
+                <>
+                  <Button variant="outlined" color="error" onClick={() => void handleSheetReview(selectedSheet, 'Returned for Correction')}>
+                    Return for Correction
+                  </Button>
+                  <Button variant="contained" startIcon={<CheckCircleOutlineIcon fontSize="small" />} onClick={() => void handleSheetReview(selectedSheet, 'Approved')}>
+                    Approve Sheet
+                  </Button>
+                  {String((selectedSheet as unknown as Record<string,unknown>).reportStatus) === 'Approved' && !String((selectedSheet as unknown as Record<string,unknown>).forwardedAt || '') && (
+                    <Button variant="contained" color="success" onClick={() => requestForwardSheet(selectedSheet)}>Forward to Recruiter</Button>
+                  )}
+                </>
+              )}
             </DialogActions>
           </>
-        )}
+          );
+        })()}
       </Dialog>
 
       <Dialog

@@ -15,11 +15,26 @@ import {
 } from '@mui/material';
 import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
 import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { useAppTheme } from '../../context/ThemeContext';
 import { EvaluatorProfileDto, InterviewDto, ShiftDayName, ShiftMasterRecord } from '../../types';
 
 type ViewMode = 'day' | 'week' | 'month';
-type AvailabilityState = 'Available' | 'Busy' | 'Break' | 'Blocked' | 'Leave' | 'Not Applicable';
+type AvailabilityState = 'Available' | 'Busy' | 'Break' | 'Blocked' | 'Leave' | 'Not Applicable' | 'Past' | 'Completed';
+export type AvailabilityGridSelection = {
+  evaluatorId: string;
+  evaluatorName: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  timezone: string;
+  startIso: string;
+  endIso: string;
+  state: AvailabilityState;
+  detail: string;
+  isPast: boolean;
+  isBreak: boolean;
+};
 interface Props {
   evaluators: EvaluatorProfileDto[];
   interviews: InterviewDto[];
@@ -27,7 +42,21 @@ interface Props {
   fromDate: string;
   toDate: string;
   showShiftMetadata?: boolean;
-  onSelectAvailableSlot?: (slot: { evaluatorId: string; evaluatorName: string; date: string; startTime: string; endTime: string; timezone: string; startIso: string; endIso: string }) => void;
+  /** Slot grid step in minutes (independent of interview duration). Default 60. */
+  slotIntervalMins?: number;
+  /** Include Sunday columns in week view. */
+  includeSunday?: boolean;
+  /** Disable selection and mute slots whose start is already in the past (evaluator TZ). */
+  protectPastSlots?: boolean;
+  /** Allow clicking Break cells (TE Admin may override with confirmation). */
+  allowBreakOverrideSelect?: boolean;
+  /** Prefer each evaluator's weeklyAvailability / breakTimes over Shift Master hours. */
+  preferProfileSchedule?: boolean;
+  /** TE Admin: open compact inline editor for a slot. */
+  enableSlotStatusEdit?: boolean;
+  toolbarExtras?: React.ReactNode;
+  onSelectAvailableSlot?: (slot: AvailabilityGridSelection) => void;
+  onEditSlot?: (slot: AvailabilityGridSelection, anchorEl: HTMLElement) => void;
 }
 interface SlotRow { start: number; end: number; key: string }
 interface ShiftDay { start: string; end: string; timezone: string; enabled: boolean; breaks: Array<{ name: string; start: string; end: string }> }
@@ -60,7 +89,38 @@ function zonedTimeToUtc(date: string, time: string, timezone: string) {
   return guess;
 }
 
-function getShiftDay(evaluator: EvaluatorProfileDto, shifts: ShiftMasterRecord[], weekday: ShiftDayName): ShiftDay {
+function getProfileShiftDay(evaluator: EvaluatorProfileDto, weekday: ShiftDayName): ShiftDay {
+  const weekly = evaluator.weeklyAvailability.find((day) => day.dayOfWeek === weekday);
+  const dayTiming = evaluator.dayTimings?.[weekday];
+  const breaks = (evaluator.breakTimes || [])
+    .filter((item) => {
+      const days = item.days?.length ? item.days : evaluator.workingDays;
+      return !days?.length || days.includes(weekday);
+    })
+    .map((item) => ({
+      name: item.name || item.label || 'Break',
+      start: item.startTime,
+      end: item.endTime,
+    }));
+  return {
+    start: dayTiming?.start || weekly?.startTime || evaluator.workingHoursStart || '09:30',
+    end: dayTiming?.end || weekly?.endTime || evaluator.workingHoursEnd || '18:30',
+    timezone: weekly?.timezone || evaluator.timezone || 'UTC',
+    enabled: dayTiming ? dayTiming.enabled : (weekly?.isAvailable ?? evaluator.workingDays.includes(weekday)),
+    breaks,
+  };
+}
+
+function getShiftDay(
+  evaluator: EvaluatorProfileDto,
+  shifts: ShiftMasterRecord[],
+  weekday: ShiftDayName,
+  preferProfileSchedule = false
+): ShiftDay {
+  if (preferProfileSchedule) {
+    return getProfileShiftDay(evaluator, weekday);
+  }
+
   const assigned = shifts.find((shift) => shift.id === evaluator.shiftId || shift.id === evaluator.workingShift || shift.name === evaluator.shiftName || shift.name === evaluator.workingShift);
   if (assigned) {
     const hours = assigned.days[weekday];
@@ -75,23 +135,16 @@ function getShiftDay(evaluator: EvaluatorProfileDto, shifts: ShiftMasterRecord[]
 
   // Legacy evaluator schedule fields are the available frontend fallback for profiles
   // that have not been assigned a Shift Master record.
-  const weekly = evaluator.weeklyAvailability.find((day) => day.dayOfWeek === weekday);
-  const legacyBreaks = evaluator.breakTimes.map((item) => ({ name: item.label || 'Break', start: item.startTime, end: item.endTime }));
-  return {
-    start: weekly?.startTime || evaluator.workingHoursStart || '09:30',
-    end: weekly?.endTime || evaluator.workingHoursEnd || '18:30',
-    timezone: weekly?.timezone || evaluator.timezone || 'UTC',
-    enabled: weekly?.isAvailable ?? evaluator.workingDays.includes(weekday),
-    breaks: legacyBreaks,
-  };
+  return getProfileShiftDay(evaluator, weekday);
 }
 
-function makeSlots(shift: ShiftDay): SlotRow[] {
+function makeSlots(shift: ShiftDay, intervalMins = 60): SlotRow[] {
+  const step = Math.max(15, intervalMins || 60);
   const start = minutesOf(shift.start);
   const end = minutesOf(shift.end);
   const slots: SlotRow[] = [];
-  for (let minute = start; minute + 60 <= end; minute += 60) {
-    slots.push({ start: minute, end: minute + 60, key: `${minute}` });
+  for (let minute = start; minute + step <= end; minute += step) {
+    slots.push({ start: minute, end: minute + step, key: `${minute}-${step}` });
   }
   return slots;
 }
@@ -102,10 +155,28 @@ const STATUS_STYLE: Record<AvailabilityState, { bg: string; color: string; borde
   Break: { bg: 'var(--color-pending-soft)', color: 'var(--color-pending-text)', border: 'var(--color-pending-border)' },
   Blocked: { bg: 'var(--color-neutral-soft)', color: 'var(--color-text-secondary)', border: 'var(--color-neutral-border)' },
   Leave: { bg: 'var(--color-primary-soft-bg)', color: 'var(--color-primary)', border: 'var(--color-primary-soft-border)' },
+  Past: { bg: 'color-mix(in srgb, var(--color-bg-subtle) 88%, #94a3b8)', color: 'var(--color-text-muted)', border: 'var(--color-border-subtle)' },
+  Completed: { bg: 'color-mix(in srgb, var(--color-neutral-soft) 80%, #cbd5e1)', color: 'var(--color-text-secondary)', border: 'var(--color-neutral-border)' },
   'Not Applicable': { bg: 'var(--color-bg-subtle)', color: 'var(--color-text-muted)', border: 'var(--color-border-subtle)' },
 };
 
-export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, interviews, shifts, fromDate, toDate, showShiftMetadata = true, onSelectAvailableSlot }) => {
+export const RecruiterAvailabilityGrid: React.FC<Props> = ({
+  evaluators,
+  interviews,
+  shifts,
+  fromDate,
+  toDate,
+  showShiftMetadata = true,
+  slotIntervalMins = 60,
+  includeSunday = false,
+  protectPastSlots = false,
+  allowBreakOverrideSelect = false,
+  preferProfileSchedule = false,
+  enableSlotStatusEdit = false,
+  toolbarExtras,
+  onSelectAvailableSlot,
+  onEditSlot,
+}) => {
   const { tokens } = useAppTheme();
   const [view, setView] = useState<ViewMode>('day');
   const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()));
@@ -123,8 +194,8 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
   const weekDays = useMemo(() => {
     const day = dateAtNoon(selectedDate).getDay();
     const monday = addDays(selectedDate, day === 0 ? -6 : 1 - day);
-    return Array.from({ length: 6 }, (_, index) => addDays(monday, index)).filter(dateAllowed);
-  }, [selectedDate, fromDate, toDate]);
+    return Array.from({ length: includeSunday ? 7 : 6 }, (_, index) => addDays(monday, index)).filter(dateAllowed);
+  }, [selectedDate, fromDate, toDate, includeSunday]);
   const monthDays = useMemo(() => {
     const year = displayMonth.getFullYear();
     const month = displayMonth.getMonth();
@@ -139,20 +210,36 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
 
   const evaluatorsWithShifts = useMemo(() => evaluators, [evaluators]);
 
-  const stateFor = (evaluator: EvaluatorProfileDto, key: string, slot: SlotRow): { state: AvailabilityState; detail: string } => {
-    if (!evaluator.active || evaluator.profileStatus === 'Inactive') return { state: 'Not Applicable', detail: 'Evaluator profile is inactive.' };
+  const stateFor = (
+    evaluator: EvaluatorProfileDto,
+    key: string,
+    slot: SlotRow
+  ): { state: AvailabilityState; detail: string; isPast: boolean; lockedByInterview: boolean } => {
+    if (!evaluator.active || evaluator.profileStatus === 'Inactive') {
+      return { state: 'Not Applicable', detail: 'Evaluator profile is inactive.', isPast: false, lockedByInterview: false };
+    }
     const weekday = DAY_NAMES[dateAtNoon(key).getDay()];
-    const shift = getShiftDay(evaluator, shifts, weekday);
+    const shift = getShiftDay(evaluator, shifts, weekday, preferProfileSchedule);
     const zone = shift.timezone;
     const slotStart = slot.start;
     const slotEnd = slot.end;
-    if (!shift.enabled || slotStart < minutesOf(shift.start) || slotEnd > minutesOf(shift.end)) return { state: 'Not Applicable', detail: 'Outside the assigned working schedule.' };
-
-    const breakMatch = shift.breaks.find((item) => overlap(slotStart, slotEnd, minutesOf(item.start), minutesOf(item.end)));
-    if (breakMatch) return { state: 'Break', detail: `${breakMatch.name}: ${breakMatch.start}–${breakMatch.end} (${zone}).` };
-
     const slotStartUtc = zonedTimeToUtc(key, timeOf(slotStart), zone);
     const slotEndUtc = zonedTimeToUtc(key, timeOf(slotEnd), zone);
+    const isPast = protectPastSlots && slotStartUtc < Date.now();
+
+    if (!shift.enabled || slotStart < minutesOf(shift.start) || slotEnd > minutesOf(shift.end)) {
+      return {
+        state: isPast ? 'Past' : 'Not Applicable',
+        detail: isPast ? 'Past time slots cannot be edited.' : 'Outside the assigned working schedule.',
+        isPast,
+        lockedByInterview: false,
+      };
+    }
+
+    if (isPast) {
+      return { state: 'Past', detail: 'Past time slots cannot be edited.', isPast: true, lockedByInterview: false };
+    }
+
     const availability = evaluator.slots || [];
     const recurringInterval = (item: EvaluatorProfileDto['slots'][number]) => {
       const itemZone = item.timezone || zone;
@@ -197,11 +284,65 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
     const fullyInsideOpenWindow = coveredUntil >= slotEndUtc;
 
     const leave = availability.find((item) => ['leave', 'holiday'].includes(item.slotType) && slotMatches(item));
-    if (leave) return { state: 'Leave', detail: `${leave.title || 'Leave'}${leave.reason ? `: ${leave.reason}` : ''}.` };
-    const blocked = availability.find((item) => item.slotType === 'unavailable' && slotMatches(item));
-    if (blocked) return { state: 'Busy', detail: `${blocked.title || 'Unavailable'}${blocked.reason ? `: ${blocked.reason}` : ''}.` };
+    if (leave) {
+      return {
+        state: 'Leave',
+        detail: `${leave.title || 'Leave'}${leave.reason ? `: ${leave.reason}` : ''}.`,
+        isPast: false,
+        lockedByInterview: false,
+      };
+    }
+
+    const breakOverride = availability.find((item) => {
+      if (item.slotType !== 'unavailable' || !slotMatches(item)) return false;
+      const label = `${item.title || ''} ${item.reason || ''}`.toLowerCase();
+      return label.includes('break');
+    });
+    if (breakOverride) {
+      return {
+        state: 'Break',
+        detail: `${breakOverride.title || 'Break'}${breakOverride.reason ? `: ${breakOverride.reason}` : ''}.`,
+        isPast: false,
+        lockedByInterview: false,
+      };
+    }
+
+    const availableOverride = availability.find(
+      (item) => item.slotType === 'available' && item.recurring !== 'weekly' && slotMatches(item)
+    );
+
+    const breakMatch = shift.breaks.find((item) => overlap(slotStart, slotEnd, minutesOf(item.start), minutesOf(item.end)));
+    if (breakMatch && !availableOverride) {
+      return {
+        state: 'Break',
+        detail: `${breakMatch.name}: ${breakMatch.start}–${breakMatch.end} (${zone}).`,
+        isPast: false,
+        lockedByInterview: false,
+      };
+    }
+
+    const blocked = availability.find((item) => {
+      if (item.slotType !== 'unavailable' || !slotMatches(item)) return false;
+      const label = `${item.title || ''} ${item.reason || ''}`.toLowerCase();
+      return !label.includes('break');
+    });
+    if (blocked) {
+      return {
+        state: 'Busy',
+        detail: `${blocked.title || 'Unavailable'}${blocked.reason ? `: ${blocked.reason}` : ''}.`,
+        isPast: false,
+        lockedByInterview: false,
+      };
+    }
     const reserved = availability.find((item) => item.slotType === 'booked' && slotMatches(item));
-    if (reserved) return { state: 'Busy', detail: `${reserved.title || 'Reserved evaluation slot'}.` };
+    if (reserved) {
+      return {
+        state: 'Busy',
+        detail: `${reserved.title || 'Reserved evaluation slot'}.`,
+        isPast: false,
+        lockedByInterview: true,
+      };
+    }
 
     const booking = interviews.find((item) => {
       if (item.evaluatorId !== evaluator.id || !item.scheduledStart || item.status === 'Cancelled') return false;
@@ -209,23 +350,55 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
       const end = new Date(item.bufferEnd || item.scheduledEnd || (start + (item.durationMins || 60) * 60_000)).getTime();
       return overlap(slotStartUtc, slotEndUtc, start, end);
     });
-    if (booking) return { state: 'Busy', detail: `${booking.candidateName} · ${booking.appliedPosition} · ${booking.status}.` };
+    if (booking) {
+      const completed = ['Completed', 'Approved', 'Report Generated'].includes(String(booking.status || ''));
+      const ongoing = slotStartUtc <= Date.now() && Date.now() < new Date(booking.scheduledEnd || booking.scheduledStart!).getTime();
+      if (completed) {
+        return {
+          state: 'Completed',
+          detail: `${booking.candidateName} · ${booking.appliedPosition} · ${booking.status}.`,
+          isPast: false,
+          lockedByInterview: true,
+        };
+      }
+      return {
+        state: 'Busy',
+        detail: `${booking.candidateName} · ${booking.appliedPosition} · ${booking.status}${ongoing ? ' (ongoing)' : ''}.`,
+        isPast: false,
+        lockedByInterview: true,
+      };
+    }
 
-    if (openWindows.length && !fullyInsideOpenWindow) {
-      return { state: 'Not Applicable', detail: 'This full hour is outside the evaluator’s open availability windows.' };
+    if (openWindows.length && !fullyInsideOpenWindow && !availableOverride) {
+      return {
+        state: 'Not Applicable',
+        detail: `This ${slotIntervalMins}-minute slot is outside the evaluator’s open availability windows.`,
+        isPast: false,
+        lockedByInterview: false,
+      };
     }
-    if (evaluator.availabilityStatus === 'Unavailable') {
-      return { state: 'Busy', detail: 'Evaluator is marked unavailable.' };
+    if (evaluator.availabilityStatus === 'Unavailable' && !availableOverride) {
+      return { state: 'Busy', detail: 'Evaluator is marked unavailable.', isPast: false, lockedByInterview: false };
     }
-    if (evaluator.availabilityStatus === 'Busy') return { state: 'Busy', detail: 'Evaluator is marked busy.' };
-    return { state: 'Available', detail: 'Available for the full one-hour slot.' };
+    if (evaluator.availabilityStatus === 'Busy' && !availableOverride) {
+      return { state: 'Busy', detail: 'Evaluator is marked busy.', isPast: false, lockedByInterview: false };
+    }
+    return {
+      state: 'Available',
+      detail: availableOverride
+        ? `Open window override · ${availableOverride.title || 'Available'}.`
+        : `Available for a ${slotIntervalMins}-minute slot.`,
+      isPast: false,
+      lockedByInterview: false,
+    };
   };
 
   const slotsForDate = (key: string) => {
     const minutes = new Map<number, SlotRow>();
     evaluatorsWithShifts.forEach((evaluator) => {
       const weekday = DAY_NAMES[dateAtNoon(key).getDay()];
-      makeSlots(getShiftDay(evaluator, shifts, weekday)).forEach((slot) => minutes.set(slot.start, slot));
+      makeSlots(getShiftDay(evaluator, shifts, weekday, preferProfileSchedule), slotIntervalMins)
+        .forEach((slot) => minutes.set(slot.start, slot));
     });
     return [...minutes.values()].sort((a, b) => a.start - b.start);
   };
@@ -252,10 +425,6 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
   };
 
   const displayedDates = view === 'day' ? [selectedDate].filter(dateAllowed) : view === 'week' ? weekDays : [];
-  const timezones = [...new Set(evaluatorsWithShifts.map((evaluator) => {
-    const shift = getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(selectedDate).getDay()]);
-    return shift.timezone;
-  }))];
   const heading = view === 'month'
     ? new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(displayMonth)
     : view === 'week'
@@ -271,54 +440,117 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
             <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
               <TableCell sx={{ fontWeight: 700, position: 'sticky', left: 0, backgroundColor: 'var(--color-bg-subtle)', zIndex: 2, minWidth: 150 }}>Local time</TableCell>
               {evaluatorsWithShifts.map((evaluator, index) => {
-                const zone = getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(key).getDay()]).timezone;
+                const zone = getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(key).getDay()], preferProfileSchedule).timezone;
                 const assignedShift = shifts.find((shift) => shift.id === evaluator.shiftId || shift.id === evaluator.workingShift || shift.name === evaluator.shiftName || shift.name === evaluator.workingShift);
                 return <TableCell key={evaluator.id} align="center" sx={{ minWidth: 150, fontWeight: 700, whiteSpace: 'nowrap' }}>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>Slot {index + 1}</Typography>
-                  {showShiftMetadata && (
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', whiteSpace: 'normal' }}>
-                      {assignedShift ? `${assignedShift.name} (${assignedShift.code}) · ${assignedShift.market} · ${zone}${assignedShift.active ? '' : ' · Inactive'}` : `Profile schedule · ${zone}`}
-                    </Typography>
-                  )}
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{evaluator.name}</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    {preferProfileSchedule ? `Profile · ${zone}` : showShiftMetadata
+                      ? (assignedShift ? `${assignedShift.name} · ${zone}` : `Profile · ${zone}`)
+                      : `Slot ${index + 1}`}
+                  </Typography>
                 </TableCell>;
               })}
             </TableRow>
           </TableHead>
           <TableBody>
-            {rows.length === 0 ? <TableRow><TableCell colSpan={evaluatorsWithShifts.length + 1} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>No full one-hour shift slots for this date.</TableCell></TableRow> : rows.map((slot) => (
+            {rows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={evaluatorsWithShifts.length + 1} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
+                  No {slotIntervalMins}-minute shift slots for this date.
+                </TableCell>
+              </TableRow>
+            ) : rows.map((slot) => (
               <TableRow key={slot.key} hover>
                 <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap', position: 'sticky', left: 0, backgroundColor: 'var(--color-bg-card)', zIndex: 1 }}>
                   {`${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, 0, 1, Math.floor(slot.start / 60), slot.start % 60)))} – ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, 0, 1, Math.floor(slot.end / 60), slot.end % 60)))}`}
                 </TableCell>
                 {evaluatorsWithShifts.map((evaluator) => {
-                  const evaluatorSlots = makeSlots(getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(key).getDay()]));
+                  const shift = getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(key).getDay()], preferProfileSchedule);
+                  const evaluatorSlots = makeSlots(shift, slotIntervalMins);
                   const alignedSlot = evaluatorSlots.find((item) => item.start === slot.start);
-                  const result = alignedSlot ? stateFor(evaluator, key, alignedSlot) : { state: 'Not Applicable' as const, detail: 'This evaluator has no full one-hour slot at this local time.' };
+                  const result = alignedSlot
+                    ? stateFor(evaluator, key, alignedSlot)
+                    : {
+                        state: 'Not Applicable' as const,
+                        detail: `No ${slotIntervalMins}-minute slot at this local time.`,
+                        isPast: false,
+                        lockedByInterview: false,
+                      };
                   const style = STATUS_STYLE[result.state];
-                  const shift = getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(key).getDay()]);
-                  const selectable = result.state === 'Available' && Boolean(onSelectAvailableSlot) && Boolean(alignedSlot);
-                  return <TableCell key={evaluator.id} align="center" sx={{ p: 0.75 }}>
-                    <Tooltip title={`${result.state} · ${result.detail}`} arrow>
-                      <Box
-                        component={selectable ? 'button' : 'div'}
-                        type={selectable ? 'button' : undefined}
-                        onClick={selectable && alignedSlot ? () => onSelectAvailableSlot?.({
-                          evaluatorId: evaluator.id,
-                          evaluatorName: evaluator.name,
-                          date: key,
-                          startTime: timeOf(alignedSlot.start),
-                          endTime: timeOf(alignedSlot.end),
-                          timezone: shift.timezone,
-                          startIso: new Date(zonedTimeToUtc(key, timeOf(alignedSlot.start), shift.timezone)).toISOString(),
-                          endIso: new Date(zonedTimeToUtc(key, timeOf(alignedSlot.end), shift.timezone)).toISOString(),
-                        }) : undefined}
-                        aria-label={selectable ? `Select ${evaluator.name}, ${key}, ${timeOf(alignedSlot!.start)} to ${timeOf(alignedSlot!.end)} ${shift.timezone}` : undefined}
-                        sx={{ width: '100%', px: 1, py: 0.75, borderRadius: '8px', border: `1px solid ${style.border}`, backgroundColor: style.bg, color: style.color, fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap', fontFamily: 'inherit', cursor: selectable ? 'pointer' : 'default', '&:hover': selectable ? { filter: 'brightness(0.96)' } : undefined }}
-                      >
-                        {result.state}
-                      </Box>
-                    </Tooltip>
-                  </TableCell>;
+                  const selection: AvailabilityGridSelection | null = alignedSlot
+                    ? {
+                        evaluatorId: evaluator.id,
+                        evaluatorName: evaluator.name,
+                        date: key,
+                        startTime: timeOf(alignedSlot.start),
+                        endTime: timeOf(alignedSlot.end),
+                        timezone: shift.timezone,
+                        startIso: new Date(zonedTimeToUtc(key, timeOf(alignedSlot.start), shift.timezone)).toISOString(),
+                        endIso: new Date(zonedTimeToUtc(key, timeOf(alignedSlot.end), shift.timezone)).toISOString(),
+                        state: result.state,
+                        detail: result.detail,
+                        isPast: result.isPast,
+                        isBreak: result.state === 'Break',
+                      }
+                    : null;
+                  const canOpenEditor = Boolean(enableSlotStatusEdit) && Boolean(selection) && Boolean(onEditSlot);
+                  const canAssign = Boolean(onSelectAvailableSlot)
+                    && Boolean(selection)
+                    && !result.isPast
+                    && !result.lockedByInterview
+                    && (result.state === 'Available' || (result.state === 'Break' && allowBreakOverrideSelect));
+                  const selectable = canOpenEditor || canAssign;
+                  const locked = result.isPast || result.state === 'Past' || result.lockedByInterview || result.state === 'Completed';
+                  const tooltip = result.isPast || result.state === 'Past'
+                    ? 'Past time slots cannot be edited'
+                    : result.lockedByInterview || result.state === 'Completed'
+                      ? 'Confirmed or ongoing interviews cannot be edited here'
+                      : canOpenEditor
+                        ? `${result.state} · ${result.detail} · Click to edit`
+                        : `${result.state} · ${result.detail}`;
+                  return (
+                    <TableCell key={evaluator.id} align="center" sx={{ p: 0.75 }}>
+                      <Tooltip title={tooltip} arrow>
+                        <Box
+                          component={selectable ? 'button' : 'div'}
+                          type={selectable ? 'button' : undefined}
+                          onClick={selectable && selection ? (event) => {
+                            if (canOpenEditor) {
+                              onEditSlot?.(selection, event.currentTarget);
+                              return;
+                            }
+                            onSelectAvailableSlot?.(selection);
+                          } : undefined}
+                          aria-label={selectable ? `Edit ${evaluator.name}, ${key}, ${selection!.startTime} to ${selection!.endTime}` : undefined}
+                          sx={{
+                            width: '100%',
+                            px: 1,
+                            py: 0.75,
+                            borderRadius: '8px',
+                            border: `1px solid ${style.border}`,
+                            backgroundColor: style.bg,
+                            color: style.color,
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            whiteSpace: 'nowrap',
+                            fontFamily: 'inherit',
+                            opacity: locked ? 0.72 : 1,
+                            cursor: selectable ? 'pointer' : 'default',
+                            transition: 'filter 120ms ease',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 0.4,
+                            '&:hover': selectable ? { filter: 'brightness(0.96)' } : undefined,
+                          }}
+                        >
+                          {locked && enableSlotStatusEdit && <LockOutlinedIcon sx={{ fontSize: 12 }} />}
+                          {result.state}
+                        </Box>
+                      </Tooltip>
+                    </TableCell>
+                  );
                 })}
               </TableRow>
             ))}
@@ -334,9 +566,9 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
           <Box>
             <Typography variant="h6" sx={{ fontWeight: 700 }}>Evaluator Availability</Typography>
-            <Typography variant="caption" color="text.secondary">One-hour slots · Times shown in each evaluator’s shift time zone{timezones.length ? ` · ${timezones.join(', ')}` : ''}</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+            {toolbarExtras}
             <Button aria-label={view === 'week' ? 'Previous week' : view === 'month' ? 'Previous month' : 'Previous day'} size="small" variant="outlined" onClick={() => navigateDate(-1)}><ArrowBackIosNewIcon fontSize="inherit" /></Button>
             <Button size="small" variant="outlined" onClick={goToday}>Today</Button>
             <Button aria-label={view === 'week' ? 'Next week' : view === 'month' ? 'Next month' : 'Next day'} size="small" variant="outlined" onClick={() => navigateDate(1)}><ArrowForwardIosIcon fontSize="inherit" /></Button>
@@ -346,7 +578,15 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
         </Box>
 
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
-          {(['Available', 'Busy', 'Break', 'Leave', 'Not Applicable'] as AvailabilityState[]).map((status) => (
+          {([
+            'Available',
+            'Busy',
+            'Break',
+            'Leave',
+            'Completed',
+            ...(protectPastSlots ? (['Past'] as AvailabilityState[]) : []),
+            'Not Applicable',
+          ] as AvailabilityState[]).map((status) => (
             <Chip
               key={status}
               size="small"
@@ -387,6 +627,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({ evaluators, intervi
           </Box>
         )}
       </Paper>
+
     </Box>
   );
 };

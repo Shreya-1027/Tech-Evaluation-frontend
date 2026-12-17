@@ -51,7 +51,11 @@ interface InterviewContext {
 interface AdminInterviewEvaluationPanelProps {
   interview: InterviewContext;
   initialTab?: FormTab;
-  onSubmitted?: () => void;
+  /** When true, only the Feedback Form is shown (Interview Not Completed path). */
+  feedbackOnly?: boolean;
+  incompleteReason?: string | null;
+  /** Called after a non-draft submit. Parent can chain sheet → feedback. */
+  onSubmitted?: (kind: 'sheet' | 'feedback') => void;
 }
 
 interface AdminSheetRecord {
@@ -87,15 +91,17 @@ interface AdminFeedbackRecord {
 export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPanelProps> = ({
   interview,
   initialTab = 'sheet',
+  feedbackOnly = false,
+  incompleteReason = null,
   onSubmitted,
 }) => {
   const { currentUser } = useAuth();
   const { showToast } = useToast();
-  const [formTab, setFormTab] = useState<FormTab>(initialTab);
+  const [formTab, setFormTab] = useState<FormTab>(feedbackOnly ? 'feedback' : initialTab);
 
   useEffect(() => {
-    setFormTab(initialTab);
-  }, [initialTab, interview.interviewId]);
+    setFormTab(feedbackOnly ? 'feedback' : initialTab);
+  }, [initialTab, interview.interviewId, feedbackOnly]);
 
   // —— Evaluation sheet state ——
   const [sheetRecord, setSheetRecord] = useState<AdminSheetRecord | null>(null);
@@ -129,20 +135,27 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
     ? Number((ratedCriteria.reduce((sum, c) => sum + (c.rating ?? 0), 0) / ratedCriteria.length).toFixed(1))
     : 0;
   const completenessCheck = isEvaluationSheetComplete(criteria);
-  const sheetLocked = sheetRecord?.status === 'Submitted' && sheetRecord.reportStatus === 'Approved';
+  // Once submitted, TE Admin forms stay read-only — no edit/overwrite/resubmit.
   const sheetSubmitted = sheetRecord?.status === 'Submitted';
+  const sheetLocked = sheetSubmitted || (sheetRecord?.reportStatus === 'Approved');
 
   const ratingValues = [technicalSkills, problemSolving, communication, relevantExperience, technicalKnowledge];
   const filledRatings = ratingValues.filter((v): v is number => typeof v === 'number' && v > 0);
   const feedbackOverall = filledRatings.length
     ? Number((filledRatings.reduce((sum, v) => sum + v, 0) / filledRatings.length).toFixed(1))
     : 0;
-  const feedbackLocked = Boolean(feedbackRecord?.isLocked || feedbackRecord?.status === 'Approved');
   const feedbackSubmitted = Boolean(
     feedbackRecord &&
       feedbackRecord.status !== 'Draft' &&
       feedbackRecord.status !== 'Report Pending' &&
-      feedbackRecord.submittedAt
+      (Boolean(feedbackRecord.submittedAt) ||
+        feedbackRecord.status === 'Submitted' ||
+        feedbackRecord.status === 'Feedback Submitted' ||
+        feedbackRecord.status === 'Pending Review')
+  );
+  // Once submitted, TE Admin feedback stays read-only — no edit/overwrite/resubmit.
+  const feedbackLocked = Boolean(
+    feedbackSubmitted || feedbackRecord?.isLocked || feedbackRecord?.status === 'Approved'
   );
 
   const resetBlankSheet = useCallback(() => {
@@ -272,7 +285,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
   };
 
   const handleSaveSheet = async (asDraft: boolean) => {
-    if (sheetLocked) return;
+    if (sheetLocked || sheetSubmitted) return;
     if (!asDraft && !completenessCheck.complete) {
       showToast(completenessCheck.error || 'Complete Criterion, Rating (1–5), and Remarks before submitting.', 'error');
       return;
@@ -281,6 +294,15 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
     try {
       await feedbackApi.submitSheet(interview.interviewId, {
         status: asDraft ? 'Draft' : 'Submitted',
+        submissionSource: 'ADMIN',
+        submittedBy: currentUser?.name || 'Technical Evaluator Admin',
+        evaluatorId: currentUser?.evaluatorId || 'EV-ADMIN',
+        evaluatorName: currentUser?.name || 'Technical Evaluator Admin',
+        candidateName: interview.candidateName,
+        clientName: interview.clientName,
+        skills: interview.requiredSkills || [],
+        evaluationDate: interview.scheduledStart || interview.requestedAt || new Date().toISOString(),
+        overallRating: sheetOverall,
         criteria,
         images: images.map((image) => ({ name: image.name, type: image.type })),
         finalRecommendation: conclusion,
@@ -292,10 +314,10 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
       showToast(
         asDraft
           ? 'Admin evaluation sheet saved as draft'
-          : 'Admin evaluation sheet submitted — available in Evaluation Sheet Review & Approval',
+          : 'Evaluation Sheet submitted. Feedback is still required before you can send for review.',
         asDraft ? 'info' : 'success'
       );
-      if (!asDraft) onSubmitted?.();
+      if (!asDraft) onSubmitted?.('sheet');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save evaluation sheet', 'error');
     } finally {
@@ -320,6 +342,13 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
 
   const feedbackPayload = useMemo(
     () => ({
+      submissionSource: 'ADMIN',
+      submittedBy: currentUser?.name || 'Technical Evaluator Admin',
+      evaluatorId: currentUser?.evaluatorId || 'EV-ADMIN',
+      evaluatorName: currentUser?.name || 'Technical Evaluator Admin',
+      candidateName: interview.candidateName,
+      clientName: interview.clientName,
+      appliedPosition: interview.appliedPosition,
       ratings: [
         { skillName: 'Technical Skills', rating: Number(technicalSkills) },
         { skillName: 'Problem-Solving Skills', rating: Number(problemSolving) },
@@ -336,10 +365,15 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
     }),
     [
       communication,
+      currentUser?.evaluatorId,
+      currentUser?.name,
       fbAreas,
       fbComments,
       fbStrengths,
       feedbackOverall,
+      interview.appliedPosition,
+      interview.candidateName,
+      interview.clientName,
       problemSolving,
       recommendation,
       relevantExperience,
@@ -364,7 +398,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
   };
 
   const handleSubmitFeedback = async () => {
-    if (feedbackLocked) return;
+    if (feedbackLocked || feedbackSubmitted) return;
     if (!requireFeedbackComplete()) return;
     if (!fbStrengths.trim() || !fbAreas.trim()) {
       setFbError('Please provide both Strengths and Areas of Improvement before submitting.');
@@ -375,8 +409,11 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
       await feedbackApi.submit(interview.interviewId, feedbackPayload);
       setConfirmOpen(false);
       await loadAdminRecords();
-      showToast('Admin feedback submitted — available in Evaluator Feedback review', 'success');
-      onSubmitted?.();
+      showToast(
+        'Feedback submitted. Use Send to Evaluation Review & Approval in Completed when ready.',
+        'success'
+      );
+      onSubmitted?.('feedback');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to submit feedback', 'error');
     } finally {
@@ -401,10 +438,6 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
         <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
           Admin Evaluation Forms
         </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-          Complete your independent Technical Evaluation Sheet and Evaluator Feedback Form in this interview workspace.
-          Evaluator submissions are never copied into these forms.
-        </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.25 }}>
           <StatusBadge status={sheetSubmitted ? sheetRecord?.reportStatus || 'Submitted' : sheetRecord?.status === 'Draft' ? 'Draft' : 'Pending'} />
           <Typography variant="caption" color="text.secondary">
@@ -421,40 +454,52 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
         </Box>
       </Box>
 
-      <Box sx={{ px: 1.25, pt: 1.25 }}>
-        <Tabs
-          value={formTab}
-          onChange={(_, value) => setFormTab(value as FormTab)}
-          variant="scrollable"
-          scrollButtons="auto"
-          sx={{
-            minHeight: 44,
-            '& .MuiTabs-indicator': { display: 'none' },
-            '& .MuiTab-root': {
-              minHeight: 40,
-              px: 2,
-              borderRadius: '8px',
-              textTransform: 'none',
-              fontWeight: 700,
-              color: 'var(--color-text-secondary)',
-            },
-            '& .Mui-selected': {
-              color: '#FFFFFF !important',
-              backgroundColor: 'var(--color-primary)',
-            },
-          }}
-        >
-          <Tab value="sheet" icon={<TableChartOutlinedIcon fontSize="small" />} iconPosition="start" label="Technical Evaluation Sheet" />
-          <Tab value="feedback" icon={<RateReviewOutlinedIcon fontSize="small" />} iconPosition="start" label="Evaluator Feedback Form" />
-        </Tabs>
-      </Box>
+      {!feedbackOnly && (
+        <Box sx={{ px: 1.25, pt: 1.25 }}>
+          <Tabs
+            value={formTab}
+            onChange={(_, value) => setFormTab(value as FormTab)}
+            variant="scrollable"
+            scrollButtons="auto"
+            sx={{
+              minHeight: 44,
+              '& .MuiTabs-indicator': { display: 'none' },
+              '& .MuiTab-root': {
+                minHeight: 40,
+                px: 2,
+                borderRadius: '8px',
+                textTransform: 'none',
+                fontWeight: 700,
+                color: 'var(--color-text-secondary)',
+              },
+              '& .Mui-selected': {
+                color: '#FFFFFF !important',
+                backgroundColor: 'var(--color-primary)',
+              },
+            }}
+          >
+            <Tab value="sheet" icon={<TableChartOutlinedIcon fontSize="small" />} iconPosition="start" label="Technical Evaluation Sheet" />
+            <Tab value="feedback" icon={<RateReviewOutlinedIcon fontSize="small" />} iconPosition="start" label="Evaluator Feedback Form" />
+          </Tabs>
+        </Box>
+      )}
 
       <Box sx={{ p: 2 }}>
+        {feedbackOnly && (
+          <Alert severity="warning" sx={{ mb: 1.5, borderRadius: '10px' }}>
+            Interview Not Completed — Technical Evaluation Sheet is not required. Submit Feedback with the reason.
+            {incompleteReason ? (
+              <Typography variant="body2" sx={{ mt: 0.75, fontWeight: 700 }}>
+                Reason: {incompleteReason}
+              </Typography>
+            ) : null}
+          </Alert>
+        )}
         <Box sx={{ mb: 2, p: 1.75, borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-success-soft)' }}>
           <Typography variant="body2"><strong>Candidate:</strong> {interview.candidateName}</Typography>
           <Typography variant="body2"><strong>Position:</strong> {interview.appliedPosition}</Typography>
           <Typography variant="body2"><strong>Client:</strong> <ClientName name={interview.clientName} /></Typography>
-          <Typography variant="body2"><strong>Skills:</strong> {interview.requiredSkills.join(', ') || '—'}</Typography>
+          <Typography variant="body2"><strong>Skills:</strong> {(interview.requiredSkills || []).join(', ') || '—'}</Typography>
           <Typography variant="body2"><strong>Interview / Evaluation Date:</strong> {evaluationDate || '—'}</Typography>
           <Typography variant="body2"><strong>Interview ID:</strong> {interview.interviewId}</Typography>
         </Box>

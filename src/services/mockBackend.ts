@@ -5,6 +5,7 @@
  */
 import workspace from '../mock-data/workspace.json';
 import directory from '../mock-data/directory.json';
+import { getAccountCollection } from './accountDataStore';
 import { buildMatchingRecommendationsPayload } from './matchingEngine';
 
 export const IS_FRONTEND_MOCK_LAYER = true;
@@ -58,6 +59,14 @@ function toSessionUser(user: DirectoryUser) {
 }
 
 function collectionFromWorkspace(family: string): Array<Record<string, unknown>> {
+  // Prefer the active account's mutated collections so derived endpoints (workload, reports, etc.)
+  // stay connected to assignment / availability / interview actions.
+  try {
+    const live = getAccountCollection(family);
+    if (live) return clone(live);
+  } catch {
+    // Fall back to static workspace seed when account store is unavailable.
+  }
   const snapshot = workspaceSnapshots[`/${family}`] as Record<string, unknown> | undefined;
   const key = family === 'feedback' ? 'feedback' : family;
   const rows = snapshot?.[key];
@@ -236,8 +245,7 @@ function buildDailyWorkload(path: string) {
   const evaluatorFilter = params.get('evaluatorId') || '';
   const statusFilter = params.get('status') || '';
   const clientFilter = params.get('clientId') || '';
-  const jobRoleFilter = (params.get('jobRole') || '').toLowerCase();
-  const skillFilter = (params.get('skill') || '').toLowerCase();
+  const jobIdFilter = (params.get('jobId') || '').toLowerCase();
   const searchFilter = (params.get('search') || '').toLowerCase();
 
   const today = new Date();
@@ -282,9 +290,10 @@ function buildDailyWorkload(path: string) {
     if (evaluatorFilter && String(item.evaluatorId || '') !== evaluatorFilter) return false;
     if (statusFilter && String(item.status || '') !== statusFilter) return false;
     if (clientFilter && String(item.clientId || '') !== clientFilter) return false;
-    if (jobRoleFilter) {
-      const role = String(item.appliedPosition || item.jobRole || '').toLowerCase();
-      if (!role.includes(jobRoleFilter)) return false;
+    if (jobIdFilter) {
+      const candidate = candidates.find((row) => String(row.id || '') === String(item.candidateId || ''));
+      const jobId = String(item.jobId || candidate?.jobId || '').toLowerCase();
+      if (!jobId.includes(jobIdFilter)) return false;
     }
     if (searchFilter) {
       const haystack = `${item.candidateName || ''} ${item.evaluatorName || ''} ${item.employeeId || ''}`.toLowerCase();
@@ -328,9 +337,6 @@ function buildDailyWorkload(path: string) {
           ? (evaluator.primarySkills as unknown[]).map(String).slice(0, 4)
           : [];
 
-      if (skillFilter && !primarySkills.some((skill) => skill.toLowerCase().includes(skillFilter))) {
-        return null;
-      }
       if (searchFilter) {
         const haystack = `${evaluator.name || ''} ${evaluator.employeeId || ''}`.toLowerCase();
         const hasCandidateMatch = scheduleSource.some((item) =>
@@ -423,6 +429,122 @@ function buildAssignmentHistory() {
   return { history: interviews, assignments: interviews };
 }
 
+function buildLiveCalendar(path: string) {
+  const params = new URLSearchParams(path.includes('?') ? path.split('?')[1] : '');
+  const evaluatorFilter = params.get('evaluatorId') || '';
+  const clientFilter = params.get('clientId') || '';
+  const statusFilter = params.get('status') || '';
+  const skillFilter = (params.get('skill') || '').toLowerCase();
+  const availabilityFilter = params.get('availabilityStatus') || '';
+
+  const seed = clone(workspaceSnapshots['/calendar'] || { scope: 'admin', evaluatorId: null, events: [], evaluators: [] }) as {
+    scope?: string;
+    evaluatorId?: string | null;
+    events?: Array<Record<string, unknown>>;
+    evaluators?: Array<Record<string, unknown>>;
+  };
+
+  const interviews = collectionFromWorkspace('interviews');
+  const evaluators = collectionFromWorkspace('evaluators');
+
+  const nonInterviewEvents = (seed.events || []).filter((event) => String(event.eventType || '') !== 'interview');
+
+  const interviewEvents = interviews
+    .filter((item) => item.scheduledStart && String(item.status || '') !== 'Cancelled')
+    .map((item) => {
+      const evaluator = evaluators.find((row) => String(row.id || '') === String(item.evaluatorId || ''));
+      const start = String(item.scheduledStart);
+      const end =
+        String(item.scheduledEnd || '') ||
+        new Date(Date.parse(start) + Number(item.durationMins || 60) * 60_000).toISOString();
+      return {
+        id: `CAL-${item.id}-INT`,
+        interviewId: item.id,
+        evaluatorId: item.evaluatorId || null,
+        evaluatorName: item.evaluatorName || evaluator?.name || '',
+        evaluatorAvailabilityStatus: evaluator?.availabilityStatus || 'Available',
+        evaluatorTimezone: item.timezone || evaluator?.timezone || 'Asia/Kolkata',
+        clientId: item.clientId || null,
+        clientName: item.clientName || '',
+        candidateId: item.candidateId || null,
+        candidateName: item.candidateName || null,
+        candidateEmail: item.candidateEmail || null,
+        candidatePhone: item.candidatePhone || null,
+        appliedPosition: item.appliedPosition || null,
+        durationMins: item.durationMins || 60,
+        requiredSkills: Array.isArray(item.requiredSkills) ? item.requiredSkills : [],
+        jobDescription: item.jobDescription || '',
+        resumeName: item.resumeName || '',
+        resumeText: item.resumeText || '',
+        instructions: item.instructions || '',
+        title: `${item.candidateName || 'Candidate'} — ${item.clientName || 'Client'}`,
+        eventType: 'interview',
+        start,
+        end,
+        status: item.status || 'Scheduled',
+        meetingPlatform: item.meetingPlatform || null,
+        meetingLink: item.meetingLink || null,
+        recruiterInviteLink: item.recruiterInviteLink || item.meetingLink || null,
+        inviteSentBy: item.inviteSentBy || null,
+        inviteForwardedBy: item.inviteForwardedBy || null,
+        completionOutcome: item.completionOutcome || null,
+        candidateDecision: item.candidateDecision || null,
+        incompleteReason: item.incompleteReason || null,
+        swapRequest: item.swapRequest || null,
+      };
+    });
+
+  let events = [...nonInterviewEvents, ...interviewEvents];
+  if (evaluatorFilter) {
+    events = events.filter((event) => String(event.evaluatorId || '') === evaluatorFilter);
+  }
+  if (clientFilter) {
+    events = events.filter(
+      (event) => String(event.eventType || '') !== 'interview' || String(event.clientId || '') === clientFilter
+    );
+  }
+  if (statusFilter && statusFilter !== 'All') {
+    events = events.filter(
+      (event) => String(event.eventType || '') !== 'interview' || String(event.status || '') === statusFilter
+    );
+  }
+  if (skillFilter) {
+    events = events.filter((event) => {
+      if (String(event.eventType || '') !== 'interview') return true;
+      const skills = Array.isArray(event.requiredSkills) ? event.requiredSkills.map(String) : [];
+      return skills.some((skill) => skill.toLowerCase().includes(skillFilter));
+    });
+  }
+  if (availabilityFilter && availabilityFilter !== 'All') {
+    events = events.filter(
+      (event) => String(event.evaluatorAvailabilityStatus || '') === availabilityFilter
+    );
+  }
+
+  const evaluatorSummaries = evaluators
+    .filter((evaluator) => evaluator.active !== false)
+    .filter((evaluator) => !evaluatorFilter || String(evaluator.id || '') === evaluatorFilter)
+    .map((evaluator) => ({
+      id: evaluator.id,
+      name: evaluator.name,
+      availabilityStatus: evaluator.availabilityStatus || 'Available',
+      workingDays: Array.isArray(evaluator.workingDays) ? evaluator.workingDays : [],
+      workingHoursStart: evaluator.workingHoursStart || '09:30',
+      workingHoursEnd: evaluator.workingHoursEnd || '18:30',
+      shiftId: evaluator.shiftId || null,
+      shiftName: evaluator.shiftName || '',
+      breakTimes: Array.isArray(evaluator.breakTimes) ? evaluator.breakTimes : [],
+      timezone: evaluator.timezone || 'Asia/Kolkata',
+    }));
+
+  return {
+    scope: seed.scope || 'admin',
+    evaluatorId: evaluatorFilter || seed.evaluatorId || null,
+    events,
+    evaluators: evaluatorSummaries,
+  };
+}
+
 function resolveGet(path: string): unknown {
   const full = path.startsWith('/') ? path : `/${path}`;
   const base = cleanPath(full);
@@ -451,6 +573,15 @@ function resolveGet(path: string): unknown {
         },
         evaluators: [],
       };
+    }
+  }
+
+  // Rebuild calendar from live account interviews + seed availability windows.
+  if (base === '/calendar') {
+    try {
+      return buildLiveCalendar(full);
+    } catch (error) {
+      console.error('Failed to build live calendar mock payload', error);
     }
   }
 
@@ -757,6 +888,14 @@ export async function mockHandleRequest(
 
   if (method === 'GET') {
     return mockJson(resolveGet(path));
+  }
+
+  // TE Admin send-to-review must never report success without persisting review rows.
+  if (base.includes('/admin-send-review') && method === 'POST') {
+    return mockError(
+      'Demo account session is not active. Sign in again, then use Send to Evaluation Review & Approval.',
+      409
+    );
   }
 
   // Non-GET without an active accountDataStore session: acknowledge so auth-less calls don't crash.

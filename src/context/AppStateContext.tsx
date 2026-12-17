@@ -648,11 +648,11 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           next.unshift({
             id: iv.id,
             candidateId: iv.candidateId,
-            candidateName: iv.candidateName,
-            candidateEmail: iv.candidateEmail,
-            appliedPosition: iv.appliedPosition,
-            clientId: iv.clientId,
-            clientName: iv.clientName,
+            candidateName: iv.candidateName || 'Candidate',
+            candidateEmail: iv.candidateEmail || '',
+            appliedPosition: iv.appliedPosition || '',
+            clientId: iv.clientId || '',
+            clientName: iv.clientName || '',
             department: iv.department || 'Backend Engineering',
             team: 'Core APIs',
             market: iv.market || 'Domestic',
@@ -660,44 +660,44 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             recruiterName: iv.inviteSentBy || 'Ananya Sharma',
             evaluatorId: iv.evaluatorId || undefined,
             evaluatorName: iv.evaluatorName || undefined,
-            requiredSkills: iv.requiredSkills,
+            requiredSkills: iv.requiredSkills || [],
             status: mappedStatus,
-            requestedAt: iv.requestedAt,
+            requestedAt: iv.requestedAt || new Date().toISOString(),
             scheduledStart: iv.scheduledStart || undefined,
             scheduledEnd: iv.scheduledEnd || undefined,
-            timezone: iv.timezone,
+            timezone: iv.timezone || 'Asia/Kolkata',
             meetingPlatform: iv.meetingPlatform || undefined,
             meetingLink: iv.meetingLink || undefined,
-            instructions: iv.instructions,
-            priority: iv.priority,
+            instructions: iv.instructions || '',
+            priority: iv.priority || 'Standard',
             workflowStepIndex: iv.workflowStepIndex,
           });
         } else {
           const cur = next[idx];
           const updated: EvaluationRecord = {
             ...cur,
-            candidateId: iv.candidateId,
-            candidateName: iv.candidateName,
-            candidateEmail: iv.candidateEmail,
-            appliedPosition: iv.appliedPosition,
-            clientId: iv.clientId,
-            clientName: iv.clientName,
+            candidateId: iv.candidateId || cur.candidateId,
+            candidateName: iv.candidateName || cur.candidateName,
+            candidateEmail: iv.candidateEmail || cur.candidateEmail,
+            appliedPosition: iv.appliedPosition || cur.appliedPosition,
+            clientId: iv.clientId || cur.clientId,
+            clientName: iv.clientName || cur.clientName,
             department: iv.department || cur.department,
             market: iv.market || cur.market,
-            evaluatorId: iv.evaluatorId || undefined,
-            evaluatorName: iv.evaluatorName || undefined,
-            requiredSkills: iv.requiredSkills || cur.requiredSkills,
+            evaluatorId: iv.evaluatorId || cur.evaluatorId || undefined,
+            evaluatorName: iv.evaluatorName || cur.evaluatorName || undefined,
+            requiredSkills: iv.requiredSkills?.length ? iv.requiredSkills : cur.requiredSkills,
             status: iv.status === 'Completed' && ['Feedback Submitted', 'Under Review', 'Approved', 'Returned for Correction', 'Additional Information Requested', 'Report Generated', 'Completed'].includes(cur.status)
               ? cur.status
               : mappedStatus,
             requestedAt: iv.requestedAt || cur.requestedAt,
-            scheduledStart: iv.scheduledStart || undefined,
-            scheduledEnd: iv.scheduledEnd || undefined,
+            scheduledStart: iv.scheduledStart || cur.scheduledStart || undefined,
+            scheduledEnd: iv.scheduledEnd || cur.scheduledEnd || undefined,
             timezone: iv.timezone || cur.timezone,
-            meetingPlatform: iv.meetingPlatform || undefined,
-            meetingLink: iv.meetingLink || undefined,
+            meetingPlatform: iv.meetingPlatform || cur.meetingPlatform || undefined,
+            meetingLink: iv.meetingLink || cur.meetingLink || undefined,
             instructions: iv.instructions || cur.instructions,
-            cancellationReason: iv.cancellationReason || undefined,
+            cancellationReason: iv.cancellationReason || cur.cancellationReason || undefined,
             priority: iv.priority || cur.priority,
             workflowStepIndex: iv.workflowStepIndex || cur.workflowStepIndex,
           };
@@ -718,30 +718,34 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       for (const dto of items) {
         const index = next.findIndex((candidate) => candidate.id === dto.id);
         const old = index >= 0 ? next[index] : undefined;
+        // Mutation payloads can be partial — never wipe existing fields with undefined.
         const mapped: Candidate = {
           id: dto.id,
-          name: dto.name,
-          email: dto.email,
-          phone: dto.phone,
-          skills: [...(dto.primarySkills || []), ...(dto.secondarySkills || [])],
-          experienceYears: dto.requiredExperienceYears || 0,
-          appliedPosition: dto.appliedPosition,
-          clientId: dto.clientId,
-          clientName: dto.clientName,
-          department: dto.department,
-          team: dto.team,
-          market: dto.market,
+          name: dto.name || old?.name || '',
+          email: dto.email || old?.email || '',
+          phone: dto.phone || old?.phone || '',
+          skills: [
+            ...(dto.primarySkills || old?.skills || []),
+            ...(dto.secondarySkills || []),
+          ].filter(Boolean),
+          experienceYears: dto.requiredExperienceYears || old?.experienceYears || 0,
+          appliedPosition: dto.appliedPosition || old?.appliedPosition || '',
+          clientId: dto.clientId || old?.clientId || '',
+          clientName: dto.clientName || old?.clientName || '',
+          department: dto.department || old?.department || '',
+          team: dto.team || old?.team || '',
+          market: dto.market || old?.market || 'Domestic',
           recruiterId: currentUser?.id || old?.recruiterId || '',
           recruiterName: dto.recruiterName || currentUser?.name || old?.recruiterName || '',
-          evaluationStatus: dto.evaluationStatus as Candidate['evaluationStatus'],
-          createdDate: dto.createdDate,
-          currentCompany: dto.currentCompany,
-          noticePeriod: dto.noticePeriod,
+          evaluationStatus: (dto.evaluationStatus || old?.evaluationStatus || 'Draft') as Candidate['evaluationStatus'],
+          createdDate: dto.createdDate || old?.createdDate || new Date().toISOString(),
+          currentCompany: dto.currentCompany || old?.currentCompany || '',
+          noticePeriod: dto.noticePeriod || old?.noticePeriod || '',
           location: dto.location || old?.location || '',
-          summary: dto.summary || '',
+          summary: dto.summary || old?.summary || '',
           documents: old?.documents || (dto.resumeName ? [{
             id: `${dto.id}-resume`, name: dto.resumeName, type: 'Resume', size: '—',
-            uploadedAt: dto.createdDate, uploadedBy: dto.recruiterName || 'Recruiter',
+            uploadedAt: dto.createdDate || old?.createdDate || new Date().toISOString(), uploadedBy: dto.recruiterName || 'Recruiter',
           }] : []),
         };
         if (index >= 0) next[index] = { ...old, ...mapped };
@@ -813,8 +817,14 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         snapshot?: Record<string, unknown>;
         entity?: Record<string, unknown>;
         entityId?: string;
+        action?: string;
+        method?: string;
       }>).detail;
       if (!detail) return;
+      // Demo reset clears account localStorage; a full page reload usually follows from the TE Admin menu.
+      if (detail.family === 'account' && (detail.action === 'reset-demo-data' || detail.method === 'RESET')) {
+        return;
+      }
       if (detail.family === 'candidates') {
         if (Array.isArray(detail.snapshot?.candidates)) syncBackendCandidates(detail.snapshot.candidates as CandidateDto[]);
         else if (detail.entity) syncBackendCandidates([detail.entity as unknown as CandidateDto]);

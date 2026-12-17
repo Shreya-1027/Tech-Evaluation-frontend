@@ -34,6 +34,7 @@ import { CandidateInterviewDetails } from '../../components/CandidateInterviewDe
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { StatusBadge } from '../../components/StatusBadge';
 import { calendarApi, clientsApi, evaluatorsApi, interviewsApi } from '../../services/apiClient';
+import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { ThemePaletteTokens } from '../../theme/theme';
 import {
   CalendarEventDto,
@@ -674,6 +675,10 @@ export const SchedulingCalendarPage: React.FC = () => {
       window.removeEventListener('sylvaeval-shifts-updated', refresh);
     };
   }, [loadCalendar]);
+
+  useTeAdminAccountSync(() => {
+    void loadCalendar();
+  }, isEvaluatorAdmin);
 
   const calendarEvents = useMemo(() => {
     const interviewDayKeys = new Set(

@@ -41,8 +41,9 @@ import { PageTransition } from '../../components/PageTransition';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { FileUploadField } from '../../components/FileUploadField';
 import { candidatesApi, clientsApi, interviewsApi, matchingApi } from '../../services/apiClient';
+import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { CandidateDto, ClientDto, EvaluatorRecommendationDto, InterviewDto, MarketType, UserRole } from '../../types';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime, toTeAdminCandidateStatus } from '../../utils/formatters';
 import { exportRows } from '../../utils/exportData';
 import { getCandidateJobDescription, saveCandidateJobDescription } from './candidateDocumentStorage';
 import { TeAdminCandidateDetailsDrawer } from './TeAdminCandidateDetailsDrawer';
@@ -379,6 +380,7 @@ export const CandidatesPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState(recruiterListState?.statusFilter || 'All');
   const [appliedFromDate, setAppliedFromDate] = useState(recruiterListState?.appliedFromDate || '');
   const [appliedToDate, setAppliedToDate] = useState(recruiterListState?.appliedToDate || '');
+  const [calendarDate, setCalendarDate] = useState('');
   const [searchResetKey, setSearchResetKey] = useState(0);
   const [candidateSearch, setCandidateSearch] = useState(recruiterListState?.searchQuery || '');
   const [visibleCandidates, setVisibleCandidates] = useState<CandidateDto[]>([]);
@@ -489,6 +491,10 @@ export const CandidatesPage: React.FC = () => {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useTeAdminAccountSync(() => {
+    void loadData();
+  }, isEvaluatorAdmin);
 
   const loadRecommendationsForCandidates = useCallback(async (rows: CandidateDto[], interviews: InterviewDto[]) => {
     if (!isEvaluatorAdmin) return;
@@ -643,12 +649,17 @@ export const CandidatesPage: React.FC = () => {
   const filteredCandidates = useMemo(() => {
     return candidates.filter((c) => {
       if (clientFilter !== 'All' && c.clientId !== clientFilter) return false;
-      if (!isAdmin && statusFilter !== 'All' && c.evaluationStatus !== statusFilter) return false;
-      if (!isAdmin && appliedFromDate && c.createdDate.slice(0, 10) < appliedFromDate) return false;
-      if (!isAdmin && appliedToDate && c.createdDate.slice(0, 10) > appliedToDate) return false;
+      if (isEvaluatorAdmin) {
+        if (statusFilter !== 'All' && toTeAdminCandidateStatus(c) !== statusFilter) return false;
+        if (calendarDate && c.createdDate.slice(0, 10) !== calendarDate) return false;
+      } else if (!isAdmin && statusFilter !== 'All' && c.evaluationStatus !== statusFilter) {
+        return false;
+      }
+      if (!isAdmin && !isEvaluatorAdmin && appliedFromDate && c.createdDate.slice(0, 10) < appliedFromDate) return false;
+      if (!isAdmin && !isEvaluatorAdmin && appliedToDate && c.createdDate.slice(0, 10) > appliedToDate) return false;
       return true;
     });
-  }, [candidates, clientFilter, isAdmin, statusFilter, appliedFromDate, appliedToDate]);
+  }, [candidates, clientFilter, isAdmin, isEvaluatorAdmin, statusFilter, calendarDate, appliedFromDate, appliedToDate]);
 
   const openAddDialog = () => {
     extractionRun.current += 1;
@@ -1404,7 +1415,7 @@ export const CandidatesPage: React.FC = () => {
             maxWidth: '100%',
           }}
         >
-          <StatusBadge status={r.evaluationStatus} />
+          <StatusBadge status={toTeAdminCandidateStatus(r)} />
           {r.submissionHeld && (
             <Chip
               size="small"
@@ -1792,7 +1803,7 @@ export const CandidatesPage: React.FC = () => {
           'Secondary Skills': candidate.secondarySkills,
           'Required Experience (Years)': candidate.requiredExperienceYears,
           'Interview Duration (Minutes)': candidate.interviewDurationMins,
-          Status: candidate.evaluationStatus,
+          Status: toTeAdminCandidateStatus(candidate),
           'Created Date': candidate.createdDate,
         })),
         format
@@ -1972,53 +1983,100 @@ export const CandidatesPage: React.FC = () => {
           searchQuery={isRecruiter ? candidateSearch : undefined}
           onSearchQueryChange={isRecruiter ? setCandidateSearch : undefined}
           toolbarExtras={
-            <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap' }}>
-              <TextField
-                select
-                size="small"
-                label="Client"
-                value={clientFilter}
-                onChange={(e) => setClientFilter(e.target.value)}
-                sx={{ minWidth: isEvaluatorAdmin ? 160 : 180 }}
+            isEvaluatorAdmin ? (
+              <Box
+                sx={{
+                  display: 'flex',
+                  flexWrap: 'nowrap',
+                  alignItems: 'center',
+                  gap: 1,
+                  minWidth: 0,
+                }}
               >
-                <MenuItem value="All">All Clients</MenuItem>
-                {clients.map((cl) => (
-                  <MenuItem key={cl.id} value={cl.id}><ClientName name={cl.name} /></MenuItem>
-                ))}
-              </TextField>
-
-              {!isAdmin && (
-                <TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 170 }}>
-                  {['All', 'Evaluation Requested', 'Pending Assignment', 'Scheduled', 'In Progress', 'Completed', 'Cancelled'].map((st) => (
+                <TextField
+                  select
+                  size="small"
+                  label="Status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  sx={{ width: 132, flexShrink: 0 }}
+                >
+                  {['All', 'Pending', 'Assigned', 'Completed'].map((st) => (
                     <MenuItem key={st} value={st}>{st}</MenuItem>
                   ))}
                 </TextField>
-              )}
-              {!isAdmin && (
-                <DateRangeFilter
-                  label={isRecruiter ? '' : 'Registration Date'}
-                  autoApply={isRecruiter}
-                  appliedFrom={appliedFromDate}
-                  appliedTo={appliedToDate}
-                  clearIcon={isRecruiter ? <AutorenewIcon fontSize="small" /> : undefined}
-                  clearTooltip={isRecruiter ? 'Clear filters' : undefined}
-                  onApply={(from, to) => {
-                    setAppliedFromDate(from);
-                    setAppliedToDate(to);
-                  }}
-                  onClear={() => {
-                    setAppliedFromDate('');
-                    setAppliedToDate('');
-                    if (isRecruiter) {
-                      setClientFilter('All');
-                      setStatusFilter('All');
-                      setCandidateSearch('');
-                      setSearchResetKey((currentKey) => currentKey + 1);
-                    }
-                  }}
+                <TextField
+                  select
+                  size="small"
+                  label="Client"
+                  value={clientFilter}
+                  onChange={(e) => setClientFilter(e.target.value)}
+                  sx={{ width: 150, flexShrink: 0 }}
+                >
+                  <MenuItem value="All">All Clients</MenuItem>
+                  {clients.map((cl) => (
+                    <MenuItem key={cl.id} value={cl.id}><ClientName name={cl.name} /></MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  size="small"
+                  type="date"
+                  label="Calendar"
+                  value={calendarDate}
+                  onChange={(e) => setCalendarDate(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ width: 150, flexShrink: 0 }}
                 />
-              )}
-            </Box>
+              </Box>
+            ) : (
+              <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap' }}>
+                <TextField
+                  select
+                  size="small"
+                  label="Client"
+                  value={clientFilter}
+                  onChange={(e) => setClientFilter(e.target.value)}
+                  sx={{ minWidth: 180 }}
+                >
+                  <MenuItem value="All">All Clients</MenuItem>
+                  {clients.map((cl) => (
+                    <MenuItem key={cl.id} value={cl.id}><ClientName name={cl.name} /></MenuItem>
+                  ))}
+                </TextField>
+
+                {!isAdmin && (
+                  <TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 170 }}>
+                    {['All', 'Evaluation Requested', 'Pending Assignment', 'Scheduled', 'In Progress', 'Completed', 'Cancelled'].map((st) => (
+                      <MenuItem key={st} value={st}>{st}</MenuItem>
+                    ))}
+                  </TextField>
+                )}
+                {!isAdmin && (
+                  <DateRangeFilter
+                    label={isRecruiter ? '' : 'Registration Date'}
+                    autoApply={isRecruiter}
+                    appliedFrom={appliedFromDate}
+                    appliedTo={appliedToDate}
+                    clearIcon={isRecruiter ? <AutorenewIcon fontSize="small" /> : undefined}
+                    clearTooltip={isRecruiter ? 'Clear filters' : undefined}
+                    onApply={(from, to) => {
+                      setAppliedFromDate(from);
+                      setAppliedToDate(to);
+                    }}
+                    onClear={() => {
+                      setAppliedFromDate('');
+                      setAppliedToDate('');
+                      if (isRecruiter) {
+                        setClientFilter('All');
+                        setStatusFilter('All');
+                        setCandidateSearch('');
+                        setSearchResetKey((currentKey) => currentKey + 1);
+                      }
+                    }}
+                  />
+                )}
+              </Box>
+            )
           }
         />
       </Box>

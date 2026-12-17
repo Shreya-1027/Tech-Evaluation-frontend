@@ -36,6 +36,7 @@ import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlineOutlined';
 import HelpOutlineOutlinedIcon from '@mui/icons-material/HelpOutlineOutlined';
 import NavigateNextIcon from '@mui/icons-material/NavigateNext';
+import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
@@ -47,7 +48,9 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useAppState } from '../context/AppStateContext';
 import { useAppTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import { ROLE_LABELS, UserRole } from '../types';
+import { resetAccountDemoData } from '../services/apiClient';
 import { NotificationDrawer } from '../components/NotificationDrawer';
 import { GlobalSearchModal } from '../components/GlobalSearchModal';
 
@@ -79,7 +82,7 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
         { label: 'Workload & Switching', path: '/matching', icon: <AutoAwesomeOutlinedIcon fontSize="small" /> },
         { label: 'Availability Management', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
         { label: 'Calendar Management', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
-        { label: 'Interviews', path: '/interviews', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
+        { label: 'My Evaluations', path: '/interviews', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
         { label: 'Evaluation Review & Approval', path: '/feedback-review', icon: <RateReviewOutlinedIcon fontSize="small" /> },
         { label: 'Reports & Analytics', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
         { label: 'Audit Logs', path: '/audit-logs', icon: <HistoryOutlinedIcon fontSize="small" /> },
@@ -144,10 +147,27 @@ export const DashboardLayout: React.FC = () => {
   const { currentUser, logout, hasPermission } = useAuth();
   const { notifications } = useAppState();
   const { mode, toggleMode, tokens, showNotificationBadge } = useAppTheme();
+  const { showToast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
+
+  const handleResetDemoData = () => {
+    setProfileAnchor(null);
+    const confirmed = window.confirm(
+      'Reset Technical Evaluator Admin demo data to the original seed?\n\nThis clears assignments, availability edits, interview outcomes, and submission changes for this demo account.'
+    );
+    if (!confirmed) return;
+    try {
+      resetAccountDemoData();
+      showToast('Demo data restored. Reloading…', 'success');
+      window.setTimeout(() => window.location.reload(), 400);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to reset demo data.', 'error');
+    }
+  };
   const isTeAdminRefinedShell =
     location.pathname.startsWith('/dashboard')
     || location.pathname.startsWith('/evaluators')
@@ -362,7 +382,9 @@ export const DashboardLayout: React.FC = () => {
                     ? 'Candidate Evaluations'
                     : currentUser?.role === UserRole.EVALUATOR_ADMIN && seg === 'matching'
                       ? 'Workload & Switching'
-                      : BREADCRUMB_TITLES[seg] || seg;
+                      : currentUser?.role === UserRole.EVALUATOR_ADMIN && seg === 'interviews'
+                        ? 'My Evaluations'
+                        : BREADCRUMB_TITLES[seg] || seg;
                 const isLast = idx === pathSegments.length - 1;
                 return (
                   <Typography
@@ -539,6 +561,14 @@ export const DashboardLayout: React.FC = () => {
                 </ListItemIcon>
                 <Typography variant="body2">Help and Support</Typography>
               </MenuItem>
+              {isEvaluatorAdmin && (
+                <MenuItem onClick={handleResetDemoData}>
+                  <ListItemIcon>
+                    <RestartAltOutlinedIcon fontSize="small" />
+                  </ListItemIcon>
+                  <Typography variant="body2">Reset Demo Data</Typography>
+                </MenuItem>
+              )}
               <Divider />
               <MenuItem
                 onClick={() => {
