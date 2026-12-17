@@ -13,7 +13,6 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
@@ -21,10 +20,11 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { PageTransition } from '../../components/PageTransition';
-import { CandidateDto, EvaluationRecord, InterviewDto, UserRole } from '../../types';
+import { CandidateDto, EvaluationRecord, InterviewDto, JobRecord, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
-import { candidatesApi, interviewsApi } from '../../services/apiClient';
+import { candidatesApi, interviewsApi, jobsApi } from '../../services/apiClient';
 
 function dateAndTimeInZone(date: string, time: string, market: string): string {
   const zone = market === 'US' ? 'America/New_York' : market === 'UK' ? 'Europe/London' : 'Asia/Kolkata';
@@ -44,8 +44,33 @@ function dateTimeFieldsInMarket(iso: string, market: string) {
   return { date: `${value('year')}-${value('month')}-${value('day')}`, time: `${value('hour')}:${value('minute')}` };
 }
 
+function normalizeEvaluationStatus(status: string): string {
+  switch (status) {
+    case 'Evaluation Requested':
+    case 'Draft':
+    case 'Pending Assignment':
+      return 'Pending';
+    case 'Assigned':
+    case 'Scheduled':
+    case 'Rescheduled':
+      return 'Assigned';
+    case 'In Progress':
+    case 'Awaiting Feedback':
+    case 'Feedback Submitted':
+    case 'Report Generated':
+      return 'Waiting for Feedback';
+    case 'Approved':
+    case 'Completed':
+      return 'Completed';
+    case 'Cancelled':
+      return 'Cancelled';
+    default:
+      return status;
+  }
+}
+
 export const EvaluationRequestsPage: React.FC = () => {
-  const { evaluations, evaluators, availabilitySlots, syncBackendInterviews, rescheduleEvaluation } = useAppState();
+  const { evaluations, evaluators, availabilitySlots, syncBackendInterviews, rescheduleEvaluation, cancelEvaluation } = useAppState();
   const { currentUser } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -70,44 +95,85 @@ export const EvaluationRequestsPage: React.FC = () => {
   const [interviewLink, setInterviewLink] = useState('');
   const [requestCandidates, setRequestCandidates] = useState<CandidateDto[]>([]);
   const [backendRequests, setBackendRequests] = useState<InterviewDto[]>([]);
+  const [activeJobs, setActiveJobs] = useState<JobRecord[]>([]);
+  const [selectedJobId, setSelectedJobId] = useState('');
+  const [candidateTimezoneOverride, setCandidateTimezoneOverride] = useState('');
+  const [evaluatorTimezoneOverride, setEvaluatorTimezoneOverride] = useState('');
+  const [cancelRecord, setCancelRecord] = useState<EvaluationRecord | null>(null);
+  const [cancellationReason, setCancellationReason] = useState('');
+  const [cancellationReasonError, setCancellationReasonError] = useState('');
 
   useEffect(() => {
     if (!selectedAvailability) return;
     setEvaluationDate(selectedAvailability.date);
     setEvaluationTime(selectedAvailability.startTime);
+    setEvaluatorTimezoneOverride('');
     setNewReqOpen(true);
   }, [selectedAvailability]);
 
   useEffect(() => {
     let active = true;
-    Promise.all([candidatesApi.list(), interviewsApi.list()])
-      .then(([candidateResponse, interviewResponse]) => {
+    Promise.all([candidatesApi.list(), interviewsApi.list(), isRecruiter ? jobsApi.list() : Promise.resolve({ jobs: [] })])
+      .then(([candidateResponse, interviewResponse, jobResponse]) => {
         if (!active) return;
         setRequestCandidates(candidateResponse.candidates);
         setBackendRequests(interviewResponse.interviews);
+        setActiveJobs(jobResponse.jobs.filter((job) =>
+          job.status === 'Active'
+          && (!currentUser?.id || job.recruiterId === currentUser.id)
+        ));
         syncBackendInterviews(interviewResponse.interviews);
       })
       .catch((error) => showToast(error instanceof Error ? error.message : 'Failed to load candidates and requests', 'error'));
     return () => { active = false; };
   }, [showToast, syncBackendInterviews]);
 
-  const selectedCandidate = requestCandidates.find((candidate) => candidate.id === selectedCandidateId);
   const timezoneForMarket = (market: string) => market === 'US' ? 'America/New_York' : market === 'UK' ? 'Europe/London' : 'Asia/Kolkata';
-  const displayZone = selectedAvailability?.timezone || (selectedCandidate ? timezoneForMarket(selectedCandidate.market) : '');
-  const subjectDateTime = selectedCandidate && evaluationDate && evaluationTime
-    ? `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${evaluationDate}T12:00:00Z`))}, ${(() => { const [hour, minute] = evaluationTime.split(':').map(Number); return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`; })()} ${displayZone}`
+  const selectedCandidate = requestCandidates.find((candidate) => candidate.id === selectedCandidateId);
+  const candidateTimezoneDefault = selectedCandidate?.candidateTimezone
+    || timezoneForMarket(selectedCandidate?.market || 'Domestic');
+  const candidateTimezone = candidateTimezoneOverride || candidateTimezoneDefault;
+  const evaluatorTimezoneDefault = selectedAvailability?.timezone
+    || (selectedAvailability?.evaluatorId
+      ? evaluators.find((evaluator) => evaluator.id === selectedAvailability.evaluatorId)?.timezone
+      : undefined)
+    || '';
+  const evaluatorTimezone = evaluatorTimezoneOverride || evaluatorTimezoneDefault;
+  const appointmentIso = selectedAvailability?.startIso
+    || (selectedCandidate && evaluationDate && evaluationTime
+      ? dateAndTimeInZone(evaluationDate, evaluationTime, selectedCandidate.market)
+      : '');
+  const formatAppointment = (zone: string) => appointmentIso && zone
+    ? new Intl.DateTimeFormat('en-GB', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: zone,
+      }).format(new Date(appointmentIso))
+    : 'Select a date and evaluator slot';
+  const displayZone = candidateTimezone || selectedAvailability?.timezone || (selectedCandidate ? timezoneForMarket(selectedCandidate.market) : '');
+  const subjectDateTime = selectedCandidate && appointmentIso
+    ? `${formatAppointment(candidateTimezone)} ${candidateTimezone}`
     : '';
   const emailSubject = selectedCandidate && evaluationDate && evaluationTime
     ? `${selectedCandidate.name} - ${selectedCandidate.appliedPosition} - ${selectedCandidate.clientName} - ${location || selectedCandidate.location} - ${subjectDateTime}`
     : '';
 
+  useEffect(() => {
+    setCandidateTimezoneOverride('');
+  }, [selectedCandidateId]);
+
+  const selectedJob = activeJobs.find((job) => job.id === selectedJobId);
   const eligibleCandidates = requestCandidates.filter((candidate) =>
-    !backendRequests.some((request) => request.candidateId === candidate.id && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(request.status))
+    (!selectedJobId || candidate.jobDatabaseId === selectedJobId)
+    && !backendRequests.some((request) => request.candidateId === candidate.id && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(request.status))
   );
   useEffect(() => {
     if (selectedAvailability && !selectedCandidateId && eligibleCandidates.length) {
       setSelectedCandidateId(eligibleCandidates[0].id);
       setLocation(eligibleCandidates[0].location || '');
+      if (isRecruiter && eligibleCandidates[0].jobDatabaseId) {
+        setSelectedJobId(eligibleCandidates[0].jobDatabaseId);
+      }
     }
   }, [selectedAvailability, selectedCandidateId, eligibleCandidates]);
   const minEvaluationDate = new Date().toISOString().slice(0, 10);
@@ -157,7 +223,7 @@ export const EvaluationRequestsPage: React.FC = () => {
       ) {
         return false;
       }
-      if (statusFilter !== 'All' && ev.status !== statusFilter) return false;
+      if (statusFilter !== 'All' && normalizeEvaluationStatus(ev.status) !== statusFilter) return false;
       if (isRecruiter && (fromDate || toDate)) {
         const requestedDate = ev.requestedAt.slice(0, 10);
         if (
@@ -174,6 +240,10 @@ export const EvaluationRequestsPage: React.FC = () => {
 
   const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isRecruiter && !selectedJobId) {
+      showToast('Select an active Job ID first', 'error');
+      return;
+    }
     if (!selectedCandidateId) {
       showToast('Select a candidate first', 'error');
       return;
@@ -199,7 +269,7 @@ export const EvaluationRequestsPage: React.FC = () => {
         scheduledStart: selectedAvailability?.startIso || (evaluationDate && evaluationTime ? dateAndTimeInZone(evaluationDate, evaluationTime, selectedCandidate.market) : undefined),
         scheduledEnd: selectedAvailability?.endIso,
         evaluatorId: selectedAvailability?.evaluatorId,
-        timezone: selectedAvailability?.timezone || timezoneForMarket(selectedCandidate.market),
+        timezone: evaluatorTimezoneOverride || selectedAvailability?.timezone || evaluatorTimezoneDefault || timezoneForMarket(selectedCandidate.market),
         meetingLink: interviewLink || undefined,
       });
       setBackendRequests((previous) => [response.interview, ...previous.filter((request) => request.id !== response.interview.id)]);
@@ -208,9 +278,13 @@ export const EvaluationRequestsPage: React.FC = () => {
       showToast(error instanceof Error ? error.message : 'Could not save the evaluation request.', 'error');
       return;
     }
-    showToast('Evaluation request submitted', 'success');
+    showToast(
+      'Evaluation request submitted. Candidate and evaluator email delivery requires backend invitation support.',
+      'success'
+    );
     setNewReqOpen(false);
     setSelectedCandidateId('');
+    setSelectedJobId('');
     setInstructions('');
     setEvaluationDate('');
     setEvaluationTime('');
@@ -229,18 +303,17 @@ export const EvaluationRequestsPage: React.FC = () => {
     setEvaluationTime('');
   };
 
+  const getEvaluationJobId = (evaluation: EvaluationRecord) => {
+    if (evaluation.jobId) return evaluation.jobId;
+    const candidate = requestCandidates.find((item) => item.id === evaluation.candidateId);
+    if (candidate?.jobId) return candidate.jobId;
+    if (candidate?.jobDatabaseId) {
+      return activeJobs.find((job) => job.id === candidate.jobDatabaseId)?.jobId || '';
+    }
+    return '';
+  };
+
   const columns: ColumnDef<EvaluationRecord>[] = [
-    {
-      id: 'id',
-      label: 'Request ID',
-      sortable: true,
-      sortValue: (r) => r.id,
-      render: (r) => (
-        <Typography variant="caption" className="font-mono-tabular" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
-          {r.id}
-        </Typography>
-      ),
-    },
     {
       id: 'candidate',
       label: 'Candidate',
@@ -253,6 +326,17 @@ export const EvaluationRequestsPage: React.FC = () => {
         </Box>
       ),
     },
+    ...(isRecruiter ? [{
+      id: 'jobId',
+      label: 'Job ID',
+      sortable: true,
+      sortValue: (evaluation: EvaluationRecord) => getEvaluationJobId(evaluation),
+      render: (evaluation: EvaluationRecord) => (
+        <Typography variant="caption" className="font-mono-tabular" sx={{ fontWeight: 700 }}>
+          {getEvaluationJobId(evaluation) || '—'}
+        </Typography>
+      ),
+    }] : []),
     {
       id: 'dept',
       label: isMainAdmin ? 'Team & Client' : 'Department & Client',
@@ -264,11 +348,6 @@ export const EvaluationRequestsPage: React.FC = () => {
       ),
     },
     {
-      id: 'priority',
-      label: 'Priority',
-      render: (r) => <Typography variant="caption" sx={{ fontWeight: 700 }}>{r.priority}</Typography>,
-    },
-    {
       id: 'evaluator',
       label: 'Evaluator',
       render: (r) => <Typography variant="caption">{r.evaluatorName || 'Unassigned'}</Typography>,
@@ -276,7 +355,7 @@ export const EvaluationRequestsPage: React.FC = () => {
     {
       id: 'status',
       label: 'Status',
-      render: (r) => <StatusBadge status={r.status} />,
+      render: (r) => <StatusBadge status={normalizeEvaluationStatus(r.status)} />,
     },
     {
       id: 'requested',
@@ -293,9 +372,6 @@ export const EvaluationRequestsPage: React.FC = () => {
       align: 'right',
       render: (r) => (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-          <Button size="small" variant="outlined" onClick={() => navigate(`/candidates/${r.candidateId}`)}>
-            Profile
-          </Button>
           {(currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN) &&
             ['Evaluation Requested', 'Pending Assignment'].includes(r.status) && (
               <Button size="small" variant="contained" onClick={() => navigate(`/matching?candidateId=${r.candidateId || r.id}`)}>
@@ -303,7 +379,14 @@ export const EvaluationRequestsPage: React.FC = () => {
               </Button>
             )}
           {currentUser?.role === UserRole.RECRUITER && ['Scheduled', 'Assigned'].includes(r.status) && (
-            <Button size="small" variant="outlined" onClick={() => { const fields = r.scheduledStart ? dateTimeFieldsInMarket(r.scheduledStart, r.market) : { date: '', time: '' }; setSelectedCandidateId(r.candidateId); setRescheduleRecord(r); setEvaluationDate(fields.date); setEvaluationTime(fields.time); }}>Reschedule</Button>
+            <>
+              <Button size="small" variant="outlined" onClick={() => { const fields = r.scheduledStart ? dateTimeFieldsInMarket(r.scheduledStart, r.market) : { date: '', time: '' }; setSelectedCandidateId(r.candidateId); setRescheduleRecord(r); setEvaluationDate(fields.date); setEvaluationTime(fields.time); }}>Reschedule</Button>
+              <Button size="small" variant="outlined" color="error" onClick={() => setCancelRecord(r)}>Cancel</Button>
+            </>
+          )}
+          {currentUser?.role === UserRole.RECRUITER
+            && ['Evaluation Requested', 'Pending Assignment', 'Draft'].includes(r.status) && (
+              <Button size="small" variant="outlined" color="error" onClick={() => setCancelRecord(r)}>Cancel</Button>
           )}
         </Box>
       ),
@@ -323,23 +406,6 @@ export const EvaluationRequestsPage: React.FC = () => {
               : 'Submit and track technical evaluation requests across Domestic, US, and UK pipelines'}
           </Typography>
         </Box>
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          disabled={eligibleCandidates.length === 0}
-          onClick={() => {
-            const firstCandidate = eligibleCandidates[0];
-            setSelectedCandidateId(firstCandidate?.id || '');
-            setLocation(firstCandidate?.location || '');
-            setEvaluationDate(selectedAvailability?.date || '');
-            setEvaluationTime(selectedAvailability?.startTime || '');
-            setInstructions('');
-            setInterviewLink('');
-            setNewReqOpen(true);
-          }}
-        >
-          New Evaluation Request
-        </Button>
       </Box>
 
       <DataTable
@@ -351,6 +417,7 @@ export const EvaluationRequestsPage: React.FC = () => {
         searchFilter={(r, q) =>
           r.candidateName.toLowerCase().includes(q) ||
           r.id.toLowerCase().includes(q) ||
+          (isRecruiter && getEvaluationJobId(r).toLowerCase().includes(q)) ||
           r.clientName.toLowerCase().includes(q) ||
           (r.evaluatorName || '').toLowerCase().includes(q)
         }
@@ -387,12 +454,11 @@ export const EvaluationRequestsPage: React.FC = () => {
               sx={{ minWidth: 170 }}
             >
               <MenuItem value="All">All Statuses</MenuItem>
-              <MenuItem value="Evaluation Requested">Evaluation Requested</MenuItem>
-              <MenuItem value="Pending Assignment">Pending Assignment</MenuItem>
-              <MenuItem value="Scheduled">Scheduled</MenuItem>
-              <MenuItem value="Awaiting Feedback">Awaiting Feedback</MenuItem>
-              <MenuItem value="Feedback Submitted">Feedback Submitted</MenuItem>
-              <MenuItem value="Approved">Approved</MenuItem>
+              <MenuItem value="Pending">Pending</MenuItem>
+              <MenuItem value="Assigned">Assigned</MenuItem>
+              <MenuItem value="Waiting for Feedback">Waiting for Feedback</MenuItem>
+              <MenuItem value="Completed">Completed</MenuItem>
+              <MenuItem value="Cancelled">Cancelled</MenuItem>
             </TextField>
             {isRecruiter && (
               <Tooltip title="Clear filters">
@@ -418,12 +484,34 @@ export const EvaluationRequestsPage: React.FC = () => {
         <form onSubmit={handleSubmitRequest}>
           <DialogTitle sx={{ fontWeight: 700 }}>Create Evaluation Request</DialogTitle>
           <DialogContent sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, pt: '12px !important', '& .MuiTextField-root': { width: '100%' }, '& .MuiOutlinedInput-root': { borderRadius: 1.5, minHeight: 54 } }}>
+            {isRecruiter && (
+              <TextField
+                select
+                label="Job ID *"
+                value={selectedJobId}
+                onChange={(event) => {
+                  setSelectedJobId(event.target.value);
+                  setSelectedCandidateId('');
+                  setLocation('');
+                  setEvaluationTime('');
+                }}
+                required
+                sx={{ gridColumn: { xs: 'auto', sm: '1 / -1' } }}
+              >
+                {activeJobs.map((job) => (
+                  <MenuItem key={job.id} value={job.id}>
+                    {job.jobId} – {job.jobTitle} – {job.clientName}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
             <TextField
               select
               label="Candidate"
               value={selectedCandidateId}
               onChange={(e) => { setSelectedCandidateId(e.target.value); setLocation(requestCandidates.find((candidate) => candidate.id === e.target.value)?.location || ''); setEvaluationTime(''); }}
               required
+              disabled={isRecruiter && !selectedJobId}
             >
               {eligibleCandidates.map((c) => (
                 <MenuItem key={c.id} value={c.id}>
@@ -437,26 +525,28 @@ export const EvaluationRequestsPage: React.FC = () => {
               <TextField label="Role / Applied Position" value={selectedCandidate.appliedPosition} slotProps={{ input: { readOnly: true } }} />
               <TextField label={isMainAdmin ? "Team" : "Department"} value={isMainAdmin ? selectedCandidate.team : selectedCandidate.department} slotProps={{ input: { readOnly: true } }} />
               <TextField label="Work Location" value={location || selectedCandidate.location} onChange={(e) => setLocation(e.target.value)} />
-              <TextField label="Market" value={selectedCandidate.market} slotProps={{ input: { readOnly: true } }} />
               <TextField label="Evaluation Date" type="date" value={evaluationDate} onChange={(e) => { setEvaluationDate(e.target.value); setEvaluationTime(''); }} slotProps={{ htmlInput: { min: minEvaluationDate }, inputLabel: { shrink: true }, input: { readOnly: Boolean(selectedAvailability) } }} />
-              {selectedAvailability ? <TextField label="Selected Evaluator Slot · 60 minutes" value={`${selectedAvailability.evaluatorName} · ${selectedAvailability.startTime}–${selectedAvailability.endTime}`} slotProps={{ input: { readOnly: true } }} /> : <TextField select label="Evaluation Time · 60 minutes" value={evaluationTime} onChange={(e) => setEvaluationTime(e.target.value)} disabled={!evaluationDate}>
+              {selectedAvailability ? <TextField label="Selected Evaluator Slot · 60 minutes" value={`${selectedAvailability.startTime}–${selectedAvailability.endTime} (60 minutes)`} slotProps={{ input: { readOnly: true } }} /> : <TextField select label="Evaluation Time · 60 minutes" value={evaluationTime} onChange={(e) => setEvaluationTime(e.target.value)} disabled={!evaluationDate}>
                 {timeOptions.map((option) => <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>)}
                 {evaluationDate && timeOptions.length === 0 && <MenuItem disabled value="">No suitable time available for this date</MenuItem>}
               </TextField>}
-              <Typography variant="caption" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>Timezone: {displayZone}{evaluationDate && timeOptions.length === 0 && !selectedAvailability ? ' · No suitable time is available. Choose another date.' : ''}</Typography>
+              <TextField
+                label="Candidate Time Zone"
+                value={candidateTimezone}
+                onChange={(event) => setCandidateTimezoneOverride(event.target.value)}
+                helperText={`Local appointment: ${formatAppointment(candidateTimezone)}`}
+              />
+              <TextField
+                label="Evaluator Time Zone"
+                value={evaluatorTimezone}
+                onChange={(event) => setEvaluatorTimezoneOverride(event.target.value)}
+                helperText={`Local appointment: ${formatAppointment(evaluatorTimezone)}`}
+              />
             </>}
-            <TextField
-              select
-              label="Priority"
-              value={priority}
-              onChange={(e) => setPriority(e.target.value as 'Standard' | 'Priority' | 'Urgent')}
-            >
-              <MenuItem value="Standard">Standard</MenuItem>
-              <MenuItem value="Priority">High</MenuItem>
-              <MenuItem value="Urgent">Urgent</MenuItem>
-            </TextField>
+            {selectedCandidate && (
+              <TextField label="Subject Line" value={emailSubject} slotProps={{ input: { readOnly: true } }} />
+            )}
             <TextField label="Interview Link" value={interviewLink} onChange={(e) => setInterviewLink(e.target.value)} placeholder="https://..." />
-            <TextField label="Subject Line" value={emailSubject} slotProps={{ input: { readOnly: true } }} sx={{ gridColumn: { xs: 'auto', sm: 'span 1' } }} />
             <TextField
               label="Evaluation Instructions"
               multiline
@@ -473,6 +563,50 @@ export const EvaluationRequestsPage: React.FC = () => {
           </DialogActions>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(cancelRecord)}
+        title="Cancel Evaluation Request"
+        description={cancelRecord ? `Cancel the evaluation request for ${cancelRecord.candidateName}? This action cannot be undone.` : ''}
+        confirmLabel="Cancel Request"
+        cancelLabel="Keep Request"
+        tone="error"
+        showCloseButton
+        onCancel={() => {
+          setCancelRecord(null);
+          setCancellationReason('');
+          setCancellationReasonError('');
+        }}
+        onConfirm={() => {
+          if (!cancelRecord) return;
+          const reason = cancellationReason.trim();
+          if (!reason) {
+            setCancellationReasonError('Cancellation reason is required.');
+            return;
+          }
+          cancelEvaluation(cancelRecord.id, reason);
+          showToast('Evaluation request cancelled', 'success');
+          setCancelRecord(null);
+          setCancellationReason('');
+          setCancellationReasonError('');
+        }}
+      >
+        <TextField
+          label="Cancellation Reason"
+          value={cancellationReason}
+          onChange={(event) => {
+            setCancellationReason(event.target.value);
+            if (event.target.value.trim()) setCancellationReasonError('');
+          }}
+          placeholder="Enter the reason for cancelling this evaluation request..."
+          multiline
+          minRows={3}
+          required
+          fullWidth
+          error={Boolean(cancellationReasonError)}
+          helperText={cancellationReasonError || undefined}
+        />
+      </ConfirmDialog>
 
       <Dialog open={Boolean(rescheduleRecord)} onClose={() => setRescheduleRecord(null)} maxWidth="sm" fullWidth>
         <form onSubmit={handleReschedule}>

@@ -9,6 +9,7 @@ import {
   EvaluatorProfileDto,
   EvaluatorRecommendationDto,
   InterviewDto,
+  JobRecord,
   MarketBillingConfig,
   MeetingPlatformType,
   PermissionMatrixEntry,
@@ -627,6 +628,18 @@ export const evaluatorsApi = {
       interview?: InterviewDto;
     }>('/evaluators/switch-candidate', {
       method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};
+
+export const jobsApi = {
+  list: () => apiFetch<{ jobs: JobRecord[] }>('/jobs'),
+  get: (id: string) => apiFetch<{ job: JobRecord }>(`/jobs/${encodeURIComponent(id)}`),
+  create: (payload: Record<string, unknown>) =>
+    apiFetch<{ job: JobRecord }>('/jobs', { method: 'POST', body: JSON.stringify(payload) }),
+  update: (id: string, payload: Record<string, unknown>) =>
+    apiFetch<{ job: JobRecord }>(`/jobs/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
       body: JSON.stringify(payload),
     }),
 };

@@ -163,6 +163,21 @@ export interface CandidateDocument {
 
 export interface Candidate {
   id: string;
+  candidateTimezone?: string;
+  candidateStatus?: 'Active' | 'Inactive';
+  lastActivityDate?: string;
+  inactiveSince?: string;
+  jobId?: string;
+  jobDatabaseId?: string;
+  jobTitle?: string;
+  jobLocation?: string;
+  workingLocationType?: '' | 'On-site' | 'Remote' | 'Hybrid' | 'Work from Office' | 'Work from Home';
+  jobShift?: '' | 'General' | 'Day' | 'Night' | 'Rotational' | 'Flexible' | 'Other';
+  shiftStartTime?: string;
+  shiftEndTime?: string;
+  timeZone?: string;
+  workingDays?: string;
+  weeklyOff?: string;
   name: string;
   email: string;
   phone: string;
@@ -187,6 +202,18 @@ export interface Candidate {
 
 export interface EvaluationRecord {
   id: string;
+  candidateTimezone?: string;
+  jobId?: string;
+  jobDatabaseId?: string;
+  jobTitle?: string;
+  jobLocation?: string;
+  workingLocationType?: '' | 'On-site' | 'Remote' | 'Hybrid' | 'Work from Office' | 'Work from Home';
+  jobShift?: '' | 'General' | 'Day' | 'Night' | 'Rotational' | 'Flexible' | 'Other';
+  shiftStartTime?: string;
+  shiftEndTime?: string;
+  timeZone?: string;
+  workingDays?: string;
+  weeklyOff?: string;
   candidateId: string;
   candidateName: string;
   candidateEmail?: string;
@@ -626,8 +653,82 @@ export interface EvaluatorProfileDto {
   slots: AvailabilitySlotDto[];
 }
 
+export interface JobRecord {
+  id: string;
+  jobId: string;
+  jobTitle: string;
+  clientId: string;
+  clientName: string;
+  jobDescriptionFileName: string;
+  jobDescriptionBase64?: string;
+  jobDescriptionText?: string;
+  jobLocation: string;
+  workingLocationType: '' | 'On-site' | 'Remote' | 'Hybrid' | 'Work from Office' | 'Work from Home';
+  officeLocationName: string;
+  jobShift: '' | 'General' | 'Day' | 'Night' | 'Rotational' | 'Flexible' | 'Other';
+  shiftStartTime: string;
+  shiftEndTime: string;
+  timeZone: string;
+  workingDays: string;
+  weeklyOff: string;
+  extractedFields?: Record<string, 'extracted' | 'manual'>;
+  experience?: string;
+  employmentType?: string;
+  requiredSkills?: string;
+  vacancies?: number;
+  jobNotes?: string;
+  status: 'Active' | 'Inactive';
+  disclosed: boolean;
+  recruiterId: string;
+  recruiterName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CandidateJobSubmission {
+  id: string;
+  candidateId: string;
+  jobId: string;
+  jobTitle: string;
+  clientName: string;
+  recruiterName: string;
+  submittedAt: string;
+  status: string;
+}
+
+export interface CandidateReactivationRequest {
+  id: string;
+  candidateId: string;
+  jobId: string;
+  jobTitle: string;
+  clientName: string;
+  requestingRecruiter: string;
+  reason: string;
+  status: 'Pending Approval' | 'Approved' | 'Rejected';
+  requestedAt: string;
+  decisionAt?: string;
+  decisionBy?: string;
+  rejectionReason?: string;
+}
+
 export interface CandidateDto {
   id: string;
+  candidateTimezone?: string;
+  candidateStatus?: 'Active' | 'Inactive';
+  lastActivityDate?: string;
+  inactiveSince?: string;
+  jobId?: string;
+  jobDatabaseId?: string;
+  jobTitle?: string;
+  jobLocation?: string;
+  workingLocationType?: '' | 'On-site' | 'Remote' | 'Hybrid' | 'Work from Office' | 'Work from Home';
+  jobDescriptionFileName?: string;
+  jobShift?: '' | 'General' | 'Day' | 'Night' | 'Rotational' | 'Flexible' | 'Other';
+  shiftStartTime?: string;
+  shiftEndTime?: string;
+  timeZone?: string;
+  workingDays?: string;
+  weeklyOff?: string;
   name: string;
   email: string;
   phone: string;
@@ -700,6 +801,18 @@ export interface EvaluatorRecommendationDto {
 
 export interface InterviewDto {
   id: string;
+  candidateTimezone?: string;
+  jobId?: string;
+  jobDatabaseId?: string;
+  jobTitle?: string;
+  jobLocation?: string;
+  workingLocationType?: '' | 'On-site' | 'Remote' | 'Hybrid' | 'Work from Office' | 'Work from Home';
+  jobShift?: '' | 'General' | 'Day' | 'Night' | 'Rotational' | 'Flexible' | 'Other';
+  shiftStartTime?: string;
+  shiftEndTime?: string;
+  timeZone?: string;
+  workingDays?: string;
+  weeklyOff?: string;
   candidateId: string;
   candidateName: string;
   candidateEmail: string;

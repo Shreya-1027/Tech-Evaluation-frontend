@@ -12,44 +12,54 @@ import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined
 import HourglassTopOutlinedIcon from '@mui/icons-material/HourglassTopOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
-import AddIcon from '@mui/icons-material/Add';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { StatCard } from '../../components/StatCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
-import { candidatesApi, feedbackApi, interviewsApi } from '../../services/apiClient';
+import { candidatesApi, interviewsApi } from '../../services/apiClient';
 import { CandidateDto, InterviewDto } from '../../types';
 import { formatDateOnly } from '../../utils/formatters';
 
 const REQUEST_GRID_COLUMNS = 'minmax(280px, 2fr) minmax(180px, 1.15fr) 170px 240px';
 const REQUEST_TABLE_MIN_WIDTH = 950;
+const SUBMITTED_EVALUATION_STATUSES = new Set([
+  'Evaluation Requested',
+  'Pending Assignment',
+  'Assigned',
+  'Scheduled',
+  'Rescheduled',
+  'Upcoming',
+  'In Progress',
+  'Awaiting Feedback',
+  'Feedback Submitted',
+  'Under Review',
+  'Correction Required',
+  'Additional Information Requested',
+  'Approved',
+  'Report Generated',
+  'Completed',
+]);
 
 export const RecruiterDashboard: React.FC = () => {
   const { currentUser } = useAuth();
   const navigate = useNavigate();
-  const [candidates, setCandidates] = useState<CandidateDto[]>([]);
+  const [candidates, setCandidates] = useState<Array<CandidateDto & { recruiterId?: string }>>([]);
   const [evaluations, setEvaluations] = useState<InterviewDto[]>([]);
-  const [feedbackRecords, setFeedbackRecords] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [feedbackLoading, setFeedbackLoading] = useState(true);
-  const [feedbackLoadError, setFeedbackLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setCandidates([]);
     setEvaluations([]);
-    setFeedbackRecords([]);
     setLoading(true);
     setLoadError(null);
-    setFeedbackLoading(true);
-    setFeedbackLoadError(null);
     Promise.all([candidatesApi.list(), interviewsApi.list()])
       .then(([candidateResult, interviewResult]) => {
         if (!active) return;
-        setCandidates(candidateResult.candidates);
-        setEvaluations(interviewResult.interviews);
+        setCandidates(Array.isArray(candidateResult.candidates) ? candidateResult.candidates : []);
+        setEvaluations(Array.isArray(interviewResult.interviews) ? interviewResult.interviews : []);
         setLoadError(null);
       })
       .catch((error: unknown) => {
@@ -60,36 +70,38 @@ export const RecruiterDashboard: React.FC = () => {
         if (active) setLoading(false);
       });
 
-    feedbackApi.list()
-      .then((result) => {
-        if (active) setFeedbackRecords(result.feedback);
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setFeedbackLoadError(error instanceof Error ? error.message : 'Unable to load recruiter-visible feedback.');
-      })
-      .finally(() => {
-        if (active) setFeedbackLoading(false);
-      });
-
     return () => {
       active = false;
     };
   }, [currentUser?.id]);
 
   const recruiterCandidates = useMemo(() => {
-    const recruiterName = currentUser?.name.trim().toLocaleLowerCase();
-    if (!recruiterName) return [];
+    const recruiterName = typeof currentUser?.name === 'string'
+      ? currentUser.name.trim().toLocaleLowerCase()
+      : '';
+    if (!currentUser?.id && !recruiterName) return [];
     return candidates.filter((candidate) =>
-      typeof candidate.recruiterName === 'string' &&
-      candidate.recruiterName.trim().toLocaleLowerCase() === recruiterName
+      candidate.recruiterId
+        ? candidate.recruiterId === currentUser?.id
+        : Boolean(recruiterName) &&
+          typeof candidate.recruiterName === 'string' &&
+          candidate.recruiterName.trim().toLocaleLowerCase() === recruiterName
     );
-  }, [candidates, currentUser?.name]);
+  }, [candidates, currentUser?.id, currentUser?.name]);
 
   const recruiterEvaluations = useMemo(() => {
     const candidateIds = new Set(recruiterCandidates.map((candidate) => candidate.id));
     return evaluations.filter((evaluation) => candidateIds.has(evaluation.candidateId));
   }, [evaluations, recruiterCandidates]);
+
+  const submittedEvaluations = useMemo(() => {
+    const uniqueEvaluations = new Map(
+      recruiterEvaluations
+        .filter((evaluation) => SUBMITTED_EVALUATION_STATUSES.has(evaluation.status))
+        .map((evaluation) => [evaluation.id, evaluation])
+    );
+    return Array.from(uniqueEvaluations.values());
+  }, [recruiterEvaluations]);
 
   const recentRequests = useMemo(() => {
     return recruiterEvaluations
@@ -98,22 +110,13 @@ export const RecruiterDashboard: React.FC = () => {
       .slice(0, 5);
   }, [recruiterEvaluations]);
 
-  const pendingRequests = recruiterEvaluations.filter((evaluation) =>
-    evaluation.status === 'Evaluation Requested' || evaluation.status === 'Pending Assignment'
-  ).length;
-  const completedEvaluations = recruiterEvaluations.filter((evaluation) =>
+  const totalCandidates = new Set(recruiterCandidates.map((candidate) => candidate.id)).size;
+  const completedEvaluations = submittedEvaluations.filter((evaluation) =>
     evaluation.status === 'Completed'
   ).length;
-  const feedbackReceived = useMemo(() => {
-    const candidateIds = new Set(recruiterCandidates.map((candidate) => candidate.id));
-    return feedbackRecords.filter((record) =>
-      record.status === 'Approved' &&
-      typeof record.submittedAt === 'string' &&
-      Number.isFinite(Date.parse(record.submittedAt)) &&
-      typeof record.candidateId === 'string' &&
-      candidateIds.has(record.candidateId)
-    ).length;
-  }, [feedbackRecords, recruiterCandidates]);
+  const pendingEvaluations = submittedEvaluations.filter((evaluation) =>
+    evaluation.status !== 'Completed'
+  ).length;
 
   const metricValue = (value: number) => loading || loadError ? '—' : value;
 
@@ -132,9 +135,6 @@ export const RecruiterDashboard: React.FC = () => {
           <Button variant="outlined" onClick={() => navigate('/availability')}>
             Check Evaluator Availability
           </Button>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/candidates')}>
-            Add Candidate
-          </Button>
         </Box>
       </Box>
 
@@ -143,25 +143,20 @@ export const RecruiterDashboard: React.FC = () => {
           Dashboard data could not be loaded: {loadError}
         </Alert>
       )}
-      {feedbackLoadError && (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          Feedback received could not be loaded: {feedbackLoadError}
-        </Alert>
-      )}
 
       <Box className="metric-grid metrics-5">
         <StatCard
           label="Total Candidates"
-          value={metricValue(recruiterCandidates.length)}
+          value={metricValue(totalCandidates)}
           helper="Assigned to you"
           icon={<BadgeOutlinedIcon fontSize="small" />}
           accentTone="pink"
           onClick={() => navigate('/candidates')}
         />
         <StatCard
-          label="Pending Evaluation Requests"
-          value={metricValue(pendingRequests)}
-          helper="Awaiting evaluator assignment"
+          label="Total Submitted Requests"
+          value={metricValue(submittedEvaluations.length)}
+          helper="Successfully submitted requests"
           icon={<HourglassTopOutlinedIcon fontSize="small" />}
           accentTone="pending"
           onClick={() => navigate('/evaluation-requests')}
@@ -184,9 +179,9 @@ export const RecruiterDashboard: React.FC = () => {
           accentTone="success"
         />
         <StatCard
-          label="Feedback Received"
-          value={loading || loadError || feedbackLoading || feedbackLoadError ? '—' : feedbackReceived}
-          helper="Shared by evaluator or admin"
+          label="Pending Evaluations"
+          value={metricValue(pendingEvaluations)}
+          helper="Submitted, not yet completed"
           icon={<RateReviewOutlinedIcon fontSize="small" />}
           accentTone="success"
         />

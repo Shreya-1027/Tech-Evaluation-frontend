@@ -102,6 +102,7 @@ function arrayKeyForFamily(family: string): string | null {
     interviews: 'interviews',
     clients: 'clients',
     feedback: 'feedback',
+    jobs: 'jobs',
     sheets: 'sheets',
     transcripts: 'transcripts',
     reports: 'reports',
@@ -330,6 +331,7 @@ function responseEntityKey(family: string, path: string): string {
   if (family === 'feedback') return 'feedback';
   if (family === 'clients') return 'client';
   if (family === 'candidates') return 'candidate';
+  if (family === 'jobs') return 'job';
   if (family === 'evaluators') return 'evaluator';
   if (family === 'interviews') return 'interview';
   if (family === 'transcripts') return 'transcript';
@@ -945,9 +947,32 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
     });
   }
 
+  if (family === 'jobs' && isCreate) {
+    const existingJobs = listAccountEntities(data, 'jobs');
+    const usedNumbers = existingJobs
+      .map((job) => /^JOB-(\d{4})-(\d{4})$/.exec(String(job.jobId || '')))
+      .filter((match): match is RegExpExecArray => Boolean(match))
+      .map((match) => Number(match[2]));
+    const nextNumber = usedNumbers.length ? Math.max(...usedNumbers) + 1 : 1;
+    const requestedJobId = String(payload.jobId || '').trim();
+    const requestedIsUnique = !existingJobs.some((job) => String(job.jobId || '') === requestedJobId);
+    const generatedJobId = `JOB-${now.slice(0, 4)}-${String(nextNumber).padStart(4, '0')}`;
+    Object.assign(entity, {
+      jobId: /^JOB-\d{4}-\d{4}$/.test(requestedJobId) && requestedIsUnique ? requestedJobId : generatedJobId,
+      status: payload.status || 'Active',
+      disclosed: payload.disclosed ?? false,
+      recruiterId: activeAccountId,
+      recruiterName: activeAccountName || 'Recruiter',
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
   if (family === 'candidates' && isCreate) {
     Object.assign(entity, {
       createdDate: now,
+      candidateStatus: payload.candidateStatus || 'Active',
+      lastActivityDate: now,
       evaluationStatus: 'Draft',
       interviewId: null,
       assignedEvaluatorId: null,
@@ -968,6 +993,19 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
       candidateName: candidate.name || '',
       candidateEmail: candidate.email || '',
       candidatePhone: candidate.phone || '',
+      jobId: candidate.jobId || '',
+      jobDatabaseId: candidate.jobDatabaseId || '',
+      jobTitle: candidate.jobTitle || candidate.appliedPosition || '',
+      jobLocation: candidate.jobLocation || '',
+      workingLocationType: candidate.workingLocationType || '',
+      candidateTimezone: candidate.candidateTimezone || '',
+      candidateTimezone: candidate.candidateTimezone || '',
+      jobShift: candidate.jobShift || '',
+      shiftStartTime: candidate.shiftStartTime || '',
+      shiftEndTime: candidate.shiftEndTime || '',
+      timeZone: candidate.timeZone || '',
+      workingDays: candidate.workingDays || '',
+      weeklyOff: candidate.weeklyOff || '',
       resumeName: candidate.resumeName || '',
       resumeText: candidate.resumeText || '',
       jobDescription: candidate.jobDescription || '',

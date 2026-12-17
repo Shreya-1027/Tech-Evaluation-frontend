@@ -26,6 +26,7 @@ import { candidatesApi } from '../../services/apiClient';
 import { CandidateDto, UserRole } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
+import { normalizeWorkArrangement } from '../../utils/jobDescriptionExtraction';
 import {
   getCandidateJobDescription,
   prepareCandidateDocument,
@@ -297,6 +298,7 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
 
   const details: Array<[string, string]> = [
     ['Candidate ID', candidate.id],
+    ['Candidate Status', candidate.candidateStatus || 'Active'],
     ['Full Name', candidate.name],
     ['Email Address', candidate.email],
     ['Contact Number', candidate.phone],
@@ -304,7 +306,20 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
     ['Current Company', valueOrUnavailable(candidate.currentCompany)],
     ['Applied Position', valueOrUnavailable(candidate.appliedPosition)],
     currentUser?.role === UserRole.MAIN_ADMIN ? ['Team', valueOrUnavailable(candidate.team)] : ['Department', valueOrUnavailable(candidate.department)],
+    ['Job ID', valueOrUnavailable(candidate.jobId)],
+    ['Job Title', valueOrUnavailable(candidate.jobTitle)],
+    ['Job Location', valueOrUnavailable(candidate.jobLocation)],
+    ['Work Arrangement', valueOrUnavailable(normalizeWorkArrangement(candidate.workingLocationType))],
+    ['Job Shift', valueOrUnavailable(candidate.jobShift)],
+    ['Shift Start', valueOrUnavailable(candidate.shiftStartTime)],
+    ['Shift End', valueOrUnavailable(candidate.shiftEndTime)],
+    ['Time Zone', valueOrUnavailable(candidate.timeZone)],
+    ['Working Days', valueOrUnavailable(candidate.workingDays)],
+    ['Weekly Off', valueOrUnavailable(candidate.weeklyOff)],
+    ['Department', valueOrUnavailable(candidate.department)],
     ['Location', valueOrUnavailable(candidate.location)],
+    ['Candidate Time Zone', valueOrUnavailable(candidate.candidateTimezone)],
+    ['Last Activity', candidate.lastActivityDate ? formatDateTime(candidate.lastActivityDate) : '—'],
     ['Market', valueOrUnavailable(candidate.market)],
     ['Evaluation Request ID', candidate.interviewId || 'No evaluation request'],
     ['Evaluation Request Status', valueOrUnavailable(candidate.evaluationStatus)],
@@ -312,6 +327,18 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
     ['Recruiter Name', valueOrUnavailable(candidate.recruiterName)],
     ['Registration Date', candidate.createdDate ? formatDateOnly(candidate.createdDate) : '—'],
   ];
+  const recruiterHiddenCandidateFields = new Set([
+    'Current Company',
+    'Job Shift',
+    'Shift Start',
+    'Shift End',
+    'Working Days',
+    'Weekly Off',
+    'Department',
+  ]);
+  const visibleDetails = isRecruiter
+    ? details.filter(([label]) => !recruiterHiddenCandidateFields.has(label))
+    : details;
 
   return (
     <PageTransition>
@@ -341,7 +368,7 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
         <Paper sx={{ p: { xs: 2, sm: 2.5 }, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
           <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>Candidate Information</Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-            {details.map(([label, value]) => (
+            {visibleDetails.map(([label, value]) => (
               <Box key={label} sx={{ minWidth: 0 }}>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>{label}</Typography>
                 <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{value}</Typography>
@@ -358,6 +385,17 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
                 ['Client Name', candidate.clientName],
                 ['Associated Job Requirement', candidate.appliedPosition],
                 currentUser?.role === UserRole.MAIN_ADMIN ? ['Team', candidate.team] : ['Department', candidate.department],
+                ['Job ID', candidate.jobId],
+                ['Job Title', candidate.jobTitle],
+                ['Job Location', candidate.jobLocation],
+                ['Work Arrangement', normalizeWorkArrangement(candidate.workingLocationType)],
+                ['Job Shift', candidate.jobShift],
+                ['Shift Start', candidate.shiftStartTime],
+                ['Shift End', candidate.shiftEndTime],
+                ['Time Zone', candidate.timeZone],
+                ['Working Days', candidate.workingDays],
+                ['Weekly Off', candidate.weeklyOff],
+                ['Department', candidate.department],
                 ['Market', candidate.market],
               ].map(([label, value]) => (
                 <Box key={label} sx={{ minWidth: 0 }}>
@@ -434,7 +472,7 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
         </Typography>
       </Paper>
 
-      <SubmittedEvaluationOutputs candidateId={candidate.id} compact />
+      {!isRecruiter && <SubmittedEvaluationOutputs candidateId={candidate.id} compact />}
 
       <Dialog open={Boolean(previewDocument)} onClose={() => setPreviewDocument(null)} maxWidth="lg" fullWidth>
         <DialogTitle sx={{ overflowWrap: 'anywhere' }}>{previewDocument?.name}</DialogTitle>

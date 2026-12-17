@@ -6,7 +6,9 @@ import {
   DialogContent,
   DialogContentText,
   DialogTitle,
+  IconButton,
 } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -18,6 +20,7 @@ interface ConfirmDialogProps {
   onConfirm: () => void;
   onCancel: () => void;
   children?: React.ReactNode;
+  showCloseButton?: boolean;
 }
 
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
@@ -30,10 +33,23 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onConfirm,
   onCancel,
   children,
+  showCloseButton = false,
 }) => {
   return (
     <Dialog open={open} onClose={onCancel} maxWidth="xs" fullWidth>
-      <DialogTitle sx={{ fontWeight: 700, color: 'var(--color-text-primary)', pb: 1 }}>{title}</DialogTitle>
+      <DialogTitle sx={{ fontWeight: 700, color: 'var(--color-text-primary)', pb: 1, pr: showCloseButton ? 7 : 3 }}>
+        {title}
+        {showCloseButton && (
+          <IconButton
+            aria-label="Close"
+            onClick={onCancel}
+            size="small"
+            sx={{ position: 'absolute', right: 12, top: 12 }}
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        )}
+      </DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ color: 'var(--color-text-secondary)', fontSize: '0.875rem', mb: children ? 2 : 0 }}>
           {description}

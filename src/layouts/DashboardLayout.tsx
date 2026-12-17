@@ -78,6 +78,7 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
     case UserRole.RECRUITER:
       return [
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
+        { label: 'Jobs', path: '/jobs', icon: <AssignmentTurnedInOutlinedIcon fontSize="small" /> },
         { label: 'Candidates', path: '/candidates', icon: <BadgeOutlinedIcon fontSize="small" /> },
         { label: 'Evaluator Availability', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
         { label: 'Evaluation Requests', path: '/evaluation-requests', icon: <PlaylistAddCheckOutlinedIcon fontSize="small" /> },
@@ -131,6 +132,7 @@ const BREADCRUMB_TITLES: Record<string, string> = {
   dashboard: 'Dashboard',
   users: 'User Management',
   candidates: 'Candidates',
+  jobs: 'Jobs',
   evaluators: 'Evaluators',
   teams: 'Teams',
   clients: 'Client Management',
@@ -946,7 +948,7 @@ export const DashboardLayout: React.FC = () => {
               <MenuItem
                 onClick={() => {
                   setProfileAnchor(null);
-                  navigate('/help-support');
+                  navigate('/help-support', { replace: false });
                 }}
               >
                 <ListItemIcon>

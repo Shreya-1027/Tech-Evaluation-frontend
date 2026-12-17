@@ -588,6 +588,7 @@ function resolveGet(path: string): unknown {
   if (workspaceSnapshots[base] !== undefined) return clone(workspaceSnapshots[base]);
   if (workspaceSnapshots[full] !== undefined) return clone(workspaceSnapshots[full]);
 
+  if (base === '/jobs') return { jobs: [] };
   if (base === '/rbac/roles') return { roles: clone(directory.roles) };
   if (base === '/rbac/users') return { users: clone(directory.users) };
   if (base.startsWith('/rbac/roles/') && segments[2] === 'audit') {
@@ -768,11 +769,13 @@ function resolveGet(path: string): unknown {
   // Detail resources derived from collections
   if (segments.length === 2) {
     const [family, id] = segments;
-    if (['candidates', 'evaluators', 'interviews', 'clients', 'feedback', 'transcripts', 'reports'].includes(family)) {
+    if (['candidates', 'evaluators', 'interviews', 'clients', 'feedback', 'transcripts', 'reports', 'jobs'].includes(family)) {
       const entity = findInCollection(family, id);
       if (entity) {
         const key =
-          family === 'candidates'
+          family === 'jobs'
+            ? 'job'
+            : family === 'candidates'
             ? 'candidate'
             : family === 'evaluators'
               ? 'evaluator'

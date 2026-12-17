@@ -148,6 +148,7 @@ export function getStatusVisual(status: string): {
       };
     case 'Report Generated':
     case 'Assigned':
+    case 'In Progress':
     case 'Feedback Submitted':
     case 'Submitted':
     case 'Recommended with Conditions':
@@ -168,6 +169,8 @@ export function getStatusVisual(status: string): {
       };
     case 'Evaluation Requested':
     case 'Pending Assignment':
+    case 'Pending':
+    case 'Waiting for Feedback':
     case 'Awaiting Feedback':
     case 'Under Review':
     case 'Pending Verification':

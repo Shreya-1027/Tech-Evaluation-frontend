@@ -9,6 +9,7 @@ import { LoginPage } from '../pages/auth/LoginPage';
 import { SessionExpiredPage, UnauthorizedPage } from '../pages/auth/AuthUtilityPages';
 import { RoleDashboardRouter } from '../pages/dashboards/RoleDashboardRouter';
 import { CandidatesPage } from '../pages/candidates/CandidatesPage';
+import { JobsPage } from '../pages/JobsPage';
 import { CandidateProfilePage } from '../pages/candidates/CandidateProfilePage';
 import { RecruiterCandidateProfilePage } from '../pages/candidates/RecruiterCandidateProfilePage';
 import { EvaluatorsPage } from '../pages/evaluators/EvaluatorsPage';
@@ -141,6 +142,14 @@ export const AppRoutes: React.FC = () => {
           element={
             <ProtectedRoute requiredPermissions={routePermissions['/candidates']}>
               <CandidatesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="jobs"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.RECRUITER]}>
+              <JobsPage />
             </ProtectedRoute>
           }
         />
@@ -366,7 +375,20 @@ export const AppRoutes: React.FC = () => {
         />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="appearance" element={<AppearancePage />} />
-        <Route path="help-support" element={<HelpSupportPage />} />
+        <Route
+          path="help-support"
+          element={
+            <ProtectedRoute allowedRoles={[
+              UserRole.MAIN_ADMIN,
+              UserRole.RECRUITER,
+              UserRole.EVALUATOR_ADMIN,
+              UserRole.EVALUATOR,
+              UserRole.FINANCE_AUDITOR,
+            ]}>
+              <HelpSupportPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="notifications"
           element={

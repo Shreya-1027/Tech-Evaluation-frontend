@@ -4,6 +4,7 @@ import { ClientName } from '../../components/ClientName';
 import {
   Alert,
   Avatar,
+  Autocomplete,
   Box,
   Button,
   Chip,
@@ -41,14 +42,27 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { FileUploadField } from '../../components/FileUploadField';
-import { candidatesApi, clientsApi, interviewsApi, matchingApi } from '../../services/apiClient';
+import { candidatesApi, clientsApi, interviewsApi, jobsApi, matchingApi } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
-import { CandidateDto, ClientDto, EvaluatorRecommendationDto, InterviewDto, MarketType, UserRole } from '../../types';
+import {
+  CandidateDto,
+  CandidateJobSubmission,
+  CandidateReactivationRequest,
+  ClientDto,
+  EvaluatorRecommendationDto,
+  InterviewDto,
+  JobRecord,
+  MarketType,
+  UserRole,
+} from '../../types';
 import { formatDateTime, toTeAdminCandidateStatus } from '../../utils/formatters';
 import { exportRows } from '../../utils/exportData';
 import { getCandidateJobDescription, saveCandidateJobDescription } from './candidateDocumentStorage';
 import { TeAdminCandidateDetailsDrawer } from './TeAdminCandidateDetailsDrawer';
 import { buildJobDescriptionPdfBytes } from '../../utils/pdfExport';
+import { normalizeWorkArrangement } from '../../utils/jobDescriptionExtraction';
+import { CANDIDATE_TIMEZONES, extractResumeDetails } from '../../utils/resumeExtraction';
+import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 type CandidateRecState = {
   loading: boolean;
@@ -135,12 +149,15 @@ function resolveCandidateSlot(candidate: CandidateDto, recommendation?: Evaluato
 
 interface ExtractedCandidateDetails {
   name?: string;
+  appliedPosition?: string;
   email?: string;
   phone?: string;
   experienceYears?: number;
   currentCompany?: string;
   location?: string;
   primarySkills?: string[];
+  secondarySkills?: string[];
+  suggestedTimezone?: string;
 }
 
 interface ExtractedJobDetails {
@@ -175,16 +192,37 @@ interface CandidatesPageNavigationState {
 
 type ExtractionState = 'idle' | 'processing' | 'success';
 
-const simulateResumeExtraction = async (_file: File): Promise<ExtractedCandidateDetails> => {
-  await new Promise((resolve) => window.setTimeout(resolve, 900));
+const extractResumeForCandidate = async (file: File): Promise<ExtractedCandidateDetails> => {
+  let text = '';
+  if (/\.pdf$/i.test(file.name)) {
+    const pdfjs = await import('pdfjs-dist');
+    pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
+    const document = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pages: string[] = [];
+    for (let index = 1; index <= document.numPages; index += 1) {
+      const page = await document.getPage(index);
+      const content = await page.getTextContent();
+      pages.push(content.items.map((item) => ('str' in item ? item.str : '')).join(' '));
+    }
+    text = pages.join('\n');
+  } else {
+    const mammoth = await import('mammoth/mammoth.browser');
+    const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+    text = result.value;
+  }
+  if (!text.trim()) throw new Error('No readable text was found in the resume.');
+  const extracted = extractResumeDetails(text);
   return {
-    name: 'Aarav Kulkarni',
-    email: 'aarav.kulkarni@example.com',
-    phone: '+91 98100 00000',
-    experienceYears: 7,
-    currentCompany: 'GridPulse Labs',
-    location: 'Bengaluru, India',
-    primarySkills: ['Java', 'Spring Boot', 'Kafka', 'PostgreSQL'],
+    name: extracted.name,
+    appliedPosition: extracted.appliedPosition,
+    email: extracted.email,
+    phone: extracted.phone,
+    experienceYears: extracted.experienceYears ?? undefined,
+    currentCompany: extracted.currentCompany,
+    location: extracted.location,
+    primarySkills: extracted.primarySkills,
+    secondarySkills: extracted.secondarySkills,
+    suggestedTimezone: extracted.suggestedTimezone,
   };
 };
 
@@ -379,6 +417,13 @@ export const CandidatesPage: React.FC = () => {
     && (hasPermission('Candidates', 'create') || hasPermission('Evaluations', 'create'));
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
   const [clients, setClients] = useState<ClientDto[]>([]);
+  const [activeJobs, setActiveJobs] = useState<JobRecord[]>([]);
+  const [recruiterJobs, setRecruiterJobs] = useState<JobRecord[]>([]);
+  const [selectedJobId, setSelectedJobId] = useState('');
+  const [existingCandidate, setExistingCandidate] = useState<CandidateDto | null>(null);
+  const [candidateSubmissions, setCandidateSubmissions] = useState<CandidateJobSubmission[]>([]);
+  const [reactivationReason, setReactivationReason] = useState('');
+  const [reactivationRequest, setReactivationRequest] = useState<CandidateReactivationRequest | null>(null);
   const [clientFilter, setClientFilter] = useState(recruiterListState?.clientFilter || 'All');
   const [statusFilter, setStatusFilter] = useState(recruiterListState?.statusFilter || 'All');
   const [appliedFromDate, setAppliedFromDate] = useState(recruiterListState?.appliedFromDate || '');
@@ -391,7 +436,19 @@ export const CandidatesPage: React.FC = () => {
   // Add / Edit Candidate Dialog
   const [formOpen, setFormOpen] = useState(false);
   const [resumePreview, setResumePreview] = useState<CandidateDto | null>(null);
+  const [resumePreviewUrl, setResumePreviewUrl] = useState('');
+  const [resumePreviewHtml, setResumePreviewHtml] = useState('');
+  const [resumePreviewError, setResumePreviewError] = useState('');
+  const [resumePreviewLoading, setResumePreviewLoading] = useState(false);
+  const [updatingCandidateStatusId, setUpdatingCandidateStatusId] = useState('');
+  const updatingCandidateStatusIds = React.useRef(new Set<string>());
   const [jdPreview, setJdPreview] = useState<CandidateDto | null>(null);
+  const [recruiterJdPreview, setRecruiterJdPreview] = useState<CandidateDto | null>(null);
+  const [recruiterJdPreviewUrl, setRecruiterJdPreviewUrl] = useState('');
+  const [recruiterJdPreviewHtml, setRecruiterJdPreviewHtml] = useState('');
+  const [recruiterJdPreviewText, setRecruiterJdPreviewText] = useState('');
+  const [recruiterJdPreviewError, setRecruiterJdPreviewError] = useState('');
+  const [recruiterJdPreviewLoading, setRecruiterJdPreviewLoading] = useState(false);
   const [editing, setEditing] = useState<CandidateDto | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -405,6 +462,7 @@ export const CandidatesPage: React.FC = () => {
   const [team, setTeam] = useState('');
   const [department, setDepartment] = useState('');
   const [location, setLocation] = useState('');
+  const [candidateTimezone, setCandidateTimezone] = useState('');
   const [jobDescription, setJobDescription] = useState('');
   const [resumeName, setResumeName] = useState('');
   const [resumeFile, setResumeFile] = useState<File | null>(null);
@@ -422,6 +480,7 @@ export const CandidatesPage: React.FC = () => {
   const [formError, setFormError] = useState('');
   const extractionRun = React.useRef(0);
   const jdExtractionRun = React.useRef(0);
+  const resumePreviewRun = React.useRef(0);
   const [holdCandidate, setHoldCandidate] = useState<CandidateDto | null>(null);
   const [holdReason, setHoldReason] = useState('');
   const [detailsCandidate, setDetailsCandidate] = useState<CandidateDto | null>(null);
@@ -474,23 +533,32 @@ export const CandidatesPage: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const [cRes, clRes, intRes] = await Promise.all([
+      const [cRes, clRes, intRes, jobRes] = await Promise.all([
         candidatesApi.list(),
         clientsApi.list(),
         isEvaluatorAdmin
           ? interviewsApi.list().catch(() => ({ interviews: [] as InterviewDto[] }))
           : Promise.resolve({ interviews: [] as InterviewDto[] }),
+        isRecruiter ? jobsApi.list() : Promise.resolve({ jobs: [] as JobRecord[] }),
       ]);
       setCandidates(cRes.candidates);
       setClients(clRes.clients);
       if (isEvaluatorAdmin) setInterviewHistory(intRes.interviews || []);
+      const ownedJobs = jobRes.jobs.filter((job) =>
+        isRecruiter && (!currentUser?.id || job.recruiterId === currentUser.id)
+      );
+      setRecruiterJobs(ownedJobs);
+      setActiveJobs(jobRes.jobs.filter((job) =>
+        isRecruiter && job.status === 'Active'
+        && (!currentUser?.id || job.recruiterId === currentUser.id)
+      ));
       if (!clientId && clRes.clients.length > 0) {
         setClientId(clRes.clients[0].id);
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load candidates', 'error');
     }
-  }, [clientId, isEvaluatorAdmin, showToast]);
+  }, [clientId, currentUser?.id, isEvaluatorAdmin, isRecruiter, showToast]);
 
   useEffect(() => {
     void loadData();
@@ -674,6 +742,11 @@ export const CandidatesPage: React.FC = () => {
     setEmail('');
     setPhone('');
     setAppliedPosition('');
+    setSelectedJobId('');
+    setExistingCandidate(null);
+    setCandidateSubmissions([]);
+    setReactivationReason('');
+    setReactivationRequest(null);
     setClientId(clients.find((c) => c.active)?.id || clients[0]?.id || '');
     setPrimarySkillsText('');
     setSecondarySkillsText('');
@@ -682,6 +755,7 @@ export const CandidatesPage: React.FC = () => {
     setDepartment('');
     setTeam('');
     setLocation('');
+    setCandidateTimezone('');
     setJobDescription('');
     setResumeName('');
     setResumeFile(null);
@@ -709,6 +783,7 @@ export const CandidatesPage: React.FC = () => {
     setEmail(c.email);
     setPhone(c.phone);
     setAppliedPosition(c.appliedPosition);
+    setSelectedJobId(c.jobDatabaseId || '');
     setClientId(c.clientId);
     setPrimarySkillsText(c.primarySkills.join(', '));
     setSecondarySkillsText(c.secondarySkills.join(', '));
@@ -717,6 +792,7 @@ export const CandidatesPage: React.FC = () => {
     setDepartment(c.department || '');
     setTeam(c.team || '');
     setLocation(c.location || '');
+    setCandidateTimezone(c.candidateTimezone || '');
     setJobDescription(c.jobDescription || '');
     setResumeName(c.resumeName || '');
     setResumeFile(null);
@@ -775,6 +851,81 @@ export const CandidatesPage: React.FC = () => {
     }
   };
 
+  const previewResume = async (candidate: CandidateDto) => {
+    const run = ++resumePreviewRun.current;
+    setResumePreview(candidate);
+    setResumePreviewUrl('');
+    setResumePreviewHtml('');
+    setResumePreviewError('');
+    setResumePreviewLoading(true);
+    try {
+      const file = await candidatesApi.resume(candidate.id, candidate.resumeName);
+      if (run !== resumePreviewRun.current) return;
+      const extension = file.fileName.toLowerCase().split('.').pop();
+      if (extension === 'pdf') {
+        const header = await file.blob.slice(0, 1024).text();
+        if (!header.includes('%PDF-')) throw new Error('The uploaded resume PDF is invalid or corrupted.');
+        if (run !== resumePreviewRun.current) return;
+        setResumePreviewUrl(URL.createObjectURL(new Blob([file.blob], { type: 'application/pdf' })));
+      } else if (extension === 'docx') {
+        const prefix = new Uint8Array(await file.blob.slice(0, 4).arrayBuffer());
+        if (!(prefix[0] === 0x50 && prefix[1] === 0x4b && prefix[2] === 0x03 && prefix[3] === 0x04)) {
+          throw new Error('The uploaded resume DOCX is invalid or corrupted.');
+        }
+        const mammoth = await import('mammoth/mammoth.browser');
+        const result = await mammoth.convertToHtml({ arrayBuffer: await file.blob.arrayBuffer() });
+        if (!result.value.trim()) throw new Error('No readable content was found in the uploaded resume.');
+        if (run !== resumePreviewRun.current) return;
+        setResumePreviewHtml(result.value);
+      } else {
+        throw new Error('This resume format cannot be previewed. Upload a PDF or DOCX resume.');
+      }
+    } catch (err) {
+      if (run === resumePreviewRun.current) setResumePreviewError(err instanceof Error ? err.message : 'Unable to preview the uploaded resume.');
+    } finally {
+      if (run === resumePreviewRun.current) setResumePreviewLoading(false);
+    }
+  };
+
+  const closeResumePreview = () => {
+    resumePreviewRun.current += 1;
+    setResumePreview(null);
+    setResumePreviewUrl('');
+    setResumePreviewHtml('');
+    setResumePreviewError('');
+  };
+
+  useEffect(() => {
+    if (!resumePreviewUrl) return undefined;
+    return () => URL.revokeObjectURL(resumePreviewUrl);
+  }, [resumePreviewUrl]);
+
+  const setCandidateActiveStatus = async (candidate: CandidateDto) => {
+    if (updatingCandidateStatusIds.current.has(candidate.id)) return;
+    const nextStatus = candidate.candidateStatus === 'Inactive' ? 'Active' : 'Inactive';
+    const previousStatus = candidate.candidateStatus || 'Active';
+    updatingCandidateStatusIds.current.add(candidate.id);
+    setUpdatingCandidateStatusId(candidate.id);
+    setCandidates((current) => current.map((item) => item.id === candidate.id
+      ? { ...item, candidateStatus: nextStatus }
+      : item));
+    try {
+      const result = await candidatesApi.update(candidate.id, { candidateStatus: nextStatus });
+      setCandidates((current) => current.map((item) => item.id === candidate.id
+        ? { ...item, ...(result.candidate || {}), candidateStatus: nextStatus }
+        : item));
+      showToast(`${candidate.name} marked ${nextStatus.toLowerCase()}`, 'success');
+    } catch (err) {
+      setCandidates((current) => current.map((item) => item.id === candidate.id
+        ? { ...item, candidateStatus: previousStatus }
+        : item));
+      showToast(err instanceof Error ? err.message : 'Unable to update candidate status.', 'error');
+    } finally {
+      updatingCandidateStatusIds.current.delete(candidate.id);
+      setUpdatingCandidateStatusId('');
+    }
+  };
+
   const downloadJobDescription = async (candidate: CandidateDto) => {
     try {
       const document = await getCandidateJobDescription(candidate.id);
@@ -814,6 +965,181 @@ export const CandidatesPage: React.FC = () => {
     }
   };
 
+  const getRecruiterJobDescription = async (candidate: CandidateDto) => {
+    let job = candidate.jobDatabaseId
+      ? recruiterJobs.find((item) => item.id === candidate.jobDatabaseId)
+      : undefined;
+    if (!job && candidate.jobId) {
+      job = recruiterJobs.find((item) => item.jobId === candidate.jobId);
+    }
+    if (!job && candidate.jobDatabaseId) {
+      try {
+        const result = await jobsApi.get(candidate.jobDatabaseId);
+        if (result?.job?.id === candidate.jobDatabaseId) job = result.job;
+      } catch {
+        // Fall back to candidate-associated document storage and text if available.
+      }
+    }
+
+    if (job?.jobDescriptionBase64?.trim()) {
+      const fileReference = job.jobDescriptionBase64.trim();
+      const fileName = job.jobDescriptionFileName || 'job-description.pdf';
+      const extension = fileName.toLowerCase().split('.').pop();
+      const contentType = extension === 'pdf' ? 'application/pdf'
+        : extension === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          : extension === 'doc' ? 'application/msword' : 'application/octet-stream';
+      let blob: Blob;
+      if (/^(data:|blob:|https?:\/\/)/i.test(fileReference)) {
+        const response = await fetch(fileReference);
+        if (!response.ok) throw new Error(`Unable to read the associated JD file (HTTP ${response.status}).`);
+        blob = await response.blob();
+      } else {
+        try {
+          const bytes = Uint8Array.from(atob(fileReference.replace(/\s/g, '')), (character) => character.charCodeAt(0));
+          blob = new Blob([bytes], { type: contentType });
+        } catch {
+          throw new Error('The associated JD file reference is invalid.');
+        }
+      }
+      if (!blob.size) throw new Error('The associated JD file is empty or unavailable.');
+      return { name: fileName, blob, text: '', title: job.jobTitle || candidate.appliedPosition || 'Job Description' };
+    }
+
+    const storedDocument = await getCandidateJobDescription(candidate.id);
+    if (storedDocument) {
+      return {
+        name: storedDocument.name,
+        blob: storedDocument.blob,
+        text: '',
+        title: job?.jobTitle || candidate.appliedPosition || 'Job Description',
+      };
+    }
+    const text = (typeof job?.jobDescriptionText === 'string' && job.jobDescriptionText.trim())
+      || (typeof candidate.jobDescription === 'string' && candidate.jobDescription.trim())
+      || '';
+    if (text) return { name: '', blob: null, text, title: job?.jobTitle || candidate.appliedPosition || 'Job Description' };
+    throw new Error('No JD file or description is associated with this candidate.');
+  };
+
+  const downloadRecruiterJobDescription = async (candidate: CandidateDto) => {
+    try {
+      const document = await getRecruiterJobDescription(candidate);
+      if (!document.blob) {
+        showToast('There is no original JD file to download for this candidate.', 'info');
+        return;
+      }
+      const url = URL.createObjectURL(document.blob);
+      const link = window.document.createElement('a');
+      link.href = url;
+      link.download = document.name;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to download the JD document.', 'error');
+    }
+  };
+
+  const previewRecruiterJobDescription = async (candidate: CandidateDto) => {
+    setRecruiterJdPreview(candidate);
+    setRecruiterJdPreviewUrl('');
+    setRecruiterJdPreviewHtml('');
+    setRecruiterJdPreviewText('');
+    setRecruiterJdPreviewError('');
+    setRecruiterJdPreviewLoading(true);
+    try {
+      const document = await getRecruiterJobDescription(candidate);
+      if (!document.blob) {
+        setRecruiterJdPreviewText(document.text);
+        return;
+      }
+      const extension = document.name.toLowerCase().split('.').pop();
+      if (extension === 'pdf') {
+        const header = await document.blob.slice(0, 1024).text();
+        if (!header.includes('%PDF-')) throw new Error('The associated JD PDF is invalid or corrupted.');
+        setRecruiterJdPreviewUrl(URL.createObjectURL(new Blob([document.blob], { type: 'application/pdf' })));
+      } else if (extension === 'docx') {
+        const prefix = new Uint8Array(await document.blob.slice(0, 4).arrayBuffer());
+        if (!(prefix[0] === 0x50 && prefix[1] === 0x4b && prefix[2] === 0x03 && prefix[3] === 0x04)) {
+          throw new Error('The associated JD DOCX is invalid or corrupted.');
+        }
+        // @ts-expect-error mammoth does not publish declarations for its browser entry point.
+        const mammoth = await import('mammoth/mammoth.browser');
+        const result = await mammoth.convertToHtml({ arrayBuffer: await document.blob.arrayBuffer() });
+        if (!result.value.trim()) throw new Error('No readable content was found in the associated JD DOCX.');
+        setRecruiterJdPreviewHtml(result.value);
+      } else {
+        throw new Error('This JD file type cannot be previewed. PDF and DOCX files are supported.');
+      }
+    } catch (error) {
+      setRecruiterJdPreviewError(error instanceof Error ? error.message : 'Unable to preview the associated JD.');
+    } finally {
+      setRecruiterJdPreviewLoading(false);
+    }
+  };
+
+  const closeRecruiterJobDescriptionPreview = () => {
+    setRecruiterJdPreview(null);
+    setRecruiterJdPreviewUrl('');
+  };
+
+  useEffect(() => () => {
+    if (recruiterJdPreviewUrl) URL.revokeObjectURL(recruiterJdPreviewUrl);
+  }, [recruiterJdPreviewUrl]);
+
+  const normalizeEmail = (value: unknown) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : '';
+
+  const normalizePhone = (value: unknown) =>
+    typeof value === 'string' ? value.replace(/\D/g, '') : '';
+
+  const readMockArray = <T,>(key: string): T[] => {
+    try {
+      const saved = localStorage.getItem(key);
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed as T[] : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const saveMockArray = <T,>(key: string, value: T[]) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Keep the current UI usable if browser storage is unavailable.
+    }
+  };
+
+  const findExistingCandidate = (email: string, phone: string, candidateName: string) => {
+    const normalizedEmail = normalizeEmail(email);
+    const normalizedPhone = normalizePhone(phone);
+    if (!normalizedEmail && !normalizedPhone) return null;
+    return candidates.find((candidate) => {
+      const emailMatches = normalizedEmail && normalizeEmail(candidate.email) === normalizedEmail;
+      const phoneMatches = normalizedPhone && normalizePhone(candidate.phone) === normalizedPhone;
+      return Boolean(emailMatches || phoneMatches);
+    }) || null;
+  };
+
+  const loadCandidateSubmissionHistory = (candidateId: string) => {
+    const submissions = readMockArray<CandidateJobSubmission>('sylvaeval_candidate_job_submissions');
+    const rehydrated = submissions.filter((submission) => submission.candidateId === candidateId);
+    const candidate = candidates.find((item) => item.id === candidateId);
+    if (!rehydrated.length && candidate) {
+      return [{
+        id: `HIST-${candidate.id}`,
+        candidateId: candidate.id,
+        jobId: candidate.jobId || '',
+        jobTitle: candidate.jobTitle || candidate.appliedPosition,
+        clientName: candidate.clientName,
+        recruiterName: candidate.recruiterName,
+        submittedAt: candidate.createdDate,
+        status: candidate.evaluationStatus,
+      }].filter((submission) => submission.jobId);
+    }
+    return rehydrated;
+  };
+
   const populateFromResume = async (file: File) => {
     const validationError = validateDocument(file);
     if (validationError) {
@@ -831,16 +1157,22 @@ export const CandidatesPage: React.FC = () => {
     if (extractedFields.includes('experience')) setRequiredExperienceYears('');
     if (extractedFields.includes('company')) setCurrentCompany('');
     if (extractedFields.includes('location')) setLocation('');
+    if (extractedFields.includes('timezone')) setCandidateTimezone('');
     if (extractedFields.includes('skills')) setPrimarySkillsText('');
+    if (extractedFields.includes('secondarySkills')) setSecondarySkillsText('');
     setExtractedFields([]);
     setExtractionState('processing');
 
     try {
-      const details = await simulateResumeExtraction(file);
+      const details = await extractResumeForCandidate(file);
       if (run !== extractionRun.current) return;
 
       const populated: string[] = [];
       if (details.name) { setName(details.name); populated.push('name'); }
+      if (details.appliedPosition && !appliedPosition) {
+        setAppliedPosition(details.appliedPosition);
+        populated.push('position');
+      }
       if (details.email) { setEmail(details.email); populated.push('email'); }
       if (details.phone) { setPhone(details.phone); populated.push('phone'); }
       if (details.experienceYears !== undefined) {
@@ -848,10 +1180,36 @@ export const CandidatesPage: React.FC = () => {
         populated.push('experience');
       }
       if (details.currentCompany) { setCurrentCompany(details.currentCompany); populated.push('company'); }
-      if (details.location) { setLocation(details.location); populated.push('location'); }
+      if (typeof details.location === 'string' && details.location.trim()) {
+        setLocation(details.location.trim());
+        populated.push('location');
+      }
+      if (typeof details.suggestedTimezone === 'string' && details.suggestedTimezone.trim()) {
+        setCandidateTimezone(details.suggestedTimezone.trim());
+        populated.push('timezone');
+      }
       if (details.primarySkills?.length) {
         setPrimarySkillsText(details.primarySkills.join(', '));
         populated.push('skills');
+      }
+      if (details.secondarySkills?.length) {
+        setSecondarySkillsText(details.secondarySkills.join(', '));
+        populated.push('secondarySkills');
+      }
+      if (isRecruiter) {
+        const match = findExistingCandidate(details.email || '', details.phone || '', details.name || '');
+        setExistingCandidate(match);
+        if (match) {
+          setCandidateSubmissions(loadCandidateSubmissionHistory(match.id));
+          setSelectedJobId('');
+          const requests = readMockArray<CandidateReactivationRequest>('sylvaeval_candidate_reactivation_requests');
+          setReactivationRequest(requests.find((request) =>
+            request.candidateId === match.id && request.status === 'Pending Approval'
+          ) || null);
+        } else {
+          setCandidateSubmissions([]);
+          setReactivationRequest(null);
+        }
       }
       setExtractedFields(populated);
       setExtractionState('success');
@@ -870,6 +1228,11 @@ export const CandidatesPage: React.FC = () => {
     setResumeError('');
     setExtractionState('idle');
     setExtractedFields([]);
+    setCandidateTimezone('');
+    setExistingCandidate(null);
+    setCandidateSubmissions([]);
+    setReactivationRequest(null);
+    setReactivationReason('');
   };
 
   const populateFromJobDescription = async (file: File) => {
@@ -953,6 +1316,70 @@ export const CandidatesPage: React.FC = () => {
     }
     const primarySkills = primarySkillsText.split(',').map((s) => s.trim()).filter(Boolean);
     const secondarySkills = secondarySkillsText.split(',').map((s) => s.trim()).filter(Boolean);
+    const selectedJob = activeJobs.find((job) => job.id === selectedJobId) || null;
+    if (isRecruiter && !editing && !selectedJob) {
+      setFormError('Select an active job before creating the candidate.');
+      return;
+    }
+    if (isRecruiter && existingCandidate && selectedJob) {
+      const candidateStatus = existingCandidate.candidateStatus || 'Active';
+      const existingJobIds = new Set([
+        existingCandidate.jobId || '',
+        ...candidateSubmissions.map((submission) => submission.jobId),
+      ]);
+      if (existingJobIds.has(selectedJob.jobId)) {
+        setFormError('This candidate has already been submitted for the selected Job ID.');
+        return;
+      }
+      if (candidateStatus === 'Inactive') {
+        if (!reactivationReason.trim()) {
+          setFormError('Enter a reason to request reactivation for this inactive candidate.');
+          return;
+        }
+        const request: CandidateReactivationRequest = {
+          id: `REA-${Date.now()}`,
+          candidateId: existingCandidate.id,
+          jobId: selectedJob.jobId,
+          jobTitle: selectedJob.jobTitle,
+          clientName: selectedJob.clientName,
+          requestingRecruiter: currentUser?.name || 'Recruiter',
+          reason: reactivationReason.trim(),
+          status: 'Pending Approval',
+          requestedAt: new Date().toISOString(),
+        };
+        const requests = readMockArray<CandidateReactivationRequest>('sylvaeval_candidate_reactivation_requests');
+        saveMockArray('sylvaeval_candidate_reactivation_requests', [request, ...requests]);
+        setReactivationRequest(request);
+        showToast('Reactivation request submitted for approval', 'success');
+        setFormOpen(false);
+        return;
+      }
+
+      const submission: CandidateJobSubmission = {
+        id: `SUB-${Date.now()}`,
+        candidateId: existingCandidate.id,
+        jobId: selectedJob.jobId,
+        jobTitle: selectedJob.jobTitle,
+        clientName: selectedJob.clientName,
+        recruiterName: currentUser?.name || 'Recruiter',
+        submittedAt: new Date().toISOString(),
+        status: 'Requested',
+      };
+      const submissions = readMockArray<CandidateJobSubmission>('sylvaeval_candidate_job_submissions');
+      const duplicate = submissions.some((item) =>
+        item.candidateId === submission.candidateId && item.jobId === submission.jobId
+      );
+      if (duplicate) {
+        setFormError('This candidate and Job ID combination already exists.');
+        return;
+      }
+      saveMockArray('sylvaeval_candidate_job_submissions', [submission, ...submissions]);
+      setCandidateSubmissions((previous) => [submission, ...previous]);
+      showToast(`Existing candidate submitted for ${selectedJob.jobId}`, 'success');
+      setFormOpen(false);
+      await loadData();
+      return;
+    }
 
     if (!name.trim() || !email.includes('@') || !appliedPosition.trim() || primarySkills.length === 0) {
       setFormError('Candidate name, valid email, position, and at least one primary skill are required.');
@@ -980,11 +1407,41 @@ export const CandidatesPage: React.FC = () => {
           currentCompany,
           ...(isMainAdmin ? { team } : { department }),
           location: location.trim(),
+          candidateTimezone,
           jobDescription,
           resumeBase64,
           resumeName,
           primarySkills,
           secondarySkills,
+          ...(isRecruiter && selectedJob && 'jobId' in selectedJob ? {
+            jobDatabaseId: selectedJob.id,
+            jobId: String((selectedJob as JobRecord).jobId || ''),
+            jobTitle: String((selectedJob as JobRecord).jobTitle || ''),
+            jobLocation: String((selectedJob as JobRecord).jobLocation || ''),
+            workingLocationType: (selectedJob as JobRecord).workingLocationType,
+            jobDescriptionFileName: String((selectedJob as JobRecord).jobDescriptionFileName || ''),
+            jobShift: (selectedJob as JobRecord).jobShift,
+            shiftStartTime: (selectedJob as JobRecord).shiftStartTime,
+            shiftEndTime: (selectedJob as JobRecord).shiftEndTime,
+            timeZone: (selectedJob as JobRecord).timeZone,
+            workingDays: (selectedJob as JobRecord).workingDays,
+            weeklyOff: (selectedJob as JobRecord).weeklyOff,
+            clientId: (selectedJob as JobRecord).clientId || clientId,
+            clientName: (selectedJob as JobRecord).clientName || '',
+          } : isRecruiter && editing ? {
+            jobDatabaseId: editing.jobDatabaseId,
+            jobId: editing.jobId,
+            jobTitle: editing.jobTitle,
+            jobLocation: editing.jobLocation,
+            workingLocationType: editing.workingLocationType,
+            jobDescriptionFileName: editing.jobDescriptionFileName,
+            jobShift: editing.jobShift,
+            shiftStartTime: editing.shiftStartTime,
+            shiftEndTime: editing.shiftEndTime,
+            timeZone: editing.timeZone,
+            workingDays: editing.workingDays,
+            weeklyOff: editing.weeklyOff,
+          } : {}),
         });
         if (jdFile) {
           try {
@@ -1010,12 +1467,29 @@ export const CandidatesPage: React.FC = () => {
           requiredExperienceYears: Number(requiredExperienceYears),
           currentCompany,
           location: location.trim(),
+          candidateTimezone,
           jobDescription,
           resumeBase64,
           resumeName,
           primarySkills,
           secondarySkills,
           createInterviewRequest: false,
+          ...(isRecruiter && selectedJob ? {
+            jobDatabaseId: selectedJob.id,
+            jobId: (selectedJob as JobRecord).jobId,
+            jobTitle: (selectedJob as JobRecord).jobTitle,
+            jobLocation: (selectedJob as JobRecord).jobLocation,
+            workingLocationType: (selectedJob as JobRecord).workingLocationType,
+            jobDescriptionFileName: (selectedJob as JobRecord).jobDescriptionFileName,
+            jobShift: (selectedJob as JobRecord).jobShift,
+            shiftStartTime: (selectedJob as JobRecord).shiftStartTime,
+            shiftEndTime: (selectedJob as JobRecord).shiftEndTime,
+            timeZone: (selectedJob as JobRecord).timeZone,
+            workingDays: (selectedJob as JobRecord).workingDays,
+            weeklyOff: (selectedJob as JobRecord).weeklyOff,
+            clientId: (selectedJob as JobRecord).clientId,
+            clientName: (selectedJob as JobRecord).clientName,
+          } : {}),
         });
         showToast(`Registered ${created.candidate.name}`, 'success');
         if (jdFile) {
@@ -1075,6 +1549,13 @@ export const CandidatesPage: React.FC = () => {
       setResumePreview(r);
     }
   };
+
+  const getMappedJobId = (candidate: CandidateDto) =>
+    (candidate.jobDatabaseId
+      ? recruiterJobs.find((job) => job.id === candidate.jobDatabaseId)?.jobId
+      : undefined)
+    || recruiterJobs.find((job) => Boolean(candidate.jobId) && job.jobId === candidate.jobId)?.jobId
+    || candidate.jobId || '—';
 
   const teAdminEllipsisSx = {
     overflow: 'hidden',
@@ -1575,7 +2056,7 @@ export const CandidatesPage: React.FC = () => {
   const columns: ColumnDef<CandidateDto>[] = [
     {
       id: 'name',
-      label: 'Candidate & Position',
+      label: isRecruiter ? 'Candidate' : 'Candidate & Position',
       sortable: true,
       sortValue: (r) => r.name,
       minWidth: 195,
@@ -1654,15 +2135,16 @@ export const CandidatesPage: React.FC = () => {
         r.resumeName ? (
           <Button
             size="small"
-            onClick={() => openResume(r)}
+            onClick={() => isRecruiter ? void previewResume(r) : openResume(r)}
             sx={{
-              p: 0,
+              p: isRecruiter ? '2px 8px' : 0,
+              minWidth: isRecruiter ? 0 : undefined,
               textAlign: 'left',
-              textDecoration: 'underline',
+              textDecoration: isRecruiter ? 'none' : 'underline',
               overflowWrap: 'anywhere',
             }}
           >
-            {r.resumeName}
+            {isRecruiter ? 'View Resume' : r.resumeName}
           </Button>
         ) : (
           <Typography variant="caption" color="text.secondary">
@@ -1676,9 +2158,13 @@ export const CandidatesPage: React.FC = () => {
       label: 'Job Description (JD)',
       minWidth: 130,
       render: (r) => (
-        <Button size="small" variant="outlined" onClick={() => isRecruiter ? void downloadJobDescription(r) : setJdPreview(r)}>
-          {isRecruiter ? 'Download JD' : 'View JD'}
-        </Button>
+        isRecruiter ? (
+          <Button size="small" onClick={() => void previewRecruiterJobDescription(r)} sx={{ minWidth: 0, px: 0.5 }}>
+            View JD
+          </Button>
+        ) : (
+          <Button size="small" variant="outlined" onClick={() => setJdPreview(r)}>View JD</Button>
+        )
       ),
     },
     {
@@ -1717,6 +2203,20 @@ export const CandidatesPage: React.FC = () => {
       align: 'right',
       render: (r) => (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 0.75 }} onClick={(e) => e.stopPropagation()}>
+          {isRecruiter && (
+            <Box sx={{ display: 'flex', alignItems: 'center' }}>
+              <Button
+                size="small"
+                disabled={updatingCandidateStatusId === r.id}
+                onClick={() => void setCandidateActiveStatus(r)}
+                variant={(r.candidateStatus || 'Active') === 'Active' ? 'contained' : 'outlined'}
+                color={(r.candidateStatus || 'Active') === 'Active' ? 'success' : 'primary'}
+                sx={{ px: 1.25, minWidth: 68, fontSize: '0.72rem', whiteSpace: 'nowrap', textTransform: 'none' }}
+              >
+                {r.candidateStatus || 'Active'}
+              </Button>
+            </Box>
+          )}
           {(hasPermission('Candidates', 'edit') || currentUser?.role === UserRole.EVALUATOR_ADMIN) && (
             <Tooltip title="View candidate profile">
               <IconButton
@@ -1784,7 +2284,7 @@ export const CandidatesPage: React.FC = () => {
     ? evaluatorAdminColumns
     : columns
         .filter(({ id }) => isRecruiter
-          ? ['name', 'client', 'candidateExperience', 'resume', 'jd', 'requestedSchedule', 'evaluator', 'status', 'actions'].includes(id)
+          ? ['name', 'client', 'location', 'resume', 'jd', 'requestedSchedule', 'evaluator', 'status', 'actions'].includes(id)
           : isAdmin
             ? id !== 'evaluator' && id !== 'candidateExperience'
             : id !== 'location' && id !== 'recruiter' && id !== 'jd' && id !== 'candidateExperience')
@@ -2091,29 +2591,31 @@ export const CandidatesPage: React.FC = () => {
 {/* Resume Preview Dialog - Upstream change */}
 <Dialog
   open={Boolean(resumePreview)}
-  onClose={() => setResumePreview(null)}
-  maxWidth="sm"
+  onClose={closeResumePreview}
+  maxWidth={isRecruiter ? 'md' : 'sm'}
   fullWidth
   aria-labelledby="resume-preview-title"
 >
-  <DialogTitle id="resume-preview-title">
+  <DialogTitle id="resume-preview-title" sx={{ fontWeight: 700 }}>
     {resumePreview?.resumeName}
   </DialogTitle>
-  <DialogContent>
-    {resumePreview?.resumeText && (
-      <Typography
-        variant="body2"
-        sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 2 }}
-      >
-        {resumePreview.resumeText}
-      </Typography>
+  <DialogContent dividers={isRecruiter}>
+    {isRecruiter ? (
+      resumePreviewLoading ? <Box sx={{ display: 'flex', justifyContent: 'center', py: 5 }}><CircularProgress size={28} /></Box>
+        : resumePreviewError ? <Alert severity="error">{resumePreviewError}</Alert>
+          : resumePreviewUrl ? <Box component="iframe" title={`${resumePreview?.name || 'Candidate'} resume`} src={`${resumePreviewUrl}#toolbar=1&navpanes=0&scrollbar=1`} sx={{ width: '100%', height: '65vh', border: '1px solid var(--color-border)', borderRadius: 1 }} />
+            : resumePreviewHtml ? <Box sx={{ maxHeight: '65vh', overflowY: 'auto', px: 1, fontSize: '0.9rem', lineHeight: 1.7, color: 'var(--color-text-primary)', '& h1, & h2, & h3': { mt: 2, mb: 1 }, '& p': { my: 1 }, '& ul, & ol': { pl: 3 }, '& table': { borderCollapse: 'collapse', width: '100%' }, '& td, & th': { border: '1px solid var(--color-border)', p: 0.75 } }} dangerouslySetInnerHTML={{ __html: resumePreviewHtml }} />
+              : resumePreview ? <Alert severity="error">The original resume file is missing or unavailable.</Alert> : null
+    ) : (
+      <>
+        {resumePreview?.resumeText && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 2 }}>{resumePreview.resumeText}</Typography>}
+        <Typography variant="body2" color="text.secondary">The original resume file is unavailable for this record.</Typography>
+      </>
     )}
-    <Typography variant="body2" color="text.secondary">
-      The original resume file is unavailable for this record.
-    </Typography>
   </DialogContent>
   <DialogActions>
-    <Button onClick={() => setResumePreview(null)}>Close</Button>
+    {isRecruiter && <Button onClick={() => resumePreview && void downloadResume(resumePreview)} disabled={!resumePreview || resumePreviewLoading}>Download Resume</Button>}
+    <Button onClick={closeResumePreview}>Close</Button>
   </DialogActions>
 </Dialog>
 
@@ -2143,6 +2645,46 @@ export const CandidatesPage: React.FC = () => {
   </DialogActions>
 </Dialog>
 
+<Dialog
+  open={Boolean(recruiterJdPreview)}
+  onClose={closeRecruiterJobDescriptionPreview}
+  maxWidth="md"
+  fullWidth
+  aria-labelledby="recruiter-jd-preview-title"
+>
+  <DialogTitle id="recruiter-jd-preview-title" sx={{ fontWeight: 700 }}>
+    Job Description — {recruiterJdPreview?.appliedPosition || recruiterJdPreview?.name || 'Candidate'}
+  </DialogTitle>
+  <DialogContent dividers>
+    {recruiterJdPreviewLoading ? (
+      <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 180 }} role="status" aria-label="Loading job description">
+        <CircularProgress size={28} />
+      </Box>
+    ) : recruiterJdPreviewError ? (
+      <Alert severity="info">{recruiterJdPreviewError}</Alert>
+    ) : recruiterJdPreviewUrl ? (
+      <Box component="iframe" title="Associated Job Description PDF" src={`${recruiterJdPreviewUrl}#toolbar=1&navpanes=0&scrollbar=1`} sx={{ width: '100%', height: '65vh', border: '1px solid var(--color-border)', borderRadius: 1 }} />
+    ) : recruiterJdPreviewHtml ? (
+      <Box sx={{ maxHeight: '65vh', overflowY: 'auto', px: 1, fontSize: '0.9rem', lineHeight: 1.7, color: 'var(--color-text-primary)', '& h1, & h2, & h3': { mt: 2, mb: 1 }, '& p': { my: 1 }, '& ul, & ol': { pl: 3 }, '& table': { borderCollapse: 'collapse', width: '100%' }, '& td, & th': { border: '1px solid var(--color-border)', p: 0.75 } }} dangerouslySetInnerHTML={{ __html: recruiterJdPreviewHtml }} />
+    ) : recruiterJdPreviewText ? (
+      <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.7 }}>
+        {recruiterJdPreviewText}
+      </Typography>
+    ) : (
+      <Alert severity="info">No JD content is available for this candidate.</Alert>
+    )}
+  </DialogContent>
+  <DialogActions>
+    <Button
+      onClick={() => recruiterJdPreview && void downloadRecruiterJobDescription(recruiterJdPreview)}
+      disabled={!recruiterJdPreview || recruiterJdPreviewLoading}
+    >
+      Download JD
+    </Button>
+    <Button onClick={closeRecruiterJobDescriptionPreview}>Close</Button>
+  </DialogActions>
+</Dialog>
+
 {/* Hold Submission Dialog - Stashed change */}
 <Dialog
   open={Boolean(holdCandidate)}
@@ -2162,7 +2704,6 @@ export const CandidatesPage: React.FC = () => {
         multiline
         minRows={3}
         fullWidth
-        required
         helperText={`Candidate: ${holdCandidate.name}`}
       />
     )}
@@ -2200,31 +2741,119 @@ export const CandidatesPage: React.FC = () => {
                   onFileSelected={(file) => void populateFromResume(file)}
                   onRemove={removeResume}
                 />
-                <DocumentUploadSection
-                  title="2. Upload Job Description (JD)"
-                  documentName="job description"
-                  file={jdFile}
-                  error={jdError}
-                  extractionState={jdExtractionState}
-                  successMessage={!isRecruiter ? "JD requirements extracted (mock preview). These values remain separate from candidate information." : undefined}
-                  onFileSelected={(file) => void populateFromJobDescription(file)}
-                  onRemove={removeJobDescription}
-                />
-                {isRecruiter && (
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>3. Job Description</Typography>
-                    <TextField
-                      label="Job Description"
-                      multiline
-                      minRows={4}
-                      value={jobDescription}
-                      onChange={(e) => setJobDescription(e.target.value)}
-                      sx={jdExtractedFieldSx('description')}
-                      helperText="Enter a job description manually or upload a JD above."
-                    />
-                  </Box>
+                {isRecruiter && existingCandidate && (
+                  <Alert severity={existingCandidate.candidateStatus === 'Inactive' ? 'warning' : 'info'}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                      {existingCandidate.candidateStatus === 'Inactive'
+                        ? 'Inactive Candidate Found – This candidate already exists but is inactive.'
+                        : 'Existing Candidate Found – This candidate is already registered in the system.'}
+                    </Typography>
+                    <Typography variant="body2">
+                      {existingCandidate.name} · {existingCandidate.id} · {existingCandidate.email} · {existingCandidate.phone}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Status: {existingCandidate.candidateStatus || 'Active'} · Created: {formatDateTime(existingCandidate.createdDate)}
+                      {existingCandidate.lastActivityDate ? ` · Last activity: ${formatDateTime(existingCandidate.lastActivityDate)}` : ''}
+                    </Typography>
+                    {candidateSubmissions.length > 0 && (
+                      <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+                        <Typography variant="caption" sx={{ fontWeight: 800 }}>Previous Submission History</Typography>
+                        {candidateSubmissions.map((submission) => (
+                          <Typography key={submission.id} variant="caption" sx={{ display: 'block' }}>
+                            {submission.jobId} · {submission.jobTitle} · {submission.clientName} · {submission.recruiterName} · {formatDateTime(submission.submittedAt)} · {submission.status}
+                          </Typography>
+                        ))}
+                      </Box>
+                    )}
+                    {existingCandidate.candidateStatus === 'Inactive' && (
+                      <Box sx={{ mt: 1.25, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        <TextField
+                          label="Reactivation Reason"
+                          value={reactivationReason}
+                          onChange={(event) => setReactivationReason(event.target.value)}
+                          multiline
+                          minRows={2}
+                          required
+                          helperText={
+                            reactivationRequest
+                              ? `Request status: ${reactivationRequest.status}${reactivationRequest.decisionAt ? ` · Decision: ${formatDateTime(reactivationRequest.decisionAt)}` : ''}`
+                              : 'Required for inactive candidate submission'
+                          }
+                        />
+                      </Box>
+                    )}
+                  </Alert>
                 )}
-                {jdFile && jdExtractionState !== 'processing' && (
+                {isRecruiter && (
+                  activeJobs.length > 0 ? (
+                    <>
+                    <Autocomplete<JobRecord>
+                      options={activeJobs}
+                      value={activeJobs.find((job) => job.id === selectedJobId) || null}
+                      getOptionLabel={(job) => `${job.jobId} – ${job.jobTitle}`}
+                      isOptionEqualToValue={(option, value) => option.id === value.id}
+                      onChange={(_, job) => {
+                        setSelectedJobId(job?.id || '');
+                        if (!job) return;
+                        setAppliedPosition(job.jobTitle);
+                        setClientId(job.clientId);
+                        setLocation(job.jobLocation);
+                        setPrimarySkillsText(job.requiredSkills || '');
+                        setRequiredExperienceYears(job.experience || '');
+                        setJobDescription(job.jobNotes || '');
+                      }}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          label="Select Job / Job ID"
+                          required
+                          helperText="Search by Job ID or Job Title"
+                        />
+                      )}
+                    />
+                    {activeJobs.find((job) => job.id === selectedJobId) && (() => {
+                      const selectedJob = activeJobs.find((job) => job.id === selectedJobId)!;
+                      return (
+                        <Box sx={{ p: 1.5, border: '1px solid var(--color-border)', borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>Selected Job Details</Typography>
+                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
+                            <Typography variant="body2"><b>Job ID:</b> {selectedJob.jobId}</Typography>
+                            <Typography variant="body2"><b>Job Title:</b> {selectedJob.jobTitle}</Typography>
+                            <Typography variant="body2"><b>Client:</b> {selectedJob.clientName}</Typography>
+                            <Typography variant="body2"><b>Location:</b> {selectedJob.jobLocation}</Typography>
+                            <Typography variant="body2"><b>Work Arrangement:</b> {normalizeWorkArrangement(selectedJob.workingLocationType) || 'Not specified'}</Typography>
+                            <Typography variant="body2"><b>Experience:</b> {selectedJob.experience || 'Not specified'}</Typography>
+                            <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}><b>Required Skills:</b> {selectedJob.requiredSkills || 'Not specified'}</Typography>
+                            {selectedJob.jobNotes && (
+                              <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}><b>Job Description:</b> {selectedJob.jobNotes}</Typography>
+                            )}
+                            {selectedJob.jobDescriptionFileName && (
+                              <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}><b>JD Document:</b> {selectedJob.jobDescriptionFileName}</Typography>
+                            )}
+                          </Box>
+                        </Box>
+                      );
+                    })()}
+                    </>
+                  ) : (
+                    <Alert severity="warning">
+                      No active jobs are available. Create an active job in Jobs before adding a candidate.
+                    </Alert>
+                  )
+                )}
+                {!isRecruiter && (
+                  <DocumentUploadSection
+                    title="2. Upload Job Description (JD)"
+                    documentName="job description"
+                    file={jdFile}
+                    error={jdError}
+                    extractionState={jdExtractionState}
+                    successMessage="JD requirements extracted (mock preview). These values remain separate from candidate information."
+                    onFileSelected={(file) => void populateFromJobDescription(file)}
+                    onRemove={removeJobDescription}
+                  />
+                )}
+                {!isRecruiter && jdFile && jdExtractionState !== 'processing' && (
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, p: 1.5, border: '1px solid var(--color-border)', borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
                     <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Extracted JD Requirements</Typography>
                     {!isRecruiter && (
@@ -2277,7 +2906,7 @@ export const CandidatesPage: React.FC = () => {
             )}
 
             <Divider />
-            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{editing ? 'Candidate Information' : isRecruiter ? '4. Candidate Information' : '3. Candidate Information'}</Typography>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{editing ? 'Candidate Information' : isRecruiter ? '3. Candidate Information' : '3. Candidate Information'}</Typography>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
               <TextField
                 label="Full Name"
@@ -2367,6 +2996,28 @@ export const CandidatesPage: React.FC = () => {
                 sx={extractedFieldSx('location')}
                 helperText={extractionState === 'success' && !location ? 'Not found in resume — enter manually' : undefined}
               />
+              {isRecruiter && (
+                <Autocomplete
+                  freeSolo
+                  options={CANDIDATE_TIMEZONES}
+                  value={candidateTimezone || null}
+                  onChange={(_, value) => setCandidateTimezone(value || '')}
+                  onInputChange={(_, value) => setCandidateTimezone(value)}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Candidate Time Zone"
+                      helperText={
+                        extractionState === 'success' && candidateTimezone
+                          ? `Suggested from resume location: ${candidateTimezone}`
+                          : candidateTimezone
+                            ? 'Review or change the candidate timezone'
+                            : 'Select a standard IANA timezone'
+                      }
+                    />
+                  )}
+                />
+              )}
             </Box>
 
             {isAdmin && editing && <TextField label="Recruiter" value={editing.recruiterName || ''} slotProps={{ input: { readOnly: true } }} />}
@@ -2400,44 +3051,35 @@ export const CandidatesPage: React.FC = () => {
                 }}
               />
             )}
-            {editing && (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Job Description Document</Typography>
-                <FileUploadField
-                  label="Job Description (PDF or DOCX)"
-                  accept=".pdf,.docx"
-                  selectedFileName={jdFile?.name || existingJdName}
-                  selectedFileMessage={jdFile ? 'Replacement selected' : 'Currently uploaded'}
-                  disabled={existingJdLoading}
-                  onFileSelected={(_, file) => {
-                    const validationError = validateDocument(file);
-                    if (validationError) {
-                      setJdError(validationError);
-                      return;
-                    }
-                    setJdError('');
-                    setFormError('');
-                    setJdFile(file);
-                  }}
-                />
-                {existingJdLoading && (
-                  <Typography variant="caption" color="text.secondary">Loading current JD filename…</Typography>
+            {editing && isRecruiter && (
+              <Autocomplete<JobRecord>
+                options={activeJobs}
+                value={activeJobs.find((job) => job.id === selectedJobId) || null}
+                getOptionLabel={(job) => `${job.jobId} – ${job.jobTitle}`}
+                isOptionEqualToValue={(option, value) => option.id === value.id}
+                onChange={(_, job) => {
+                  setSelectedJobId(job?.id || '');
+                  if (!job) return;
+                  setAppliedPosition(job.jobTitle);
+                  setClientId(job.clientId);
+                  setLocation(job.jobLocation);
+                  setPrimarySkillsText(job.requiredSkills || '');
+                  setRequiredExperienceYears(job.experience || '');
+                  setJobDescription(job.jobNotes || '');
+                }}
+                renderOption={(props, job) => (
+                  <li {...props} key={job.id}>
+                    {job.jobId} – {job.jobTitle}{job.clientName ? ` – ${job.clientName}` : ''}
+                  </li>
                 )}
-                {jdError && <Alert severity="error">{jdError}</Alert>}
-              </Box>
-            )}
-
-            {(!isRecruiter || editing) && (
-              <TextField
-                label="Job Description"
-                multiline
-                minRows={4}
-                value={jobDescription}
-                onChange={(e) => setJobDescription(e.target.value)}
-                sx={jdExtractedFieldSx('description')}
-                helperText={jdFile
-                  ? 'Mock-extracted from the uploaded JD. Review and edit as needed.'
-                  : 'Enter a job description manually or upload a JD above.'}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label="Select Job / Job ID *"
+                    required
+                    helperText="Search by Job ID or Job Title"
+                  />
+                )}
               />
             )}
 
