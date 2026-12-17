@@ -124,6 +124,7 @@ const format12h = (hhmm: string): string => {
 export const EvaluatorsPage: React.FC = () => {
   const { currentUser, hasPermission } = useAuth();
   const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
+  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const { showToast } = useToast();
   const [shiftMaster] = useShiftMasterStore();
   const [employeeTypes] = useEmployeeTypeStore();
@@ -1386,10 +1387,12 @@ export const EvaluatorsPage: React.FC = () => {
                           Evaluator
                         </TableSortLabel>
                       </TableCell>
-                      <TableCell sx={{ ...headCellSx, width: '34%' }}>Technical Expertise</TableCell>
-                      <TableCell sx={{ ...headCellSx, width: '16%' }}>Working Shift</TableCell>
-                      <TableCell align="center" sx={{ ...headCellSx, width: '8%' }}>Actions</TableCell>
-                      <TableCell sx={{ ...headCellSx, width: '14%' }}>Status</TableCell>
+                      <TableCell sx={{ ...headCellSx, width: isEvaluatorAdmin ? '36%' : '34%' }}>Technical Expertise</TableCell>
+                      <TableCell sx={{ ...headCellSx, width: isEvaluatorAdmin ? '18%' : '16%' }}>Working Shift</TableCell>
+                      <TableCell align="center" sx={{ ...headCellSx, width: isEvaluatorAdmin ? '12%' : '8%' }}>Actions</TableCell>
+                      {!isEvaluatorAdmin && (
+                        <TableCell sx={{ ...headCellSx, width: '14%' }}>Status</TableCell>
+                      )}
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -1462,93 +1465,127 @@ export const EvaluatorsPage: React.FC = () => {
                         <TableCell sx={bodyCellSx}>{renderEvaluatorSkills(r)}</TableCell>
                         <TableCell sx={bodyCellSx}>{renderShiftCell(r)}</TableCell>
                         <TableCell align="center" sx={bodyCellSx}>
-                          <Tooltip title="Edit evaluator" arrow>
-                            <IconButton
-                              size="small"
-                              aria-label={`Edit ${r.name}`}
-                              onClick={() => openForm(r)}
-                              sx={{
-                                width: 34,
-                                height: 34,
-                                borderRadius: '10px',
-                                border: '1px solid color-mix(in srgb, #3B82F6 22%, var(--color-border-subtle))',
-                                backgroundColor: 'color-mix(in srgb, #3B82F6 8%, var(--color-bg-card))',
-                                color: 'color-mix(in srgb, #1D4ED8 65%, var(--color-text-secondary))',
-                                '&:hover': {
-                                  backgroundColor: 'color-mix(in srgb, #3B82F6 16%, var(--color-bg-card))',
-                                  borderColor: 'color-mix(in srgb, #3B82F6 40%, transparent)',
-                                  color: '#1D4ED8',
-                                },
-                              }}
-                            >
-                              <EditOutlinedIcon sx={{ fontSize: 17 }} />
-                            </IconButton>
-                          </Tooltip>
+                          <Box
+                            sx={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: isEvaluatorAdmin ? 0.75 : 0,
+                            }}
+                          >
+                            <Tooltip title="Edit evaluator" arrow>
+                              <IconButton
+                                size="small"
+                                aria-label={`Edit ${r.name}`}
+                                onClick={() => openForm(r)}
+                                sx={{
+                                  width: 34,
+                                  height: 34,
+                                  borderRadius: '10px',
+                                  border: '1px solid color-mix(in srgb, #3B82F6 22%, var(--color-border-subtle))',
+                                  backgroundColor: 'color-mix(in srgb, #3B82F6 8%, var(--color-bg-card))',
+                                  color: 'color-mix(in srgb, #1D4ED8 65%, var(--color-text-secondary))',
+                                  '&:hover': {
+                                    backgroundColor: 'color-mix(in srgb, #3B82F6 16%, var(--color-bg-card))',
+                                    borderColor: 'color-mix(in srgb, #3B82F6 40%, transparent)',
+                                    color: '#1D4ED8',
+                                  },
+                                }}
+                              >
+                                <EditOutlinedIcon sx={{ fontSize: 17 }} />
+                              </IconButton>
+                            </Tooltip>
+                            {isEvaluatorAdmin && (
+                              <Tooltip title={r.active ? 'Active' : 'Inactive'} arrow>
+                                <span>
+                                  <Switch
+                                    size="small"
+                                    checked={r.active}
+                                    disabled={updatingIds.includes(r.id)}
+                                    onChange={(_, active) => void toggleActive(r.id, active)}
+                                    slotProps={{
+                                      input: {
+                                        'aria-label': `${r.active ? 'Active' : 'Inactive'} account status for ${r.name}`,
+                                      },
+                                    }}
+                                    sx={{
+                                      '& .MuiSwitch-switchBase.Mui-checked': { color: 'var(--color-success)' },
+                                      '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': {
+                                        backgroundColor: 'var(--color-success)',
+                                      },
+                                    }}
+                                  />
+                                </span>
+                              </Tooltip>
+                            )}
+                          </Box>
                         </TableCell>
-                        <TableCell sx={bodyCellSx}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85 }}>
-                            <Switch
-                              size="small"
-                              checked={r.active}
-                              disabled={updatingIds.includes(r.id)}
-                              onChange={(_, active) => void toggleActive(r.id, active)}
-                              slotProps={{
-                                input: {
-                                  'aria-label': `${r.active ? 'Active' : 'Inactive'} account status for ${r.name}`,
-                                },
-                              }}
-                              sx={{
-                                '& .MuiSwitch-switchBase.Mui-checked': { color: 'var(--color-success)' },
-                                '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': {
-                                  backgroundColor: 'var(--color-success)',
-                                },
-                              }}
-                            />
-                            <Box
-                              component="span"
-                              sx={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 0.55,
-                                px: 1,
-                                py: 0.35,
-                                borderRadius: '999px',
-                                border: r.active
-                                  ? '1px solid var(--color-success-border)'
-                                  : '1px solid color-mix(in srgb, #8B5CF6 24%, var(--color-border-subtle))',
-                                backgroundColor: r.active
-                                  ? 'var(--color-success-soft)'
-                                  : 'color-mix(in srgb, #8B5CF6 10%, var(--color-bg-card))',
-                              }}
-                            >
+                        {!isEvaluatorAdmin && (
+                          <TableCell sx={bodyCellSx}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85 }}>
+                              <Switch
+                                size="small"
+                                checked={r.active}
+                                disabled={updatingIds.includes(r.id)}
+                                onChange={(_, active) => void toggleActive(r.id, active)}
+                                slotProps={{
+                                  input: {
+                                    'aria-label': `${r.active ? 'Active' : 'Inactive'} account status for ${r.name}`,
+                                  },
+                                }}
+                                sx={{
+                                  '& .MuiSwitch-switchBase.Mui-checked': { color: 'var(--color-success)' },
+                                  '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': {
+                                    backgroundColor: 'var(--color-success)',
+                                  },
+                                }}
+                              />
                               <Box
                                 component="span"
                                 sx={{
-                                  width: 6,
-                                  height: 6,
-                                  borderRadius: '50%',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 0.55,
+                                  px: 1,
+                                  py: 0.35,
+                                  borderRadius: '999px',
+                                  border: r.active
+                                    ? '1px solid var(--color-success-border)'
+                                    : '1px solid color-mix(in srgb, #8B5CF6 24%, var(--color-border-subtle))',
                                   backgroundColor: r.active
-                                    ? 'var(--color-success)'
-                                    : 'color-mix(in srgb, #7C3AED 80%, var(--color-text-muted))',
-                                  flexShrink: 0,
-                                }}
-                              />
-                              <Typography
-                                sx={{
-                                  fontWeight: 700,
-                                  fontSize: '0.68rem',
-                                  letterSpacing: '0.02em',
-                                  color: r.active
-                                    ? 'var(--color-success-text)'
-                                    : 'color-mix(in srgb, #6D28D9 70%, var(--color-text-secondary))',
-                                  whiteSpace: 'nowrap',
+                                    ? 'var(--color-success-soft)'
+                                    : 'color-mix(in srgb, #8B5CF6 10%, var(--color-bg-card))',
                                 }}
                               >
-                                {r.active ? 'Active' : 'Inactive'}
-                              </Typography>
+                                <Box
+                                  component="span"
+                                  sx={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: '50%',
+                                    backgroundColor: r.active
+                                      ? 'var(--color-success)'
+                                      : 'color-mix(in srgb, #7C3AED 80%, var(--color-text-muted))',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                                <Typography
+                                  sx={{
+                                    fontWeight: 700,
+                                    fontSize: '0.68rem',
+                                    letterSpacing: '0.02em',
+                                    color: r.active
+                                      ? 'var(--color-success-text)'
+                                      : 'color-mix(in srgb, #6D28D9 70%, var(--color-text-secondary))',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {r.active ? 'Active' : 'Inactive'}
+                                </Typography>
+                              </Box>
                             </Box>
-                          </Box>
-                        </TableCell>
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>

@@ -22,7 +22,6 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
-import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
@@ -41,13 +40,96 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { FileUploadField } from '../../components/FileUploadField';
-import { candidatesApi, clientsApi } from '../../services/apiClient';
-import { CandidateDto, ClientDto, MarketType, UserRole } from '../../types';
+import { candidatesApi, clientsApi, interviewsApi, matchingApi } from '../../services/apiClient';
+import { CandidateDto, ClientDto, EvaluatorRecommendationDto, InterviewDto, MarketType, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { exportRows } from '../../utils/exportData';
 import { getCandidateJobDescription, saveCandidateJobDescription } from './candidateDocumentStorage';
 import { TeAdminCandidateDetailsDrawer } from './TeAdminCandidateDetailsDrawer';
 import { buildJobDescriptionPdfBytes } from '../../utils/pdfExport';
+
+type CandidateRecState = {
+  loading: boolean;
+  options: EvaluatorRecommendationDto[];
+  selectedId: string;
+  suggestedId: string;
+};
+
+const TE_ADMIN_ASSIGNABLE_STATUSES = ['Evaluation Requested', 'Pending Assignment', 'Draft'] as const;
+
+function preferByPriorSkillEvaluations(
+  recommendations: EvaluatorRecommendationDto[],
+  interviews: InterviewDto[],
+  primarySkills: string[]
+): EvaluatorRecommendationDto[] {
+  const primary = primarySkills.map((skill) => skill.toLowerCase()).filter(Boolean);
+  const priorCounts = new Map<string, number>();
+  interviews.forEach((interview) => {
+    if (interview.status !== 'Completed' || !interview.evaluatorId) return;
+    const overlap = (interview.requiredSkills || []).some((skill) =>
+      primary.includes(String(skill).toLowerCase())
+    );
+    if (!overlap && primary.length > 0) return;
+    if (primary.length === 0) return;
+    priorCounts.set(interview.evaluatorId, (priorCounts.get(interview.evaluatorId) || 0) + 1);
+  });
+
+  return [...recommendations].sort((a, b) => {
+    if (a.isEligible !== b.isEligible) return a.isEligible ? -1 : 1;
+    const aAvailable = a.availabilityStatus === 'Available';
+    const bAvailable = b.availabilityStatus === 'Available';
+    if (aAvailable !== bAvailable) return aAvailable ? -1 : 1;
+    const aPrior = priorCounts.get(a.evaluatorId) || 0;
+    const bPrior = priorCounts.get(b.evaluatorId) || 0;
+    if (aPrior !== bPrior) return bPrior - aPrior;
+    const aSkillExp = a.matchedSkills.reduce((sum, skill) => sum + (skill.evaluatorExperienceYears || 0), 0);
+    const bSkillExp = b.matchedSkills.reduce((sum, skill) => sum + (skill.evaluatorExperienceYears || 0), 0);
+    if (aSkillExp !== bSkillExp) return bSkillExp - aSkillExp;
+    return b.totalScore - a.totalScore;
+  });
+}
+
+function resolveCandidateSlot(candidate: CandidateDto, recommendation?: EvaluatorRecommendationDto | null): {
+  startIso: string;
+  endIso: string;
+  timezone: string;
+  durationMins: number;
+} {
+  const durationMins = candidate.interviewDurationMins || 60;
+  const timezone = recommendation?.timezone || 'Asia/Kolkata';
+  if (recommendation?.nextAvailableSlot) {
+    const startMs = Date.parse(recommendation.nextAvailableSlot);
+    if (Number.isFinite(startMs)) {
+      return {
+        startIso: new Date(startMs).toISOString(),
+        endIso: new Date(startMs + durationMins * 60_000).toISOString(),
+        timezone,
+        durationMins,
+      };
+    }
+  }
+  if (candidate.preferredDate && candidate.preferredTime) {
+    const startIso = `${candidate.preferredDate}T${candidate.preferredTime.length === 5 ? `${candidate.preferredTime}:00` : candidate.preferredTime}.000Z`;
+    const startMs = Date.parse(startIso);
+    if (Number.isFinite(startMs)) {
+      return {
+        startIso: new Date(startMs).toISOString(),
+        endIso: new Date(startMs + durationMins * 60_000).toISOString(),
+        timezone,
+        durationMins,
+      };
+    }
+  }
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 1);
+  start.setUTCHours(9, 30, 0, 0);
+  return {
+    startIso: start.toISOString(),
+    endIso: new Date(start.getTime() + durationMins * 60_000).toISOString(),
+    timezone,
+    durationMins,
+  };
+}
 
 interface ExtractedCandidateDetails {
   name?: string;
@@ -337,18 +419,18 @@ export const CandidatesPage: React.FC = () => {
   const [holdCandidate, setHoldCandidate] = useState<CandidateDto | null>(null);
   const [holdReason, setHoldReason] = useState('');
   const [detailsCandidate, setDetailsCandidate] = useState<CandidateDto | null>(null);
+  const [interviewHistory, setInterviewHistory] = useState<InterviewDto[]>([]);
+  const [recByCandidate, setRecByCandidate] = useState<Record<string, CandidateRecState>>({});
+  const [assigningId, setAssigningId] = useState<string | null>(null);
 
   const openCandidateDetailsDrawer = (candidate: CandidateDto) => {
     setDetailsCandidate(candidate);
   };
 
   const canOpenEvaluationAssignment = (candidate: CandidateDto) =>
-    ['Evaluation Requested', 'Pending Assignment', 'Draft'].includes(candidate.evaluationStatus)
-    && !candidate.submissionHeld;
-
-  const openEvaluationAssignment = (candidate: CandidateDto) => {
-    navigate(`/matching?candidateId=${encodeURIComponent(candidate.id)}`);
-  };
+    (TE_ADMIN_ASSIGNABLE_STATUSES as readonly string[]).includes(candidate.evaluationStatus)
+    && !candidate.submissionHeld
+    && !candidate.assignedEvaluatorId;
 
   const getCandidateInitials = (fullName: string) =>
     fullName
@@ -386,20 +468,177 @@ export const CandidatesPage: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const [cRes, clRes] = await Promise.all([candidatesApi.list(), clientsApi.list()]);
+      const [cRes, clRes, intRes] = await Promise.all([
+        candidatesApi.list(),
+        clientsApi.list(),
+        isEvaluatorAdmin
+          ? interviewsApi.list().catch(() => ({ interviews: [] as InterviewDto[] }))
+          : Promise.resolve({ interviews: [] as InterviewDto[] }),
+      ]);
       setCandidates(cRes.candidates);
       setClients(clRes.clients);
+      if (isEvaluatorAdmin) setInterviewHistory(intRes.interviews || []);
       if (!clientId && clRes.clients.length > 0) {
         setClientId(clRes.clients[0].id);
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load candidates', 'error');
     }
-  }, [clientId, showToast]);
+  }, [clientId, isEvaluatorAdmin, showToast]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const loadRecommendationsForCandidates = useCallback(async (rows: CandidateDto[], interviews: InterviewDto[]) => {
+    if (!isEvaluatorAdmin) return;
+    const assignable = rows.filter(
+      (candidate) =>
+        (TE_ADMIN_ASSIGNABLE_STATUSES as readonly string[]).includes(candidate.evaluationStatus)
+        && !candidate.submissionHeld
+        && !candidate.assignedEvaluatorId
+    );
+    if (assignable.length === 0) {
+      setRecByCandidate({});
+      return;
+    }
+
+    setRecByCandidate((prev) => {
+      const next: Record<string, CandidateRecState> = { ...prev };
+      assignable.forEach((candidate) => {
+        next[candidate.id] = {
+          loading: true,
+          options: prev[candidate.id]?.options || [],
+          selectedId: prev[candidate.id]?.selectedId || '',
+          suggestedId: prev[candidate.id]?.suggestedId || '',
+        };
+      });
+      return next;
+    });
+
+    const results = await Promise.all(
+      assignable.map(async (candidate) => {
+        try {
+          const slot = resolveCandidateSlot(candidate);
+          const response = await matchingApi.getRecommendations(candidate.id, {
+            startIso: slot.startIso,
+            endIso: slot.endIso,
+            durationMins: slot.durationMins,
+            includeUnavailable: true,
+            interviewId: candidate.interviewId || undefined,
+          });
+          const ranked = preferByPriorSkillEvaluations(
+            response.recommendations || [],
+            interviews,
+            candidate.primarySkills || []
+          );
+          const preferred =
+            ranked.find((row) => row.isEligible && row.availabilityStatus === 'Available')
+            || ranked.find((row) => row.isEligible)
+            || ranked[0]
+            || null;
+          return {
+            candidateId: candidate.id,
+            options: ranked,
+            suggestedId: preferred?.evaluatorId || '',
+            selectedId: preferred?.evaluatorId || '',
+          };
+        } catch {
+          return {
+            candidateId: candidate.id,
+            options: [] as EvaluatorRecommendationDto[],
+            suggestedId: '',
+            selectedId: '',
+          };
+        }
+      })
+    );
+
+    setRecByCandidate((prev) => {
+      const next: Record<string, CandidateRecState> = { ...prev };
+      results.forEach((result) => {
+        const previousSelected = prev[result.candidateId]?.selectedId;
+        const keepPrevious =
+          previousSelected && result.options.some((option) => option.evaluatorId === previousSelected);
+        next[result.candidateId] = {
+          loading: false,
+          options: result.options,
+          suggestedId: result.suggestedId,
+          selectedId: keepPrevious ? previousSelected : result.selectedId,
+        };
+      });
+      return next;
+    });
+  }, [isEvaluatorAdmin]);
+
+  useEffect(() => {
+    if (!isEvaluatorAdmin) return;
+    void loadRecommendationsForCandidates(candidates, interviewHistory);
+  }, [candidates, interviewHistory, isEvaluatorAdmin, loadRecommendationsForCandidates]);
+
+  const handleConfirmAssign = async (candidate: CandidateDto) => {
+    if (!canOpenEvaluationAssignment(candidate)) {
+      showToast('This candidate is not awaiting assignment.', 'info');
+      return;
+    }
+    const recState = recByCandidate[candidate.id];
+    const selectedId = recState?.selectedId;
+    if (!selectedId) {
+      showToast('Select an evaluator before assigning.', 'error');
+      return;
+    }
+    if (candidate.assignedEvaluatorId) {
+      showToast('This candidate is already assigned.', 'info');
+      return;
+    }
+
+    const selectedRec = recState?.options.find((row) => row.evaluatorId === selectedId) || null;
+    const isSuggested = selectedId === recState?.suggestedId;
+    setAssigningId(candidate.id);
+    try {
+      let interviewId = candidate.interviewId;
+      const slot = resolveCandidateSlot(candidate, selectedRec);
+      if (!interviewId) {
+        const created = await interviewsApi.create({
+          candidateId: candidate.id,
+          durationMins: slot.durationMins,
+          timezone: slot.timezone,
+        });
+        interviewId = created.interview.id;
+      }
+
+      const fresh = await candidatesApi.get(candidate.id);
+      if (fresh.candidate.assignedEvaluatorId) {
+        showToast('This candidate was just assigned elsewhere.', 'error');
+        await loadData();
+        return;
+      }
+
+      await interviewsApi.assignAndSchedule(interviewId, {
+        evaluatorId: selectedId,
+        startIso: slot.startIso,
+        endIso: slot.endIso,
+        timezone: slot.timezone,
+        isManualOverride: !isSuggested,
+        overrideReason: isSuggested
+          ? 'Assigned from Candidate Evaluations using system recommendation'
+          : 'Manual evaluator override from Candidate Evaluations',
+        recommendationScore: selectedRec?.totalScore,
+        allowUnavailableOverride: selectedRec?.availabilityStatus !== 'Available',
+        skipWorkingHoursCheck: true,
+      });
+
+      showToast(
+        `Assigned ${candidate.name} to ${selectedRec?.evaluatorName || 'selected evaluator'}.`,
+        'success'
+      );
+      await loadData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to assign evaluator.', 'error');
+    } finally {
+      setAssigningId(null);
+    }
+  };
 
   const filteredCandidates = useMemo(() => {
     return candidates.filter((c) => {
@@ -983,34 +1222,167 @@ export const CandidatesPage: React.FC = () => {
       ),
     },
     {
-      id: 'interviewDate',
-      label: 'Interview Date',
-      sortable: true,
-      sortValue: (r) => r.scheduledStart || '',
-      minWidth: 140,
+      id: 'evaluator',
+      label: 'Evaluator',
+      minWidth: 188,
       render: (r) => {
-        const label = r.scheduledStart ? formatCandidateSchedule(r) : 'Not scheduled';
-        return (
-          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.6, minWidth: 0 }}>
-            <CalendarMonthOutlinedIcon
+        const isAssigned = Boolean(r.assignedEvaluatorId && r.assignedEvaluatorName);
+        const canAssign = canOpenEvaluationAssignment(r);
+        const recState = recByCandidate[r.id];
+        const selected = recState?.options.find((row) => row.evaluatorId === recState.selectedId) || null;
+        const isSuggested = Boolean(selected && selected.evaluatorId === recState?.suggestedId);
+        const metaChipSx = {
+          height: 18,
+          fontSize: '0.62rem',
+          fontWeight: 700,
+          '& .MuiChip-label': { px: 0.65 },
+        } as const;
+
+        if (isAssigned || !canAssign) {
+          return (
+            <Box
               sx={{
-                fontSize: 15,
-                mt: '2px',
-                color: r.scheduledStart ? 'var(--color-text-secondary)' : 'var(--color-text-muted)',
-                flexShrink: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                gap: 0.45,
+                minWidth: 0,
+                minHeight: 52,
+                maxWidth: '100%',
               }}
-            />
-            <Typography
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Typography sx={{ fontSize: '0.84rem', fontWeight: 700, lineHeight: 1.25, ...teAdminEllipsisSx }}>
+                {r.assignedEvaluatorName || '—'}
+              </Typography>
+              {r.assignedEvaluatorName ? (
+                <Chip
+                  size="small"
+                  label="Assigned"
+                  sx={{
+                    ...metaChipSx,
+                    width: 'fit-content',
+                    backgroundColor: 'var(--color-success-soft)',
+                    border: '1px solid var(--color-success-border)',
+                    color: 'var(--color-success-text)',
+                  }}
+                />
+              ) : (
+                <Box sx={{ height: 18 }} />
+              )}
+            </Box>
+          );
+        }
+
+        if (recState?.loading) {
+          return (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 52 }}>
+              <CircularProgress size={14} />
+              <Typography variant="caption" color="text.secondary">Matching…</Typography>
+            </Box>
+          );
+        }
+
+        if (!recState?.options.length) {
+          return (
+            <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 52 }}>
+              <Typography variant="caption" color="text.secondary">
+                No eligible evaluator
+              </Typography>
+            </Box>
+          );
+        }
+
+        return (
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              gap: 0.45,
+              minWidth: 0,
+              width: '100%',
+              maxWidth: 210,
+              minHeight: 52,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <TextField
+              select
+              size="small"
+              fullWidth
+              value={recState.selectedId}
+              onChange={(event) => {
+                const nextId = event.target.value;
+                setRecByCandidate((prev) => ({
+                  ...prev,
+                  [r.id]: {
+                    ...prev[r.id],
+                    selectedId: nextId,
+                  },
+                }));
+              }}
               sx={{
-                fontSize: '0.78rem',
-                fontWeight: r.scheduledStart ? 600 : 500,
-                color: r.scheduledStart ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
-                lineHeight: 1.35,
-                ...teAdminEllipsisSx,
+                '& .MuiOutlinedInput-root': {
+                  height: 32,
+                  borderRadius: '8px',
+                  backgroundColor: 'var(--color-bg-subtle)',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                },
+                '& .MuiSelect-select': {
+                  py: 0.5,
+                  display: 'flex',
+                  alignItems: 'center',
+                },
               }}
             >
-              {label}
-            </Typography>
+              {recState.options.map((option) => (
+                <MenuItem key={option.evaluatorId} value={option.evaluatorId} dense>
+                  <Box sx={{ minWidth: 0, py: 0.25 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.25, fontSize: '0.8rem' }}>
+                      {option.evaluatorName}
+                      {option.evaluatorId === recState.suggestedId ? ' · Top match' : ''}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.3 }}>
+                      {option.availabilityStatus}
+                      {option.matchedSkills[0]
+                        ? ` · ${option.matchedSkills[0].skillName} ${option.matchedSkills[0].evaluatorExperienceYears}y`
+                        : ''}
+                      {` · ${option.totalScore}%`}
+                    </Typography>
+                  </Box>
+                </MenuItem>
+              ))}
+            </TextField>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, minHeight: 18, minWidth: 0 }}>
+              <Chip
+                size="small"
+                label={isSuggested ? 'Suggested' : 'Selected'}
+                sx={{
+                  ...metaChipSx,
+                  flexShrink: 0,
+                  backgroundColor: isSuggested
+                    ? 'color-mix(in srgb, #3B82F6 10%, #fff)'
+                    : 'var(--color-pending-soft)',
+                  border: isSuggested
+                    ? '1px solid color-mix(in srgb, #3B82F6 24%, transparent)'
+                    : '1px solid var(--color-pending-border)',
+                  color: isSuggested
+                    ? 'color-mix(in srgb, #1D4ED8 70%, var(--color-text-primary))'
+                    : 'var(--color-pending-text)',
+                }}
+              />
+              {selected && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ fontSize: '0.66rem', lineHeight: 1, ...teAdminEllipsisSx }}
+                >
+                  {selected.availabilityStatus}
+                </Typography>
+              )}
+            </Box>
           </Box>
         );
       },
@@ -1020,7 +1392,18 @@ export const CandidatesPage: React.FC = () => {
       label: 'Status',
       minWidth: 118,
       render: (r) => (
-        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.45, pr: 0.5, maxWidth: '100%' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+            gap: 0.45,
+            pr: 0.5,
+            minHeight: 52,
+            maxWidth: '100%',
+          }}
+        >
           <StatusBadge status={r.evaluationStatus} />
           {r.submissionHeld && (
             <Chip
@@ -1044,7 +1427,7 @@ export const CandidatesPage: React.FC = () => {
       id: 'actions',
       label: 'Actions',
       align: 'right',
-      minWidth: 248,
+      minWidth: 220,
       render: (r) => {
         const canAssign = canOpenEvaluationAssignment(r);
         const sharedBtnSx = {
@@ -1071,21 +1454,21 @@ export const CandidatesPage: React.FC = () => {
         };
         const primaryBtnSx = {
           ...sharedBtnSx,
-          width: 88,
-          minWidth: 88,
-          maxWidth: 88,
+          width: 84,
+          minWidth: 84,
+          maxWidth: 84,
           px: 0.75,
         };
         return (
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: '30px 78px 88px',
+              gridTemplateColumns: '30px 78px 84px',
               justifyContent: 'end',
               alignItems: 'center',
               columnGap: '8px',
               width: '100%',
-              minHeight: 32,
+              minHeight: 52,
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1145,31 +1528,26 @@ export const CandidatesPage: React.FC = () => {
             )}
 
             {canAssign ? (
-              <Tooltip title="Open Evaluation Assignment with this candidate" arrow>
-                <Button
-                  size="small"
-                  variant="contained"
-                  startIcon={<HowToRegOutlinedIcon sx={{ fontSize: 15 }} />}
-                  onClick={() => openEvaluationAssignment(r)}
-                  sx={{ ...primaryBtnSx, boxShadow: 'none' }}
-                >
-                  Assign
-                </Button>
+              <Tooltip title="Confirm assignment to the selected evaluator" arrow>
+                <span>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    startIcon={
+                      assigningId === r.id
+                        ? <CircularProgress size={12} color="inherit" />
+                        : <HowToRegOutlinedIcon sx={{ fontSize: 15 }} />
+                    }
+                    disabled={assigningId === r.id || !recByCandidate[r.id]?.selectedId}
+                    onClick={() => void handleConfirmAssign(r)}
+                    sx={{ ...primaryBtnSx, boxShadow: 'none' }}
+                  >
+                    Assign
+                  </Button>
+                </span>
               </Tooltip>
             ) : (
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => openCandidateProfile(r)}
-                sx={{
-                  ...primaryBtnSx,
-                  borderColor: 'var(--color-border)',
-                  color: 'var(--color-text-primary)',
-                  backgroundColor: '#fff',
-                }}
-              >
-                View
-              </Button>
+              <Box sx={{ width: 84, height: 30 }} aria-hidden />
             )}
           </Box>
         );
@@ -1399,7 +1777,7 @@ export const CandidatesPage: React.FC = () => {
   const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
     try {
       exportRows(
-        'Technical Evaluator Admin Candidates',
+        'Candidate Evaluations',
         visibleCandidates.map((candidate) => ({
           'Candidate ID': candidate.id,
           Candidate: candidate.name,
@@ -1470,7 +1848,11 @@ export const CandidatesPage: React.FC = () => {
               lineHeight: 1.2,
             }}
           >
-            {isRecruiter ? 'Candidate Management' : 'Candidate & Technical Requirement Management'}
+            {isEvaluatorAdmin
+              ? 'Candidate Evaluations'
+              : isRecruiter
+                ? 'Candidate Management'
+                : 'Candidate & Technical Requirement Management'}
           </Typography>
           {!isEvaluatorAdmin && (
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', maxWidth: 560 }}>
@@ -1526,31 +1908,34 @@ export const CandidatesPage: React.FC = () => {
                   whiteSpace: 'nowrap',
                 },
                 '& .MuiTableBody .MuiTableCell-root': {
-                  py: '13px !important',
+                  py: '10px !important',
                   px: '12px !important',
                   verticalAlign: 'middle',
                   borderBottom: '1px solid var(--color-border-subtle) !important',
                   fontSize: '0.86rem',
                 },
-                // Candidate | Position | Client | Exp | Skills | Recruiter | Interview | Status | Actions
-                '& .MuiTableCell-root:nth-of-type(1)': { width: '14%' },
-                '& .MuiTableCell-root:nth-of-type(2)': { width: '12%' },
-                '& .MuiTableCell-root:nth-of-type(3)': { width: '10%' },
+                // Name | Position | Client | Exp | Skills | Recruiter | Evaluator | Status | Actions
+                '& .MuiTableCell-root:nth-of-type(1)': { width: '13%' },
+                '& .MuiTableCell-root:nth-of-type(2)': { width: '11%' },
+                '& .MuiTableCell-root:nth-of-type(3)': { width: '9%' },
                 '& .MuiTableCell-root:nth-of-type(4)': { width: '6%' },
-                '& .MuiTableCell-root:nth-of-type(5)': { width: '11%' },
-                '& .MuiTableCell-root:nth-of-type(6)': { width: '9%' },
-                '& .MuiTableCell-root:nth-of-type(7)': { width: '11%' },
-                '& .MuiTableCell-root:nth-of-type(8)': { width: '10%', minWidth: 110 },
-                '& .MuiTableCell-root:nth-of-type(9)': { width: '17%', minWidth: 220 },
+                '& .MuiTableCell-root:nth-of-type(5)': { width: '10%' },
+                '& .MuiTableCell-root:nth-of-type(6)': { width: '8%' },
+                '& .MuiTableCell-root:nth-of-type(7)': { width: '15%', minWidth: 188 },
+                '& .MuiTableCell-root:nth-of-type(8)': { width: '10%', minWidth: 118 },
+                '& .MuiTableCell-root:nth-of-type(9)': { width: '18%', minWidth: 220 },
                 '& .MuiTableCell-root:nth-of-type(8) .MuiChip-root, & .MuiTableCell-root:nth-of-type(8) > *': {
                   maxWidth: '100%',
+                },
+                '& .MuiTableBody .MuiTableCell-root:nth-of-type(7)': {
+                  overflow: 'hidden',
                 },
                 '& .MuiTableBody .MuiTableCell-root:nth-of-type(9)': {
                   whiteSpace: 'nowrap',
                   overflow: 'visible',
                 },
                 '& .MuiTableBody .MuiTableRow-root': {
-                  height: 64,
+                  height: 72,
                 },
                 '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
                   backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 45%, transparent)',
@@ -1999,13 +2384,11 @@ export const CandidatesPage: React.FC = () => {
       </Dialog>
 
       {isEvaluatorAdmin && (
-        <>
-          <TeAdminCandidateDetailsDrawer
-            open={Boolean(detailsCandidate)}
-            candidate={detailsCandidate}
-            onClose={() => setDetailsCandidate(null)}
-          />
-        </>
+        <TeAdminCandidateDetailsDrawer
+          open={Boolean(detailsCandidate)}
+          candidate={detailsCandidate}
+          onClose={() => setDetailsCandidate(null)}
+        />
       )}
     </PageTransition>
   );

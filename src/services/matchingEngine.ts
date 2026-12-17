@@ -143,7 +143,7 @@ export function scoreEvaluatorAgainstCandidate(
       ? Math.min(100, 60 + experienceYears * 3)
       : 50;
 
-  const preferenceScore = matchedSkills.length
+  const basePreferenceScore = matchedSkills.length
     ? Math.round(
         matchedSkills.reduce((sum, skill) => sum + preferenceFromRank(skill.preferenceRank), 0) /
           matchedSkills.length
@@ -152,11 +152,25 @@ export function scoreEvaluatorAgainstCandidate(
       ? 35
       : 70;
 
+  // Prefer evaluators with deeper prior experience on the candidate's primary skills.
+  const primaryRequired = Array.isArray(candidate.primarySkills) && candidate.primarySkills.length
+    ? (candidate.primarySkills as unknown[]).map(String)
+    : requiredSkills.slice(0, 1);
+  const primaryMatched = matchedSkills.filter((skill) =>
+    primaryRequired.some((name) => name.toLowerCase() === skill.skillName.toLowerCase())
+  );
+  const priorSkillExperienceYears = primaryMatched.reduce(
+    (sum, skill) => sum + Math.max(0, Number(skill.evaluatorExperienceYears || 0)),
+    0
+  );
+  const priorSkillBoost = Math.min(35, Math.round(priorSkillExperienceYears * 4));
+  const preferenceScore = Math.min(100, basePreferenceScore + priorSkillBoost);
+
   const available =
     String(evaluator.availabilityStatus || 'Available') === 'Available' &&
     evaluator.active !== false &&
     String(evaluator.profileStatus || 'Active') !== 'Inactive';
-  const availabilityScore = available ? 100 : 0;
+  const availabilityScore = available ? 100 : String(evaluator.availabilityStatus || '') === 'Busy' ? 35 : 0;
 
   const skillW = weights.skillWeight || DEFAULT_WEIGHTS.skillWeight;
   const expW = weights.experienceWeight || DEFAULT_WEIGHTS.experienceWeight;
@@ -231,6 +245,12 @@ export function buildMatchingRecommendationsPayload(params: {
     .map((evaluator) => scoreEvaluatorAgainstCandidate(params.candidate, evaluator, weights))
     .sort((a, b) => {
       if (a.isEligible !== b.isEligible) return a.isEligible ? -1 : 1;
+      // Prefer available evaluators when scores are close.
+      if (a.availabilityScore !== b.availabilityScore) return b.availabilityScore - a.availabilityScore;
+      // Prefer more prior experience on matched / primary skills.
+      const aSkillExp = a.matchedSkills.reduce((sum, skill) => sum + skill.evaluatorExperienceYears, 0);
+      const bSkillExp = b.matchedSkills.reduce((sum, skill) => sum + skill.evaluatorExperienceYears, 0);
+      if (aSkillExp !== bSkillExp) return bSkillExp - aSkillExp;
       return b.totalScore - a.totalScore;
     });
 
