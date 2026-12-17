@@ -23,6 +23,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlin
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useSearchParams } from 'react-router-dom';
@@ -95,16 +96,20 @@ function outcomeDisplayLabel(interview: InterviewDto): string {
   return 'Interview Completed';
 }
 
+function isForwardedToRecruiter(interview: InterviewDto): boolean {
+  return Boolean(interview.adminForwardedToRecruiter);
+}
+
 function submissionStatusLabel(interview: InterviewDto): string {
-  if (interview.adminSentToReview) return 'Sent for Review';
-  if (requiredSubmissionsComplete(interview)) return 'Completed';
+  if (isForwardedToRecruiter(interview)) return 'Forwarded to Recruiter';
+  if (requiredSubmissionsComplete(interview)) return 'Ready to Forward';
   if (isInterviewNotCompleted(interview)) return 'Pending Feedback';
   const evalDone = adminEvalSubmitted(interview);
   const feedbackDone = adminFeedbackSubmitted(interview);
   if (!evalDone && !feedbackDone) return 'Both Pending';
   if (!evalDone) return 'Pending Evaluation Sheet';
   if (!feedbackDone) return 'Pending Feedback';
-  return 'Completed';
+  return 'Ready to Forward';
 }
 
 function joinLink(interview: InterviewDto): string | null {
@@ -187,6 +192,18 @@ function mergeCompletedInterview(
       patch.adminSentToReview !== undefined ? patch.adminSentToReview : previous.adminSentToReview,
     adminSentToReviewAt:
       patch.adminSentToReviewAt !== undefined ? patch.adminSentToReviewAt : previous.adminSentToReviewAt,
+    adminForwardedToRecruiter:
+      patch.adminForwardedToRecruiter !== undefined
+        ? patch.adminForwardedToRecruiter
+        : previous.adminForwardedToRecruiter,
+    adminForwardedToRecruiterAt:
+      patch.adminForwardedToRecruiterAt !== undefined
+        ? patch.adminForwardedToRecruiterAt
+        : previous.adminForwardedToRecruiterAt,
+    adminForwardedToRecruiterBy:
+      patch.adminForwardedToRecruiterBy !== undefined
+        ? patch.adminForwardedToRecruiterBy
+        : previous.adminForwardedToRecruiterBy,
   };
 }
 
@@ -223,12 +240,26 @@ async function enrichAdminSubmissionStatuses(list: InterviewDto[]): Promise<Inte
           status && status !== 'Draft' && status !== 'Report Pending' ? 'Submitted' : status === 'Draft' ? 'Draft' : 'Pending';
       }
 
+      const forwarded =
+        Boolean(interview.adminForwardedToRecruiter)
+        || Boolean(adminSheet?.forwardedAt)
+        || Boolean(adminFeedback?.forwardedAt);
+
       return {
         ...interview,
         adminEvaluationStatus,
         adminFeedbackStatus,
         adminSentToReview: Boolean(interview.adminSentToReview),
         adminSentToReviewAt: interview.adminSentToReviewAt || null,
+        adminForwardedToRecruiter: forwarded,
+        adminForwardedToRecruiterAt:
+          interview.adminForwardedToRecruiterAt
+          || (adminSheet?.forwardedAt ? String(adminSheet.forwardedAt) : null)
+          || (adminFeedback?.forwardedAt ? String(adminFeedback.forwardedAt) : null),
+        adminForwardedToRecruiterBy:
+          interview.adminForwardedToRecruiterBy
+          || (adminSheet?.forwardedBy ? String(adminSheet.forwardedBy) : null)
+          || (adminFeedback?.forwardedBy ? String(adminFeedback.forwardedBy) : null),
       };
     });
   } catch {
@@ -473,31 +504,36 @@ export const TeAdminInterviewsView: React.FC = () => {
     });
   };
 
-  const handleSendToReview = async (interview: InterviewDto) => {
+  const handleForwardToRecruiter = async (interview: InterviewDto) => {
     if (!requiredSubmissionsComplete(interview)) {
-      showToast('Complete all required forms before sending to review.', 'error');
+      showToast(
+        isInterviewNotCompleted(interview)
+          ? 'Submit Feedback before forwarding to the Recruiter.'
+          : 'Submit both the Evaluation Sheet and Feedback before forwarding to the Recruiter.',
+        'error'
+      );
       return;
     }
-    if (interview.adminSentToReview) {
-      showToast('Already sent to Evaluation Review & Approval.', 'info');
+    if (isForwardedToRecruiter(interview)) {
+      showToast('Already forwarded to the Recruiter.', 'info');
       return;
     }
     setBusy(true);
     try {
-      const res = await interviewsApi.sendAdminToReview(interview.id);
-      const stampedCount = (res.sheetIds?.length || 0) + (res.feedbackIds?.length || 0);
-      if (!res.interview?.adminSentToReview || stampedCount === 0) {
-        throw new Error('Review records were not created. Submit Evaluation Sheet and Feedback, then try again.');
+      const res = await interviewsApi.forwardAdminToRecruiter(interview.id);
+      if (!res.interview?.adminForwardedToRecruiter) {
+        throw new Error('Forwarding failed. Confirm both forms are submitted, then try again.');
       }
       const updated = mergeCompletedInterview(interview, res.interview, {
-        adminSentToReview: true,
-        adminSentToReviewAt: res.interview.adminSentToReviewAt || new Date().toISOString(),
+        adminForwardedToRecruiter: true,
+        adminForwardedToRecruiterAt: res.forwardedAt || res.interview.adminForwardedToRecruiterAt || new Date().toISOString(),
+        adminForwardedToRecruiterBy: res.forwardedBy || res.interview.adminForwardedToRecruiterBy || null,
       });
       setInterviews((prev) => prev.map((item) => (item.id === interview.id ? updated : item)));
       syncBackendInterviews([updated]);
-      showToast('Sent to Evaluation Review & Approval.', 'success');
+      showToast('Evaluation Sheet and Feedback forwarded to the Recruiter.', 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to send for review.', 'error');
+      showToast(err instanceof Error ? err.message : 'Unable to forward to the Recruiter.', 'error');
     } finally {
       setBusy(false);
     }
@@ -576,25 +612,28 @@ export const TeAdminInterviewsView: React.FC = () => {
     const evalDone = adminEvalSubmitted(interview);
     const feedbackDone = adminFeedbackSubmitted(interview);
     const notCompleted = isInterviewNotCompleted(interview);
-    const readyToSend = requiredSubmissionsComplete(interview);
-    const sent = Boolean(interview.adminSentToReview);
+    const readyToForward = requiredSubmissionsComplete(interview);
+    const forwarded = isForwardedToRecruiter(interview);
 
-    if (sent) {
+    if (forwarded) {
       return (
-        <Button
-          size="small"
-          variant="outlined"
-          startIcon={<VisibilityOutlinedIcon fontSize="small" />}
-          onClick={() =>
-            openForms(interview.id, notCompleted || !evalDone ? 'feedback' : 'sheet')
-          }
-        >
-          View Submission
-        </Button>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.75, alignItems: 'center' }}>
+          <StatusBadge status="Forwarded to Recruiter" />
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+            onClick={() =>
+              openForms(interview.id, notCompleted || !evalDone ? 'feedback' : 'sheet')
+            }
+          >
+            View Submission
+          </Button>
+        </Box>
       );
     }
 
-    if (readyToSend) {
+    if (readyToForward) {
       return (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.75 }}>
           <Button
@@ -611,11 +650,11 @@ export const TeAdminInterviewsView: React.FC = () => {
             size="small"
             variant="contained"
             disabled={busy}
-            startIcon={<CheckCircleOutlineIcon fontSize="small" />}
-            onClick={() => void handleSendToReview(interview)}
+            startIcon={<SendOutlinedIcon fontSize="small" />}
+            onClick={() => void handleForwardToRecruiter(interview)}
             sx={{ textTransform: 'none', fontWeight: 700 }}
           >
-            Send to Evaluation Review &amp; Approval
+            Forward to Recruiter
           </Button>
         </Box>
       );
@@ -1188,7 +1227,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                     if (kind === 'sheet' && !isInterviewNotCompleted(formInterview)) {
                       setFormTab('feedback');
                       showToast(
-                        'Evaluation Sheet saved. Complete Feedback next — both are required before Send to Review.',
+                        'Evaluation Sheet saved. Complete Feedback next — both are required before Forward to Recruiter.',
                         'info'
                       );
                       return;
@@ -1197,7 +1236,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                     setActiveTab('completed');
                     if (kind === 'feedback') {
                       showToast(
-                        'Forms ready. Use Send to Evaluation Review & Approval in Completed.',
+                        'Forms ready. Use Forward to Recruiter in Completed.',
                         'success'
                       );
                     }
@@ -1269,7 +1308,7 @@ export const TeAdminInterviewsView: React.FC = () => {
               <Alert severity="info" sx={{ borderRadius: '10px' }}>
                 Start with the Technical Evaluation Sheet for{' '}
                 <strong>{completeDialogInterview.candidateName}</strong>. After it is submitted, Feedback will open
-                next — both are required before Send to Review.
+                next — both are required before Forward to Recruiter.
               </Alert>
               <Button
                 fullWidth

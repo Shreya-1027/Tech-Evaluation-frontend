@@ -45,6 +45,7 @@ export type EvaluationStatus =
   | 'Approved'
   | 'Report Generated'
   | 'Completed'
+  | 'Forwarded to Recruiter'
   | 'Cancelled';
 
 export type RecommendationOption =
@@ -877,6 +878,10 @@ export interface InterviewDto {
   /** TE Admin only — true after Send to Evaluation Review & Approval. */
   adminSentToReview?: boolean;
   adminSentToReviewAt?: string | null;
+  /** TE Admin My Evaluations — both forms forwarded together to Recruiter. */
+  adminForwardedToRecruiter?: boolean;
+  adminForwardedToRecruiterAt?: string | null;
+  adminForwardedToRecruiterBy?: string | null;
   adminEvaluationSheetId?: string | null;
   adminEvaluationSubmittedAt?: string | null;
   adminEvaluationSubmittedBy?: string | null;

@@ -86,6 +86,10 @@ function clockFromIso(iso: string, timezone: string) {
 interface TeAdminAssignCandidateDialogProps {
   open: boolean;
   selfEvaluatorId?: string | null;
+  /** When set (e.g. from workload row), assignment targets this evaluator only. */
+  lockedEvaluatorId?: string | null;
+  lockedEvaluatorName?: string | null;
+  lockedTimezone?: string | null;
   onClose: () => void;
   onAssigned: () => Promise<void> | void;
 }
@@ -93,6 +97,9 @@ interface TeAdminAssignCandidateDialogProps {
 export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialogProps> = ({
   open,
   selfEvaluatorId = null,
+  lockedEvaluatorId = null,
+  lockedEvaluatorName = null,
+  lockedTimezone = null,
   onClose,
   onAssigned,
 }) => {
@@ -195,7 +202,9 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
   );
 
   const selectedEvaluator = selectedEvaluatorId ? evaluatorById.get(selectedEvaluatorId) || null : null;
+  const lockedEvaluator = lockedEvaluatorId ? evaluatorById.get(lockedEvaluatorId) || null : null;
   const isSelf = Boolean(selfEvaluatorId && selectedEvaluatorId === selfEvaluatorId);
+  const isLockedMode = Boolean(lockedEvaluatorId);
 
   const conflictingInterview = useMemo(() => {
     if (!selectedEvaluatorId || !startIso || !endIso) return null;
@@ -247,8 +256,13 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
       setSchedStartTime('10:00');
       return;
     }
+    if (lockedEvaluatorId) {
+      setSelectedEvaluatorId(lockedEvaluatorId);
+      setTimezone(lockedTimezone || DEFAULT_TZ);
+      setSchedDate(tomorrowLocalDate(lockedTimezone || DEFAULT_TZ));
+    }
     void reloadBase();
-  }, [open, reloadBase]);
+  }, [open, reloadBase, lockedEvaluatorId, lockedTimezone]);
 
   useTeAdminAccountSync(() => {
     void reloadBase();
@@ -313,6 +327,9 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
         }));
         setRecommendations(next);
         setSelectedEvaluatorId((prev) => {
+          if (lockedEvaluatorId) {
+            return lockedEvaluatorId;
+          }
           if (prev && next.some((rec) => rec.evaluatorId === prev)) return prev;
           const preferred =
             next.find((rec) => rec.isEligible && rec.availabilityStatus === 'Available')
@@ -320,7 +337,11 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
             || null;
           return preferred?.evaluatorId || '';
         });
-        setMatchError(next.length === 0 ? 'No evaluators scored for this candidate and slot.' : '');
+        if (lockedEvaluatorId && !next.some((rec) => rec.evaluatorId === lockedEvaluatorId)) {
+          setMatchError('Matching could not score this evaluator for the selected candidate.');
+        } else {
+          setMatchError(next.length === 0 ? 'No evaluators scored for this candidate and slot.' : '');
+        }
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -334,7 +355,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
     return () => {
       active = false;
     };
-  }, [open, selectedCandidate, startIso, endIso, effectiveDuration]);
+  }, [open, selectedCandidate, startIso, endIso, effectiveDuration, lockedEvaluatorId]);
 
   const applyNextAvailableSlot = (rec: EvaluatorRecommendationDto) => {
     if (!rec.nextAvailableSlot) {
@@ -467,10 +488,12 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
       >
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.25 }}>
-            Assign from Availability
+            {isLockedMode ? 'Assign Candidate' : 'Assign from Availability'}
           </Typography>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.35 }}>
-            Pick a pending candidate, then choose an eligible evaluator and time slot.
+            {isLockedMode
+              ? `Select a pending candidate for ${lockedEvaluatorName || lockedEvaluator?.name || 'this evaluator'} and confirm the time slot.`
+              : 'Pick a pending candidate, then choose an eligible evaluator and time slot.'}
           </Typography>
         </Box>
         <IconButton
@@ -485,6 +508,38 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
       </DialogTitle>
 
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, px: 2.5, pb: 1 }}>
+        {isLockedMode && (
+          <Box
+            sx={{
+              p: 1.75,
+              borderRadius: '12px',
+              border: '1px solid color-mix(in srgb, var(--color-primary) 28%, var(--color-border))',
+              bgcolor: 'color-mix(in srgb, var(--color-primary) 6%, #fff)',
+            }}
+          >
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.25 }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant="subtitle1"
+                  sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 0.65, lineHeight: 1.25 }}
+                >
+                  {isSelf && <PersonOutlinedIcon sx={{ fontSize: 18, color: 'var(--color-primary)' }} />}
+                  {lockedEvaluatorName || lockedEvaluator?.name || 'Selected evaluator'}
+                  {isSelf ? ' (You)' : ''}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.35 }}>
+                  {lockedEvaluator?.employeeId || '—'}
+                  {lockedEvaluator?.department ? ` · ${lockedEvaluator.department}` : ''}
+                  {lockedEvaluator
+                    ? ` · Load ${lockedEvaluator.currentLoad}/${lockedEvaluator.maxInterviewsPerDay}`
+                    : ''}
+                </Typography>
+              </Box>
+              <StatusBadge status={lockedEvaluator?.availabilityStatus || 'Available'} />
+            </Box>
+          </Box>
+        )}
+
         <Box>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
@@ -686,175 +741,230 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
               </Alert>
             )}
 
-            <Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
-                  Eligible evaluators
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                  Skills · availability · bookings · load
-                </Typography>
-              </Box>
-
-              <TextField
-                size="small"
-                fullWidth
-                placeholder="Search evaluator or skills"
-                value={evaluatorQuery}
-                onChange={(event) => setEvaluatorQuery(event.target.value)}
-                slotProps={{
-                  input: {
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <SearchOutlinedIcon sx={{ fontSize: 18, color: 'var(--color-text-secondary)' }} />
-                      </InputAdornment>
-                    ),
-                  },
-                }}
-                sx={{
-                  mb: 1,
-                  '& .MuiOutlinedInput-root': {
-                    borderRadius: '10px',
-                    bgcolor: 'var(--color-bg-subtle)',
-                  },
-                }}
-              />
-
-              {matchLoading && <LinearProgress sx={{ borderRadius: 2, mb: 1 }} />}
-
-              {matchError && !matchLoading && (
-                <Alert severity="warning" sx={{ borderRadius: '10px', mb: 1 }}>
-                  {matchError}
-                </Alert>
-              )}
-
-              <Box
-                sx={{
-                  maxHeight: 220,
-                  overflowY: 'auto',
-                  borderRadius: '12px',
-                  border: '1px solid var(--color-border)',
-                  bgcolor: '#fff',
-                }}
-              >
-                {!matchLoading && filteredRecommendations.length === 0 ? (
-                  <Box sx={{ px: 1.75, py: 2.5, textAlign: 'center' }}>
-                    <Typography variant="body2" color="text.secondary">
-                      No evaluators match this candidate for the selected window.
-                    </Typography>
+            {isLockedMode ? (
+              <Box>
+                {matchLoading && <LinearProgress sx={{ borderRadius: 2, mb: 1 }} />}
+                {matchError && !matchLoading && (
+                  <Alert severity="warning" sx={{ borderRadius: '10px', mb: 1 }}>
+                    {matchError}
+                  </Alert>
+                )}
+                {selectedRecommendation && !matchLoading && (
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
+                    <Chip
+                      size="small"
+                      label={`${Math.round(selectedRecommendation.totalScore)}% match`}
+                      sx={{
+                        height: 24,
+                        fontWeight: 700,
+                        fontSize: '0.7rem',
+                        bgcolor: selectedRecommendation.isEligible
+                          ? 'color-mix(in srgb, var(--color-primary) 10%, #fff)'
+                          : 'color-mix(in srgb, #F59E0B 12%, #fff)',
+                        border: '1px solid var(--color-border-subtle)',
+                      }}
+                    />
+                    <Chip
+                      size="small"
+                      icon={<WorkOutlineOutlinedIcon sx={{ fontSize: '13px !important' }} />}
+                      label={`Skills ${Math.round(selectedRecommendation.skillMatchScore)}`}
+                      sx={{ height: 24, fontWeight: 600, fontSize: '0.68rem', bgcolor: '#fff', border: '1px solid var(--color-border-subtle)' }}
+                    />
+                    {selectedRecommendation.nextAvailableSlot && (
+                      <Chip
+                        size="small"
+                        icon={<AccessTimeOutlinedIcon sx={{ fontSize: '13px !important' }} />}
+                        label="Use next slot"
+                        onClick={() => applyNextAvailableSlot(selectedRecommendation)}
+                        sx={{
+                          height: 24,
+                          fontWeight: 700,
+                          fontSize: '0.68rem',
+                          bgcolor: '#fff',
+                          border: '1px solid var(--color-border)',
+                          cursor: 'pointer',
+                        }}
+                      />
+                    )}
+                    {!selectedRecommendation.isEligible && (
+                      <Typography variant="caption" color="warning.main">
+                        {selectedRecommendation.disqualifierReason || 'Review before confirming.'}
+                      </Typography>
+                    )}
                   </Box>
-                ) : (
-                  filteredRecommendations.map((rec, index) => {
-                    const selected = rec.evaluatorId === selectedEvaluatorId;
-                    const profile = evaluatorById.get(rec.evaluatorId);
-                    const selfLabel = selfEvaluatorId && rec.evaluatorId === selfEvaluatorId;
-                    return (
-                      <Box key={rec.evaluatorId}>
-                        {index > 0 && <Divider />}
-                        <Box
-                          component="button"
-                          type="button"
-                          onClick={() => setSelectedEvaluatorId(rec.evaluatorId)}
-                          sx={{
-                            width: '100%',
-                            textAlign: 'left',
-                            border: 'none',
-                            cursor: 'pointer',
-                            px: 1.5,
-                            py: 1.1,
-                            bgcolor: selected
-                              ? 'color-mix(in srgb, var(--color-primary) 10%, #fff)'
-                              : 'transparent',
-                            borderLeft: selected
-                              ? '3px solid var(--color-primary)'
-                              : '3px solid transparent',
-                            opacity: rec.availabilityStatus === 'Unavailable' ? 0.78 : 1,
-                            '&:hover': {
+                )}
+              </Box>
+            ) : (
+              <Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                    Eligible evaluators
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                    Skills · availability · bookings · load
+                  </Typography>
+                </Box>
+
+                <TextField
+                  size="small"
+                  fullWidth
+                  placeholder="Search evaluator or skills"
+                  value={evaluatorQuery}
+                  onChange={(event) => setEvaluatorQuery(event.target.value)}
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchOutlinedIcon sx={{ fontSize: 18, color: 'var(--color-text-secondary)' }} />
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
+                  sx={{
+                    mb: 1,
+                    '& .MuiOutlinedInput-root': {
+                      borderRadius: '10px',
+                      bgcolor: 'var(--color-bg-subtle)',
+                    },
+                  }}
+                />
+
+                {matchLoading && <LinearProgress sx={{ borderRadius: 2, mb: 1 }} />}
+
+                {matchError && !matchLoading && (
+                  <Alert severity="warning" sx={{ borderRadius: '10px', mb: 1 }}>
+                    {matchError}
+                  </Alert>
+                )}
+
+                <Box
+                  sx={{
+                    maxHeight: 220,
+                    overflowY: 'auto',
+                    borderRadius: '12px',
+                    border: '1px solid var(--color-border)',
+                    bgcolor: '#fff',
+                  }}
+                >
+                  {!matchLoading && filteredRecommendations.length === 0 ? (
+                    <Box sx={{ px: 1.75, py: 2.5, textAlign: 'center' }}>
+                      <Typography variant="body2" color="text.secondary">
+                        No evaluators match this candidate for the selected window.
+                      </Typography>
+                    </Box>
+                  ) : (
+                    filteredRecommendations.map((rec, index) => {
+                      const selected = rec.evaluatorId === selectedEvaluatorId;
+                      const profile = evaluatorById.get(rec.evaluatorId);
+                      const selfLabel = selfEvaluatorId && rec.evaluatorId === selfEvaluatorId;
+                      return (
+                        <Box key={rec.evaluatorId}>
+                          {index > 0 && <Divider />}
+                          <Box
+                            component="button"
+                            type="button"
+                            onClick={() => setSelectedEvaluatorId(rec.evaluatorId)}
+                            sx={{
+                              width: '100%',
+                              textAlign: 'left',
+                              border: 'none',
+                              cursor: 'pointer',
+                              px: 1.5,
+                              py: 1.1,
                               bgcolor: selected
-                                ? 'color-mix(in srgb, var(--color-primary) 12%, #fff)'
-                                : 'var(--color-bg-hover)',
-                            },
-                          }}
-                        >
-                          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'flex-start' }}>
-                            <Box sx={{ minWidth: 0 }}>
-                              <Typography
-                                variant="body2"
-                                sx={{
-                                  fontWeight: 800,
-                                  lineHeight: 1.25,
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: 0.5,
-                                }}
-                              >
-                                {selfLabel && <PersonOutlinedIcon sx={{ fontSize: 16, color: 'var(--color-primary)' }} />}
-                                {rec.evaluatorName}{selfLabel ? ' (You)' : ''}
-                              </Typography>
-                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.2 }}>
-                                {rec.employeeId || '—'} · {rec.department || '—'}
-                                {profile ? ` · Load ${profile.currentLoad}/${profile.maxInterviewsPerDay}` : ''}
-                              </Typography>
-                              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.65 }}>
-                                <Chip
-                                  size="small"
-                                  label={`${Math.round(rec.totalScore)}% match`}
+                                ? 'color-mix(in srgb, var(--color-primary) 10%, #fff)'
+                                : 'transparent',
+                              borderLeft: selected
+                                ? '3px solid var(--color-primary)'
+                                : '3px solid transparent',
+                              opacity: rec.availabilityStatus === 'Unavailable' ? 0.78 : 1,
+                              '&:hover': {
+                                bgcolor: selected
+                                  ? 'color-mix(in srgb, var(--color-primary) 12%, #fff)'
+                                  : 'var(--color-bg-hover)',
+                              },
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'flex-start' }}>
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography
+                                  variant="body2"
                                   sx={{
-                                    height: 22,
-                                    fontWeight: 700,
-                                    fontSize: '0.66rem',
-                                    bgcolor: rec.isEligible
-                                      ? 'color-mix(in srgb, var(--color-primary) 10%, #fff)'
-                                      : 'color-mix(in srgb, #F59E0B 12%, #fff)',
-                                    border: '1px solid var(--color-border-subtle)',
+                                    fontWeight: 800,
+                                    lineHeight: 1.25,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 0.5,
                                   }}
-                                />
-                                <Chip
-                                  size="small"
-                                  icon={<WorkOutlineOutlinedIcon sx={{ fontSize: '13px !important' }} />}
-                                  label={`Skills ${Math.round(rec.skillMatchScore)}`}
-                                  sx={{ height: 22, fontWeight: 600, fontSize: '0.64rem', bgcolor: '#fff', border: '1px solid var(--color-border-subtle)' }}
-                                />
-                                {rec.nextAvailableSlot && (
+                                >
+                                  {selfLabel && <PersonOutlinedIcon sx={{ fontSize: 16, color: 'var(--color-primary)' }} />}
+                                  {rec.evaluatorName}{selfLabel ? ' (You)' : ''}
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.2 }}>
+                                  {rec.employeeId || '—'} · {rec.department || '—'}
+                                  {profile ? ` · Load ${profile.currentLoad}/${profile.maxInterviewsPerDay}` : ''}
+                                </Typography>
+                                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.65 }}>
                                   <Chip
                                     size="small"
-                                    icon={<AccessTimeOutlinedIcon sx={{ fontSize: '13px !important' }} />}
-                                    label="Use next slot"
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      applyNextAvailableSlot(rec);
-                                    }}
+                                    label={`${Math.round(rec.totalScore)}% match`}
                                     sx={{
                                       height: 22,
                                       fontWeight: 700,
-                                      fontSize: '0.64rem',
-                                      bgcolor: '#fff',
-                                      border: '1px solid var(--color-border)',
-                                      cursor: 'pointer',
+                                      fontSize: '0.66rem',
+                                      bgcolor: rec.isEligible
+                                        ? 'color-mix(in srgb, var(--color-primary) 10%, #fff)'
+                                        : 'color-mix(in srgb, #F59E0B 12%, #fff)',
+                                      border: '1px solid var(--color-border-subtle)',
                                     }}
                                   />
+                                  <Chip
+                                    size="small"
+                                    icon={<WorkOutlineOutlinedIcon sx={{ fontSize: '13px !important' }} />}
+                                    label={`Skills ${Math.round(rec.skillMatchScore)}`}
+                                    sx={{ height: 22, fontWeight: 600, fontSize: '0.64rem', bgcolor: '#fff', border: '1px solid var(--color-border-subtle)' }}
+                                  />
+                                  {rec.nextAvailableSlot && (
+                                    <Chip
+                                      size="small"
+                                      icon={<AccessTimeOutlinedIcon sx={{ fontSize: '13px !important' }} />}
+                                      label="Use next slot"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        applyNextAvailableSlot(rec);
+                                      }}
+                                      sx={{
+                                        height: 22,
+                                        fontWeight: 700,
+                                        fontSize: '0.64rem',
+                                        bgcolor: '#fff',
+                                        border: '1px solid var(--color-border)',
+                                        cursor: 'pointer',
+                                      }}
+                                    />
+                                  )}
+                                </Box>
+                                {!rec.isEligible && rec.disqualifierReason && (
+                                  <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 0.45 }}>
+                                    {rec.disqualifierReason}
+                                  </Typography>
                                 )}
                               </Box>
-                              {!rec.isEligible && rec.disqualifierReason && (
-                                <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 0.45 }}>
-                                  {rec.disqualifierReason}
+                              <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5, flexShrink: 0 }}>
+                                <StatusBadge status={rec.availabilityStatus} />
+                                <Typography variant="caption" color="text.secondary" className="tabular-nums">
+                                  S{Math.round(matchWeights.skillWeight / 10)}/E{Math.round(matchWeights.experienceWeight / 10)}
                                 </Typography>
-                              )}
-                            </Box>
-                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5, flexShrink: 0 }}>
-                              <StatusBadge status={rec.availabilityStatus} />
-                              <Typography variant="caption" color="text.secondary" className="tabular-nums">
-                                S{Math.round(matchWeights.skillWeight / 10)}/E{Math.round(matchWeights.experienceWeight / 10)}
-                              </Typography>
+                              </Box>
                             </Box>
                           </Box>
                         </Box>
-                      </Box>
-                    );
-                  })
-                )}
+                      );
+                    })
+                  )}
+                </Box>
               </Box>
-            </Box>
+            )}
 
             {selectedRecommendation && startIso && endIso && (
               <Box

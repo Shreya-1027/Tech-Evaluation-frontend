@@ -587,6 +587,184 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
     return { ok: true, replacementEvaluatorId: replacementId, originalEvaluatorId: originalId };
   }
 
+  // TE Admin My Evaluations — forward own submitted sheet + feedback to Recruiter together.
+  if (family === 'interviews' && cleanPath.endsWith('/admin-forward-recruiter')) {
+    const interviewId = String(segments[1] || '');
+    if (!interviewId) throw new Error('Interview id is required.');
+    const interview = findExistingEntity('interviews', interviewId) || { id: interviewId };
+    if (interview.adminForwardedToRecruiter) {
+      throw new Error('This evaluation was already forwarded to the Recruiter.');
+    }
+    const now = new Date().toISOString();
+    const forwardedBy = getActiveApiAccountName() || 'Technical Evaluator Admin';
+    const candidateId = String(interview.candidateId || '');
+    const candidateName = String(interview.candidateName || '');
+    const incomplete = String(interview.completionOutcome || '') === 'Incomplete';
+    const sheetRows = listAccountEntities(data, 'sheets');
+    const feedbackRows = listAccountEntities(data, 'feedback');
+
+    const adminSheet = sheetRows.find((sheet) => {
+      const matchesInterview =
+        String(sheet.evaluationId || sheet.evaluation_id || '') === interviewId ||
+        String(sheet.id || '') === `TES-ADMIN-${interviewId}`;
+      return (
+        matchesInterview &&
+        String(sheet.submissionSource || 'EVALUATOR') === 'ADMIN' &&
+        String(sheet.status || '') === 'Submitted'
+      );
+    });
+    const adminFeedback = feedbackRows.find((feedback) => {
+      const matchesInterview =
+        String(feedback.interviewId || feedback.evaluationId || '') === interviewId ||
+        String(feedback.id || '') === `FDB-ADMIN-${interviewId}`;
+      const status = String(feedback.status || '');
+      return (
+        matchesInterview &&
+        String(feedback.submissionSource || 'EVALUATOR') === 'ADMIN' &&
+        status !== 'Draft' &&
+        status !== 'Report Pending'
+      );
+    });
+
+    if (!incomplete && !adminSheet) {
+      throw new Error('Submit the Technical Evaluation Sheet before forwarding to the Recruiter.');
+    }
+    if (!adminFeedback) {
+      throw new Error('Submit the Feedback Form before forwarding to the Recruiter.');
+    }
+    if (adminSheet?.forwardedAt && adminFeedback.forwardedAt) {
+      throw new Error('This evaluation was already forwarded to the Recruiter.');
+    }
+
+    const sheetIds: string[] = [];
+    const feedbackIds: string[] = [];
+
+    if (adminSheet) {
+      const sheetId = String(adminSheet.id || `TES-ADMIN-${interviewId}`);
+      sheetIds.push(sheetId);
+      const priorHistory = Array.isArray(adminSheet.forwardHistory)
+        ? (adminSheet.forwardHistory as unknown[])
+        : [];
+      const stampedSheet = {
+        ...adminSheet,
+        id: sheetId,
+        evaluationId: interviewId,
+        candidateId: String(adminSheet.candidateId || candidateId || ''),
+        candidateName: String(adminSheet.candidateName || candidateName || ''),
+        submissionSource: 'ADMIN',
+        status: 'Submitted',
+        reportStatus: 'Forwarded to Recruiter',
+        forwardedAt: now,
+        forwardedBy,
+        forwardHistory: [
+          ...priorHistory,
+          { action: 'Forwarded to Recruiter', forwardedBy, forwardedAt: now },
+        ],
+        updatedAt: now,
+      };
+      upsertAccountSnapshotEntity(data, 'sheets', stampedSheet);
+      data.mutations.push({
+        family: 'sheets',
+        path: `/feedback/sheets/${encodeURIComponent(sheetId)}`,
+        method: 'PATCH',
+        entityId: sheetId,
+        entity: stampedSheet,
+      });
+    }
+
+    const feedbackId = String(adminFeedback.id || `FDB-ADMIN-${interviewId}`);
+    feedbackIds.push(feedbackId);
+    const priorFeedbackHistory = Array.isArray(adminFeedback.forwardHistory)
+      ? (adminFeedback.forwardHistory as unknown[])
+      : [];
+    const stampedFeedback = {
+      ...adminFeedback,
+      id: feedbackId,
+      interviewId,
+      evaluationId: interviewId,
+      candidateId: String(adminFeedback.candidateId || candidateId || ''),
+      candidateName: String(adminFeedback.candidateName || candidateName || ''),
+      submissionSource: 'ADMIN',
+      status: 'Forwarded to Recruiter',
+      forwardedAt: now,
+      forwardedBy,
+      forwardHistory: [
+        ...priorFeedbackHistory,
+        { action: 'Forwarded to Recruiter', forwardedBy, forwardedAt: now },
+      ],
+      updatedAt: now,
+    };
+    upsertAccountSnapshotEntity(data, 'feedback', stampedFeedback);
+    data.mutations.push({
+      family: 'feedback',
+      path: `/feedback/${encodeURIComponent(feedbackId)}`,
+      method: 'PATCH',
+      entityId: feedbackId,
+      entity: stampedFeedback,
+    });
+
+    const updatedInterview = {
+      ...interview,
+      id: interviewId,
+      candidateId: candidateId || interview.candidateId,
+      candidateName: candidateName || interview.candidateName,
+      adminForwardedToRecruiter: true,
+      adminForwardedToRecruiterAt: now,
+      adminForwardedToRecruiterBy: forwardedBy,
+      updatedAt: now,
+    };
+    data.mutations.push({
+      family: 'interviews',
+      path: cleanPath,
+      method: 'POST',
+      entityId: interviewId,
+      entity: updatedInterview,
+    });
+    upsertAccountSnapshotEntity(data, 'interviews', updatedInterview);
+
+    let linkedCandidate: Record<string, unknown> | undefined;
+    if (candidateId) {
+      const candidate = findExistingEntity('candidates', candidateId) || { id: candidateId };
+      linkedCandidate = {
+        ...candidate,
+        id: candidateId,
+        evaluationStatus: 'Forwarded to Recruiter',
+        updatedAt: now,
+      };
+      data.mutations.push({
+        family: 'candidates',
+        path: `/candidates/${encodeURIComponent(candidateId)}`,
+        method: 'PATCH',
+        entityId: candidateId,
+        entity: linkedCandidate,
+      });
+      upsertAccountSnapshotEntity(data, 'candidates', linkedCandidate);
+    }
+
+    saveAccountData(activeAccountId, data);
+    notifyAccountDataChanged({ family: 'interviews', path: cleanPath, entityId: interviewId, entity: updatedInterview, method });
+    if (sheetIds.length) {
+      notifyAccountDataChanged({ family: 'sheets', path: '/feedback/sheets/list', method: 'PATCH' });
+    }
+    notifyAccountDataChanged({ family: 'feedback', path: '/feedback', method: 'PATCH' });
+    if (linkedCandidate) {
+      notifyAccountDataChanged({
+        family: 'candidates',
+        path: `/candidates/${encodeURIComponent(String(linkedCandidate.id))}`,
+        entityId: linkedCandidate.id,
+        entity: linkedCandidate,
+        method: 'PATCH',
+      });
+    }
+    return {
+      interview: updatedInterview,
+      sheetIds,
+      feedbackIds,
+      forwardedBy,
+      forwardedAt: now,
+    };
+  }
+
   // TE Admin — send own submitted sheet/feedback into Evaluation Review & Approval.
   if (family === 'interviews' && cleanPath.endsWith('/admin-send-review')) {
     const interviewId = String(segments[1] || '');
@@ -1085,10 +1263,23 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
   if (family === 'candidates' && cleanPath.endsWith('/submission-hold')) Object.assign(entity, { submissionHold: true, submissionHoldReason: payload.reason });
   if (family === 'candidates' && cleanPath.endsWith('/submission-release')) Object.assign(entity, { submissionHold: false, submissionHoldReason: '' });
   if ((family === 'feedback' || family === 'sheets') && cleanPath.includes('/review')) {
+    const action = String(payload.action || '');
+    const normalizedStatus =
+      action === 'Returned for Correction'
+        ? 'Correction Required'
+        : action === 'Approved'
+          ? 'Approved'
+          : action === 'Additional Information Requested'
+            ? 'Additional Information Requested'
+            : action || 'Submitted';
     Object.assign(entity, {
-      status: payload.action || 'Submitted',
-      reportStatus: payload.action || entity.reportStatus || 'Submitted',
+      // Feedback uses `status`; sheets use both `status` (lifecycle) and `reportStatus` (review).
+      status: family === 'sheets' ? (entity.status || 'Submitted') : normalizedStatus,
+      reportStatus: normalizedStatus,
+      reviewAction: action || normalizedStatus,
+      reviewComments: payload.comments || '',
       comments: payload.comments || '',
+      reviewedAt: now,
     });
   }
   if (family === 'evaluators' && cleanPath.endsWith('/active')) Object.assign(entity, { active: payload.active, profileStatus: payload.active ? 'Active' : 'Inactive' });

@@ -137,7 +137,11 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
   const completenessCheck = isEvaluationSheetComplete(criteria);
   // Once submitted, TE Admin forms stay read-only — no edit/overwrite/resubmit.
   const sheetSubmitted = sheetRecord?.status === 'Submitted';
-  const sheetLocked = sheetSubmitted || (sheetRecord?.reportStatus === 'Approved');
+  const sheetLocked =
+    sheetSubmitted
+    || sheetRecord?.reportStatus === 'Approved'
+    || sheetRecord?.reportStatus === 'Forwarded to Recruiter'
+    || Boolean(sheetRecord?.forwardedAt);
 
   const ratingValues = [technicalSkills, problemSolving, communication, relevantExperience, technicalKnowledge];
   const filledRatings = ratingValues.filter((v): v is number => typeof v === 'number' && v > 0);
@@ -151,11 +155,17 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
       (Boolean(feedbackRecord.submittedAt) ||
         feedbackRecord.status === 'Submitted' ||
         feedbackRecord.status === 'Feedback Submitted' ||
-        feedbackRecord.status === 'Pending Review')
+        feedbackRecord.status === 'Pending Review' ||
+        feedbackRecord.status === 'Forwarded to Recruiter' ||
+        Boolean(feedbackRecord.forwardedAt))
   );
   // Once submitted, TE Admin feedback stays read-only — no edit/overwrite/resubmit.
   const feedbackLocked = Boolean(
-    feedbackSubmitted || feedbackRecord?.isLocked || feedbackRecord?.status === 'Approved'
+    feedbackSubmitted
+    || feedbackRecord?.isLocked
+    || feedbackRecord?.status === 'Approved'
+    || feedbackRecord?.status === 'Forwarded to Recruiter'
+    || Boolean(feedbackRecord?.forwardedAt)
   );
 
   const resetBlankSheet = useCallback(() => {

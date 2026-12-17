@@ -122,16 +122,20 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   };
 
   const filteredSubmittedSheets = useMemo(
-    () => submittedSheets.filter((sheet) => sheet.status === 'Submitted').filter((sheet) => {
+    () => submittedSheets.filter((sheet) => {
       const raw = sheet as unknown as Record<string, unknown>;
+      const sheetStatus = String(raw.reportStatus || sheet.status || 'Submitted');
+      // Exclude drafts that were never submitted; keep returned/approved review states visible.
+      if (!sheet.submittedAt && sheetStatus === 'Draft') return false;
       if (!isQueuedForReview(raw)) return false;
       const date = (sheet.submittedAt || sheet.updatedAt || '').slice(0, 10);
       if (appliedFromDate && date && date < appliedFromDate) return false;
       if (appliedToDate && date && date > appliedToDate) return false;
-      const sheetStatus = String(raw.reportStatus || 'Submitted');
       if (statusFilter === 'All') return true;
       if (statusFilter === 'Pending Review') return sheetStatus === 'Submitted';
-      if (statusFilter === 'Returned for Correction') return sheetStatus === 'Correction Required';
+      if (statusFilter === 'Returned for Correction') {
+        return sheetStatus === 'Correction Required' || sheetStatus === 'Returned for Correction';
+      }
       if (statusFilter === 'Additional Information') return sheetStatus === 'Additional Information Requested';
       if (statusFilter === 'Approved') return sheetStatus === 'Approved';
       return true;
@@ -153,7 +157,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         if (statusFilter === 'Pending Review') {
           return feedbackStatus === 'Submitted' || feedbackStatus === 'Pending Review' || feedbackStatus === 'Feedback Submitted';
         }
-        if (statusFilter === 'Returned for Correction') return feedbackStatus === 'Correction Required';
+        if (statusFilter === 'Returned for Correction') {
+          return feedbackStatus === 'Correction Required' || feedbackStatus === 'Returned for Correction';
+        }
         if (statusFilter === 'Additional Information') return feedbackStatus === 'Additional Information Requested';
         if (statusFilter === 'Approved') return feedbackStatus === 'Approved';
         return true;
@@ -455,14 +461,17 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   };
 
   const teAdminActionsSx = {
-    display: 'grid',
-    gridTemplateColumns: '76px 88px 88px',
-    columnGap: '8px',
-    justifyContent: 'end',
+    display: 'flex',
+    flexWrap: 'nowrap',
+    justifyContent: 'flex-end',
     alignItems: 'center',
+    gap: 0.75,
     width: '100%',
     minHeight: 32,
     '& .MuiButton-root': actionBtnSx,
+    '& .MuiButton-root, & .MuiIconButton-root': {
+      flexShrink: 0,
+    },
   } as const;
 
   const tableShellSx = {
@@ -568,7 +577,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
             ['Visible', reviewSummary.total],
             ['Pending', reviewSummary.pending],
             ['Approved', reviewSummary.approved],
-            ['Forwarded', reviewSummary.forwarded],
+            ...(isEvaluatorAdmin
+              ? []
+              : ([['Forwarded', reviewSummary.forwarded]] as Array<[string, number]>)),
           ].map(([label, value]) => (
             <Chip
               key={String(label)}
@@ -857,12 +868,18 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                       id: 'actions',
                       label: 'Actions',
                       align: 'right',
-                      minWidth: isEvaluatorAdmin ? 268 : 180,
+                      minWidth: isEvaluatorAdmin ? 220 : 180,
                       render: (sheet) => {
                         const mine = isMySubmission(sheet as unknown as Record<string, unknown>);
+                        const sheetStatus = String((sheet as unknown as Record<string, unknown>).reportStatus || 'Submitted');
+                        const canReviewActions =
+                          isEvaluatorAdmin
+                          && !mine
+                          && !['Approved', 'Draft', 'Forwarded to Recruiter'].includes(sheetStatus);
                         const canForward =
-                          !mine
-                          && String((sheet as unknown as Record<string, unknown>).reportStatus) === 'Approved'
+                          !isEvaluatorAdmin
+                          && !mine
+                          && sheetStatus === 'Approved'
                           && !String((sheet as unknown as Record<string, unknown>).forwardedAt || '');
                         if (!isEvaluatorAdmin) {
                           return (
@@ -891,23 +908,19 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                                 {mine ? 'View' : 'Review'}
                               </Button>
                             </Tooltip>
-                            <Box sx={{ '& .MuiButton-root': { width: '100%', minWidth: 0 } }}>
-                              <ExportMenu onExport={(format) => handleSheetExport(sheet, format)} />
-                            </Box>
-                            {canForward ? (
-                              <Tooltip title="Forward approved sheet to recruiter" arrow>
+                            {canReviewActions && (
+                              <Tooltip title="Approve this evaluation sheet" arrow>
                                 <Button
                                   size="small"
                                   variant="contained"
-                                  startIcon={<SendOutlinedIcon sx={{ fontSize: 15 }} />}
-                                  onClick={() => requestForwardSheet(sheet)}
+                                  startIcon={<HowToRegOutlinedIcon sx={{ fontSize: 15 }} />}
+                                  onClick={() => void handleSheetReview(sheet, 'Approved')}
                                 >
-                                  Forward
+                                  Approve
                                 </Button>
                               </Tooltip>
-                            ) : (
-                              <Box />
                             )}
+                            <ExportMenu onExport={(format) => handleSheetExport(sheet, format)} />
                           </Box>
                         );
                       },
@@ -1058,11 +1071,19 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                     id: 'actions',
                     label: 'Actions',
                     align: 'right',
-                    minWidth: isEvaluatorAdmin ? 268 : 180,
+                    minWidth: isEvaluatorAdmin ? 220 : 180,
                     render: (row) => {
                       const mine = isMySubmission(row);
-                      const canApprove = !mine && row.status !== 'Approved' && row.status !== 'Draft';
-                      const canForward = !mine && row.status === 'Approved' && !row.forwardedAt;
+                      const canApprove =
+                        !mine
+                        && row.status !== 'Approved'
+                        && row.status !== 'Draft'
+                        && row.status !== 'Forwarded to Recruiter';
+                      const canForward =
+                        !isEvaluatorAdmin
+                        && !mine
+                        && row.status === 'Approved'
+                        && !row.forwardedAt;
                       if (!isEvaluatorAdmin) {
                         return (
                           <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5 }}>
@@ -1105,10 +1126,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                               {mine ? 'View' : 'Review'}
                             </Button>
                           </Tooltip>
-                          <Box sx={{ '& .MuiButton-root': { width: '100%', minWidth: 0 } }}>
-                            <ExportMenu onExport={(format) => handleFeedbackExport(row, format)} />
-                          </Box>
-                          {canApprove ? (
+                          {canApprove && (
                             <Tooltip title="Approve this feedback" arrow>
                               <Button
                                 size="small"
@@ -1119,20 +1137,8 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                                 Approve
                               </Button>
                             </Tooltip>
-                          ) : canForward ? (
-                            <Tooltip title="Forward approved feedback to recruiter" arrow>
-                              <Button
-                                size="small"
-                                variant="contained"
-                                startIcon={<SendOutlinedIcon sx={{ fontSize: 15 }} />}
-                                onClick={() => requestForwardFeedback(row)}
-                              >
-                                Forward
-                              </Button>
-                            </Tooltip>
-                          ) : (
-                            <Box />
                           )}
+                          <ExportMenu onExport={(format) => handleFeedbackExport(row, format)} />
                         </Box>
                       );
                     },
@@ -1174,7 +1180,20 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               <Typography variant="body2"><strong>Candidate:</strong> {String(selectedFeedback.candidateName)} · {String(selectedFeedback.candidateId)} · {String(selectedFeedback.appliedPosition)} · <ClientName name={String(selectedFeedback.clientName)} /></Typography>
               <Typography variant="body2"><strong>Evaluator:</strong> {String(selectedFeedback.evaluatorName)} · <strong>Submitted by:</strong> {String(selectedFeedback.submittedBy || selectedFeedback.evaluatorName)}{mine ? ' · My Submission' : ''}</Typography>
               <Typography variant="body2"><strong>Interview:</strong> {String(selectedFeedback.interviewId)} · {selectedFeedback.interviewDate ? formatDateTime(String(selectedFeedback.interviewDate)) : 'Date unavailable'} · {String(selectedFeedback.durationMins)} mins · {String(selectedFeedback.interviewStatus)}</Typography>
-              <Typography variant="body2"><strong>Submission:</strong> {selectedFeedback.submittedAt ? formatDateTime(String(selectedFeedback.submittedAt)) : 'Unknown'} · <strong>Status:</strong> {String(selectedFeedback.status)} · <strong>Forwarding:</strong> {selectedFeedback.forwardedAt ? `Forwarded by ${String(selectedFeedback.forwardedBy)} on ${formatDateTime(String(selectedFeedback.forwardedAt))}` : 'Not forwarded'}</Typography>
+              <Typography variant="body2">
+                <strong>Submission:</strong> {selectedFeedback.submittedAt ? formatDateTime(String(selectedFeedback.submittedAt)) : 'Unknown'}
+                {' · '}
+                <strong>Status:</strong> {String(selectedFeedback.status)}
+                {!isEvaluatorAdmin && (
+                  <>
+                    {' · '}
+                    <strong>Forwarding:</strong>{' '}
+                    {selectedFeedback.forwardedAt
+                      ? `Forwarded by ${String(selectedFeedback.forwardedBy)} on ${formatDateTime(String(selectedFeedback.forwardedAt))}`
+                      : 'Not forwarded'}
+                  </>
+                )}
+              </Typography>
             </Paper>
             <Typography variant="h6" sx={{ fontWeight: 700 }}>Submitted Ratings</Typography>
             <TableContainer component={Paper} variant="outlined"><Table size="small"><TableHead><TableRow><TableCell>Technical criterion</TableCell><TableCell>Rating</TableCell><TableCell>Observation</TableCell></TableRow></TableHead><TableBody>
@@ -1195,12 +1214,22 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
             <Button onClick={() => setSelectedFeedback(null)}>Close</Button>
             {!mine && selectedFeedback.status !== 'Approved' && selectedFeedback.status !== 'Draft' && (
               <>
-                <Button color="error" disabled={!feedbackReviewComment.trim()} onClick={() => void handleFeedbackReview(selectedFeedback, 'Returned for Correction')}>Return for correction</Button>
-                <Button variant="contained" onClick={() => void handleFeedbackReview(selectedFeedback, 'Approved')}>Approve Feedback</Button>
+                <Button
+                  color="error"
+                  disabled={!feedbackReviewComment.trim()}
+                  onClick={() => void handleFeedbackReview(selectedFeedback, 'Returned for Correction')}
+                >
+                  Return for Correction
+                </Button>
+                <Button variant="contained" onClick={() => void handleFeedbackReview(selectedFeedback, 'Approved')}>
+                  Approve Feedback
+                </Button>
               </>
             )}
-            {!mine && selectedFeedback.status === 'Approved' && !selectedFeedback.forwardedAt && (
-              <Button variant="contained" onClick={() => requestForwardFeedback(selectedFeedback)}>Forward to Recruiter</Button>
+            {!isEvaluatorAdmin && !mine && selectedFeedback.status === 'Approved' && !selectedFeedback.forwardedAt && (
+              <Button variant="contained" onClick={() => requestForwardFeedback(selectedFeedback)}>
+                Forward to Recruiter
+              </Button>
             )}
           </DialogActions>
         </>;
@@ -1236,7 +1265,18 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                 <Typography variant="body2"><strong>Job Position:</strong> {selectedSheet.skills.join(', ')}</Typography>
                 <Typography variant="body2"><strong>Interview Date:</strong> {formatDateOnly(selectedSheet.evaluationDate)}</Typography>
                 <Typography variant="body2"><strong>Submitted by:</strong> {selectedSheet.submittedBy || selectedSheet.evaluatorName}{mine ? ' · My Submission' : ''}</Typography>
-                <Typography variant="body2"><strong>Status:</strong> {String((selectedSheet as unknown as Record<string,unknown>).reportStatus || 'Submitted')} · <strong>Forwarding:</strong> {String((selectedSheet as unknown as Record<string,unknown>).forwardedAt || '') ? `Forwarded by ${String((selectedSheet as unknown as Record<string,unknown>).forwardedBy)} on ${formatDateTime(String((selectedSheet as unknown as Record<string,unknown>).forwardedAt))}` : 'Not forwarded'}</Typography>
+                <Typography variant="body2">
+                  <strong>Status:</strong> {String((selectedSheet as unknown as Record<string, unknown>).reportStatus || 'Submitted')}
+                  {!isEvaluatorAdmin && (
+                    <>
+                      {' · '}
+                      <strong>Forwarding:</strong>{' '}
+                      {String((selectedSheet as unknown as Record<string, unknown>).forwardedAt || '')
+                        ? `Forwarded by ${String((selectedSheet as unknown as Record<string, unknown>).forwardedBy)} on ${formatDateTime(String((selectedSheet as unknown as Record<string, unknown>).forwardedAt))}`
+                        : 'Not forwarded'}
+                    </>
+                  )}
+                </Typography>
               </Box>
 
               <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto', mb: 2 }}>
@@ -1314,18 +1354,32 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
             <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
               <Button onClick={() => setSelectedSheet(null)}>Close</Button>
               <ExportMenu onExport={(format) => handleSheetExport(displayedSheet, format)} />
-              {!mine && (
+              {!mine && !['Approved', 'Draft'].includes(String((selectedSheet as unknown as Record<string, unknown>).reportStatus || 'Submitted')) && (
                 <>
-                  <Button variant="outlined" color="error" onClick={() => void handleSheetReview(selectedSheet, 'Returned for Correction')}>
+                  <Button
+                    variant="outlined"
+                    color="error"
+                    disabled={!sheetReviewComment.trim()}
+                    onClick={() => void handleSheetReview(selectedSheet, 'Returned for Correction')}
+                  >
                     Return for Correction
                   </Button>
-                  <Button variant="contained" startIcon={<CheckCircleOutlineIcon fontSize="small" />} onClick={() => void handleSheetReview(selectedSheet, 'Approved')}>
+                  <Button
+                    variant="contained"
+                    startIcon={<CheckCircleOutlineIcon fontSize="small" />}
+                    onClick={() => void handleSheetReview(selectedSheet, 'Approved')}
+                  >
                     Approve Sheet
                   </Button>
-                  {String((selectedSheet as unknown as Record<string,unknown>).reportStatus) === 'Approved' && !String((selectedSheet as unknown as Record<string,unknown>).forwardedAt || '') && (
-                    <Button variant="contained" color="success" onClick={() => requestForwardSheet(selectedSheet)}>Forward to Recruiter</Button>
-                  )}
                 </>
+              )}
+              {!isEvaluatorAdmin
+                && !mine
+                && String((selectedSheet as unknown as Record<string, unknown>).reportStatus) === 'Approved'
+                && !String((selectedSheet as unknown as Record<string, unknown>).forwardedAt || '') && (
+                <Button variant="contained" color="success" onClick={() => requestForwardSheet(selectedSheet)}>
+                  Forward to Recruiter
+                </Button>
               )}
             </DialogActions>
           </>
@@ -1334,7 +1388,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       </Dialog>
 
       <Dialog
-        open={Boolean(forwardTarget)}
+        open={!isEvaluatorAdmin && Boolean(forwardTarget)}
         onClose={() => {
           if (!forwarding) setForwardTarget(null);
         }}

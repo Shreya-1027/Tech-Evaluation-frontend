@@ -5,6 +5,7 @@
  */
 import workspace from '../mock-data/workspace.json';
 import directory from '../mock-data/directory.json';
+import { jobMatchesFilter, resolveJobIdForRole } from '../mock-data/jobMaster';
 import { getAccountCollection } from './accountDataStore';
 import { buildMatchingRecommendationsPayload } from './matchingEngine';
 
@@ -292,8 +293,9 @@ function buildDailyWorkload(path: string) {
     if (clientFilter && String(item.clientId || '') !== clientFilter) return false;
     if (jobIdFilter) {
       const candidate = candidates.find((row) => String(row.id || '') === String(item.candidateId || ''));
-      const jobId = String(item.jobId || candidate?.jobId || '').toLowerCase();
-      if (!jobId.includes(jobIdFilter)) return false;
+      const appliedPosition = String(item.appliedPosition || candidate?.appliedPosition || '');
+      const explicitJobId = String(item.jobId || candidate?.jobId || resolveJobIdForRole(appliedPosition) || '');
+      if (!jobMatchesFilter(jobIdFilter, { jobId: explicitJobId, appliedPosition })) return false;
     }
     if (searchFilter) {
       const haystack = `${item.candidateName || ''} ${item.evaluatorName || ''} ${item.employeeId || ''}`.toLowerCase();

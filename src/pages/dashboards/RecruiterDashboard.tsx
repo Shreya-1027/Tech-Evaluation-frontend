@@ -12,12 +12,13 @@ import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined
 import HourglassTopOutlinedIcon from '@mui/icons-material/HourglassTopOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
+import AddIcon from '@mui/icons-material/Add';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { StatCard } from '../../components/StatCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
-import { candidatesApi, interviewsApi } from '../../services/apiClient';
+import { candidatesApi, feedbackApi, interviewsApi } from '../../services/apiClient';
 import { CandidateDto, InterviewDto } from '../../types';
 import { formatDateOnly } from '../../utils/formatters';
 
@@ -46,15 +47,21 @@ export const RecruiterDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [candidates, setCandidates] = useState<Array<CandidateDto & { recruiterId?: string }>>([]);
   const [evaluations, setEvaluations] = useState<InterviewDto[]>([]);
+  const [feedbackRecords, setFeedbackRecords] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(true);
+  const [feedbackLoadError, setFeedbackLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setCandidates([]);
     setEvaluations([]);
+    setFeedbackRecords([]);
     setLoading(true);
     setLoadError(null);
+    setFeedbackLoading(true);
+    setFeedbackLoadError(null);
     Promise.all([candidatesApi.list(), interviewsApi.list()])
       .then(([candidateResult, interviewResult]) => {
         if (!active) return;
@@ -68,6 +75,18 @@ export const RecruiterDashboard: React.FC = () => {
       })
       .finally(() => {
         if (active) setLoading(false);
+      });
+
+    feedbackApi.list()
+      .then((result) => {
+        if (active) setFeedbackRecords(Array.isArray(result.feedback) ? result.feedback : []);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setFeedbackLoadError(error instanceof Error ? error.message : 'Unable to load recruiter-visible feedback.');
+      })
+      .finally(() => {
+        if (active) setFeedbackLoading(false);
       });
 
     return () => {
@@ -117,6 +136,23 @@ export const RecruiterDashboard: React.FC = () => {
   const pendingEvaluations = submittedEvaluations.filter((evaluation) =>
     evaluation.status !== 'Completed'
   ).length;
+  const feedbackReceived = useMemo(() => {
+    const candidateIds = new Set(recruiterCandidates.map((candidate) => candidate.id));
+    return feedbackRecords.filter((record) => {
+      const status = String(record.status || '');
+      const visible =
+        status === 'Approved'
+        || status === 'Forwarded to Recruiter'
+        || Boolean(record.forwardedAt);
+      return (
+        visible &&
+        typeof record.submittedAt === 'string' &&
+        Number.isFinite(Date.parse(record.submittedAt)) &&
+        typeof record.candidateId === 'string' &&
+        candidateIds.has(record.candidateId)
+      );
+    }).length;
+  }, [feedbackRecords, recruiterCandidates]);
 
   const metricValue = (value: number) => loading || loadError ? '—' : value;
 
@@ -135,6 +171,9 @@ export const RecruiterDashboard: React.FC = () => {
           <Button variant="outlined" onClick={() => navigate('/availability')}>
             Check Evaluator Availability
           </Button>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/candidates')}>
+            Add Candidate
+          </Button>
         </Box>
       </Box>
 
@@ -143,8 +182,13 @@ export const RecruiterDashboard: React.FC = () => {
           Dashboard data could not be loaded: {loadError}
         </Alert>
       )}
+      {feedbackLoadError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Feedback received could not be loaded: {feedbackLoadError}
+        </Alert>
+      )}
 
-      <Box className="metric-grid metrics-5">
+      <Box className="metric-grid metrics-6">
         <StatCard
           label="Total Candidates"
           value={metricValue(totalCandidates)}
@@ -182,6 +226,13 @@ export const RecruiterDashboard: React.FC = () => {
           label="Pending Evaluations"
           value={metricValue(pendingEvaluations)}
           helper="Submitted, not yet completed"
+          icon={<RateReviewOutlinedIcon fontSize="small" />}
+          accentTone="success"
+        />
+        <StatCard
+          label="Feedback Received"
+          value={loading || loadError || feedbackLoading || feedbackLoadError ? '—' : feedbackReceived}
+          helper="Shared by evaluator or admin"
           icon={<RateReviewOutlinedIcon fontSize="small" />}
           accentTone="success"
         />

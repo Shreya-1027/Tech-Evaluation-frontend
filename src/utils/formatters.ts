@@ -114,7 +114,7 @@ export function toTeAdminCandidateStatus(candidate: {
   assignedEvaluatorId?: string | null;
 }): TeAdminCandidateStatus {
   const status = String(candidate.evaluationStatus || '').trim();
-  if (TE_ADMIN_COMPLETED_STATUSES.has(status)) return 'Completed';
+  if (TE_ADMIN_COMPLETED_STATUSES.has(status) || status === 'Forwarded to Recruiter') return 'Completed';
   if (candidate.assignedEvaluatorId || TE_ADMIN_ASSIGNED_STATUSES.has(status)) return 'Assigned';
   return 'Pending';
 }
@@ -161,6 +161,7 @@ export function getStatusVisual(status: string): {
         dot: 'var(--color-primary)',
       };
     case 'Forwarded to Recruiter':
+    case 'Forwarded':
       return {
         bg: 'var(--color-success-soft)',
         text: 'var(--color-success-text)',

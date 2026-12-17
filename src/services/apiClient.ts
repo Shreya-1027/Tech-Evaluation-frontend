@@ -893,6 +893,18 @@ export const interviewsApi = {
       `/interviews/${encodeURIComponent(interviewId)}/admin-send-review`,
       { method: 'POST', body: JSON.stringify({}) }
     ),
+  /** TE Admin My Evaluations — forward completed sheet + feedback to Recruiter together. */
+  forwardAdminToRecruiter: (interviewId: string) =>
+    apiFetch<{
+      interview: InterviewDto;
+      sheetIds: string[];
+      feedbackIds: string[];
+      forwardedBy: string;
+      forwardedAt: string;
+    }>(`/interviews/${encodeURIComponent(interviewId)}/admin-forward-recruiter`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
   markIncomplete: (interviewId: string, payload: { reason: string; remarks?: string }) =>
     apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(interviewId)}/incomplete`, {
       method: 'POST',
