@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from 'motion/react';
 import { routePermissions, canAccessRoute } from '../routes/routePermissions';
 import React, { useMemo, useState } from 'react';
 import {
@@ -8,7 +9,10 @@ import {
   Divider,
   Drawer,
   IconButton,
+  List,
+  ListItemButton,
   ListItemIcon,
+  ListItemText,
   Menu,
   MenuItem,
   Tooltip,
@@ -44,7 +48,11 @@ import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
-import { SidebarNav, SidebarNavItem } from '../components/SidebarNav';
+import type { SidebarNavItem } from '../components/SidebarNav';
+import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import VerifiedOutlinedIcon from '@mui/icons-material/VerifiedOutlined';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useAppState } from '../context/AppStateContext';
@@ -54,6 +62,7 @@ import { ROLE_LABELS, UserRole } from '../types';
 import { resetAccountDemoData } from '../services/apiClient';
 import { NotificationDrawer } from '../components/NotificationDrawer';
 import { GlobalSearchModal } from '../components/GlobalSearchModal';
+
 
 function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
   switch (role) {
@@ -123,7 +132,7 @@ const BREADCRUMB_TITLES: Record<string, string> = {
   users: 'User Management',
   candidates: 'Candidates',
   evaluators: 'Evaluators',
-  departments: 'Departments & Teams',
+  teams: 'Teams',
   clients: 'Client Management',
   matching: 'Intelligent Evaluator Matching',
   interviews: 'Interview Management',
@@ -159,6 +168,7 @@ export const DashboardLayout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const theme = useTheme();
+  const reduceMotion = useReducedMotion();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
 
@@ -192,9 +202,10 @@ export const DashboardLayout: React.FC = () => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [profileAnchor, setProfileAnchor] = useState<null | HTMLElement>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const hoverNavigation = useMediaQuery('(hover: hover) and (pointer: fine)');
+  const [sidebarCollapsed, setCollapsed] = useState<boolean | null>(null);
+  const [hiddenGroup, setHiddenGroup] = useState<string | null>(null);
 
-  const sidebarWidth = sidebarCollapsed ? 80 : 260;
 
   const navItems = useMemo(() => {
     if (!currentUser) return [];
@@ -235,6 +246,20 @@ export const DashboardLayout: React.FC = () => {
     return [...items.values()].filter(item => !hiddenPaths.has(item.path) && visible(item));
   }, [currentUser, hasPermission]);
 
+  const activeGroup = currentUser?.role === UserRole.EVALUATOR
+    ? navItems.find(item => item.children?.length &&
+      (item.path === location.pathname || item.children.some(child => child.path === location.pathname)))
+    : undefined;
+  const collapsed = !isMobile && (sidebarCollapsed ?? (hoverNavigation && !activeGroup));
+  const sidebarWidth = collapsed ? 94 : 260;
+  const sidebarRows = navItems.flatMap(item => {
+    const expanded = item === activeGroup && hiddenGroup !== location.key;
+    return [
+      { item, nested: false, expanded },
+      ...(expanded ? item.children ?? [] : []).map(child => ({ item: child, nested: true, expanded: false })),
+    ];
+  });
+
   const unreadCount = useMemo(() => {
     if (!currentUser) return 0;
     return notifications.filter((n) => !n.read && n.targetRoles.includes(currentUser.role)).length;
@@ -243,27 +268,342 @@ export const DashboardLayout: React.FC = () => {
   const pathSegments = location.pathname.split('/').filter(Boolean);
 
   const sidebarContent = (
-    <SidebarNav
-      items={navItems}
-      pathname={location.pathname}
-      mobile={isMobile}
-      collapsed={sidebarCollapsed}
-      user={currentUser ? {
-        name: currentUser.name,
-        avatarInitials: currentUser.avatarInitials,
-        roleLabel: ROLE_LABELS[currentUser.role],
-      } : null}
-      onToggleCollapse={() => setSidebarCollapsed((collapsed) => !collapsed)}
-      onLogout={() => {
-        logout();
-        navigate('/login');
-        if (isMobile) setMobileOpen(false);
+    <Box
+      sx={{
+        height: '100%',
+        background: tokens.sidebarGloss,
+        backgroundColor: tokens.sidebarBg,
+        color: tokens.sidebarText,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        border: `1px solid ${tokens.sidebarBorder}`,
+        borderRadius: isMobile ? '0 20px 20px 0' : '20px',
+        boxShadow: `0 10px 26px rgba(60, 25, 44, 0.18), inset 0 1px 0 ${tokens.sidebarBorder}`,
+        backdropFilter: 'blur(20px) saturate(140%)',
+        WebkitBackdropFilter: 'blur(20px) saturate(140%)',
       }}
-      onNavigate={(path) => {
-        navigate(path);
-        if (isMobile) setMobileOpen(false);
-      }}
-    />
+    >
+      {/* Brand header */}
+      <Box
+        sx={{
+          height: 60,
+          px: collapsed && !isMobile ? 1 : 2,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: collapsed && !isMobile ? 'center' : 'space-between',
+          borderBottom: `1px solid ${tokens.sidebarBorder}`,
+          flexShrink: 0,
+        }}
+      >
+        <Box
+          onClick={() => {
+            if (!isMobile) {
+              setCollapsed((current) => !(current ?? hoverNavigation));
+            } else {
+              navigate('/dashboard');
+              setMobileOpen(false);
+            }
+          }}
+          title={isMobile ? 'Go to dashboard' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          sx={{ display: 'flex', alignItems: 'center', gap: 1.25, cursor: 'pointer', minWidth: 0 }}
+        >
+          <Box
+            sx={{
+              width: 34,
+              height: 34,
+              borderRadius: collapsed ? '50%' : '10px',
+              background: collapsed ? '#FFFFFF' : tokens.primaryGloss,
+              boxShadow: 'var(--shadow-card)',
+              border: '1px solid rgba(255, 255, 255, 0.3)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '0.95rem',
+              color: collapsed ? tokens.primarySolid : '#FFFFFF',
+              flexShrink: 0,
+              position: 'relative',
+            }}
+          >
+            S
+            <VerifiedOutlinedIcon
+              sx={{
+                position: 'absolute',
+                right: -5,
+                bottom: -5,
+                fontSize: 15,
+                color: '#FFFFFF',
+                backgroundColor: tokens.secondary,
+                borderRadius: '50%',
+              }}
+            />
+          </Box>
+          {(!collapsed || isMobile) && (
+            <Box sx={{ overflow: 'hidden' }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700, color: tokens.sidebarText, lineHeight: 1.2 }} noWrap>
+                SylvaEval
+              </Typography>
+              <Typography variant="caption" sx={{ color: tokens.sidebarMuted, fontSize: '0.68rem', display: 'block', lineHeight: 1.25 }}>
+                {currentUser ? ROLE_LABELS[currentUser.role] : ''}
+              </Typography>
+            </Box>
+          )}
+        </Box>
+
+        {!isMobile && !collapsed && (
+          <IconButton
+            size="small"
+            onClick={() => setCollapsed(true)}
+            aria-label="Collapse sidebar"
+            sx={{
+              width: 34,
+              height: 34,
+              color: tokens.sidebarMuted,
+              border: `1px solid ${tokens.sidebarBorder}`,
+              backgroundColor: tokens.sidebarHover,
+              '&:hover': { color: tokens.sidebarActiveText, backgroundColor: tokens.sidebarActive },
+            }}
+          >
+            <ChevronLeftIcon fontSize="small" />
+          </IconButton>
+        )}
+      </Box>
+
+      {/* Navigation items — compact, fixed-height tabs */}
+      <List
+        sx={{
+          flex: '1 1 auto',
+          minHeight: 0,
+          scrollbarWidth: 'thin',
+          overflowY: 'auto',
+          px: 1,
+          py: 1.25,
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'flex-start',
+          alignItems: collapsed ? 'center' : 'stretch',
+          gap: collapsed ? 'clamp(6px, 1.35dvh, 14px)' : 0.3,
+        }}
+      >
+        {sidebarRows.map(({ item, nested, expanded }) => {
+          const hasChildren = currentUser?.role === UserRole.EVALUATOR && Boolean(item.children?.length);
+          const isActive =
+            location.pathname === item.path ||
+            (item.path !== '/dashboard' && item.path !== '/billing' && location.pathname.startsWith(`${item.path}/`));
+
+          const btn = (
+            <ListItemButton
+              className="sidebar-nav-button"
+              aria-label={item.label}
+              aria-expanded={hasChildren ? expanded : undefined}
+              aria-current={isActive ? 'page' : undefined}
+              key={item.path}
+              onClick={() => {
+                if (hasChildren) {
+                  if (collapsed) setCollapsed(false);
+                  if (isActive) {
+                    setHiddenGroup(expanded && !collapsed ? location.key : null);
+                    return;
+                  }
+                  setHiddenGroup(null);
+                  navigate(item.path);
+                  return;
+                }
+                navigate(item.path);
+                if (isMobile) setMobileOpen(false);
+              }}
+              sx={{
+                flex: '0 0 auto',
+                flexGrow: 0,
+                ml: nested && !collapsed ? 2 : 0,
+                borderRadius: collapsed ? '14px' : '999px',
+                width: collapsed ? 'min(100%, 48px)' : undefined,
+                minHeight: collapsed ? 46 : 38,
+                backgroundColor: collapsed && !isActive ? 'rgba(255,255,255,0.09)' : 'transparent',
+                '&.Mui-focusVisible': { outline: '2px solid white', outlineOffset: -2 },
+                py: 0.35,
+                px: collapsed && !isMobile ? 1 : 1.25,
+                justifyContent: collapsed && !isMobile ? 'center' : 'flex-start',
+                isolation: 'isolate',
+                color: isActive ? tokens.sidebarActiveText : tokens.sidebarText,
+                position: 'relative',
+                '&:hover': {
+                  backgroundColor: collapsed ? 'rgba(255,255,255,0.22)' : isActive ? 'transparent' : tokens.sidebarHover,
+                  color: tokens.sidebarActiveText,
+                },
+                '&:hover .MuiListItemIcon-root': {
+                  color: tokens.sidebarActiveText,
+                },
+                transition: 'color 140ms ease, background-color 140ms ease, border-color 140ms ease',
+              }}
+            >
+              {isActive && (
+                <motion.span
+                  aria-hidden
+                  layoutId={reduceMotion ? undefined : 'current-section'}
+                  transition={{ type: 'spring', stiffness: 450, damping: 38 }}
+                  style={{ position: 'absolute', inset: 0, zIndex: -1, borderRadius: collapsed ? 14 : 999,
+                    background: tokens.sidebarActive, border: '1px solid ' + tokens.sidebarBorder }}
+                />
+              )}
+              <ListItemIcon
+                sx={{
+                  minWidth: collapsed && !isMobile ? 0 : 28,
+                  width: 28,
+                  height: 28,
+                  borderRadius: '50%',
+                  color: isActive ? tokens.sidebarActiveText : collapsed ? tokens.sidebarText : tokens.sidebarMuted,
+                  mr: collapsed && !isMobile ? 0 : .5,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  '& svg': { fontSize: collapsed ? '1.25rem' : '1.05rem' },
+                }}
+              >
+                {item.icon}
+              </ListItemIcon>
+              {(!collapsed || isMobile) && (
+                <ListItemText
+                  primary={item.label}
+                  slotProps={{
+                    primary: {
+                      noWrap: true,
+                      sx: {
+                        fontSize: '0.8125rem',
+                        lineHeight: 1.3,
+                        fontWeight: isActive ? 700 : 500,
+                      },
+                    },
+                  }}
+                />
+              )}
+              {hasChildren && !collapsed && (
+                <ChevronRightIcon fontSize="small" sx={{ transform: expanded ? 'rotate(90deg)' : 'none' }} />
+              )}
+            </ListItemButton>
+          );
+
+          return collapsed && !isMobile ? (
+            <Tooltip
+              key={item.path}
+              title={item.label}
+              placement="right"
+              enterDelay={60}
+              enterNextDelay={0}
+              leaveDelay={0}
+              disableInteractive
+              slotProps={{
+                tooltip: {
+                  sx: {
+                    bgcolor: '#FFFFFF', color: '#17191E', borderRadius: '999px',
+                    px: 1.75, py: 0.85, fontSize: '0.8125rem', fontWeight: 650,
+                    boxShadow: '0 4px 18px rgba(0,0,0,0.16)',
+                    border: '1px solid rgba(0,0,0,0.08)',
+                  },
+                },
+                transition: { timeout: reduceMotion ? 0 : 130 },
+              }}
+            >
+              {btn}
+            </Tooltip>
+          ) : (
+            btn
+          );
+        })}
+      </List>
+
+      {!isMobile && (
+        <Box
+          sx={{
+            height: 48,
+            px: collapsed ? 1 : 1.5,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: collapsed ? 'center' : 'flex-start',
+            borderTop: `1px solid ${tokens.sidebarBorder}`,
+            flexShrink: 0,
+          }}
+        >
+          <IconButton
+            size="small"
+            onClick={() => setCollapsed((current) => !(current ?? hoverNavigation))}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            sx={{
+              width: collapsed ? 38 : '100%',
+              height: 38,
+              borderRadius: collapsed ? '50%' : '8px',
+              justifyContent: collapsed ? 'center' : 'flex-start',
+              gap: 1,
+              px: collapsed ? 0 : 1,
+              color: tokens.sidebarMuted,
+              '&:hover': { color: tokens.sidebarActiveText, backgroundColor: tokens.sidebarActive },
+            }}
+          >
+            {collapsed ? <ChevronRightIcon fontSize="small" /> : <ChevronLeftIcon fontSize="small" />}
+            {!collapsed && (
+              <Typography component="span" sx={{ fontSize: '0.78rem', fontWeight: 650 }}>
+                Collapse
+              </Typography>
+            )}
+          </IconButton>
+        </Box>
+      )}
+
+      {currentUser && (
+        <Box
+          sx={{
+            minHeight: collapsed && !isMobile ? 72 : 64,
+            px: collapsed && !isMobile ? 1 : 1.25,
+            py: 1,
+            mx: collapsed && !isMobile ? 0 : 0.75,
+            mb: 0.75,
+            borderRadius: collapsed && !isMobile ? '16px' : '18px',
+            border: `1px solid ${tokens.sidebarBorder}`,
+            backgroundColor: tokens.sidebarFooterBg,
+            display: 'flex',
+            alignItems: 'center',
+            flexDirection: collapsed && !isMobile ? 'column' : 'row',
+            justifyContent: collapsed && !isMobile ? 'center' : 'space-between',
+            gap: 1,
+            flexShrink: 0,
+          }}
+        >
+          {(!collapsed || isMobile) && (
+            <Box sx={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
+              <Typography variant="body2" sx={{ color: tokens.sidebarText, fontWeight: 700, lineHeight: 1.25 }} noWrap>
+                {currentUser.name}
+              </Typography>
+              <Typography variant="caption" sx={{ color: tokens.sidebarMuted, display: 'block', lineHeight: 1.25 }} noWrap>
+                {ROLE_LABELS[currentUser.role]}
+              </Typography>
+            </Box>
+          )}
+          <Tooltip title="Sign out" placement="right" disableInteractive>
+            <IconButton
+              size="small"
+              onClick={() => {
+                logout();
+                navigate('/login');
+              }}
+              aria-label="Sign out"
+              sx={{
+                width: 38,
+                height: 38,
+                flexShrink: 0,
+                p: 0,
+                borderRadius: '10px',
+                color: tokens.sidebarMuted,
+                border: `1px solid ${tokens.sidebarBorder}`,
+                backgroundColor: tokens.sidebarHover,
+                '&:hover': { color: '#FFFFFF', backgroundColor: 'var(--color-error)' },
+              }}
+            >
+              <LogoutOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Box>
+      )}
+    </Box>
   );
 
   return (
@@ -288,7 +628,8 @@ export const DashboardLayout: React.FC = () => {
             left: 0,
             bottom: 0,
             zIndex: 1100,
-            height: '100vh',
+            boxSizing: 'border-box',
+            p: '12px',
           }}
         >
           {sidebarContent}
@@ -303,7 +644,7 @@ export const DashboardLayout: React.FC = () => {
           slotProps={{
             paper: {
               sx: {
-                width: sidebarCollapsed ? 80 : 248,
+                width: sidebarWidth,
                 border: 'none',
                 background: 'transparent',
                 backdropFilter: 'none',
@@ -331,7 +672,7 @@ export const DashboardLayout: React.FC = () => {
           className="app-main-shell"
           sx={{
             flex: 1,
-            minHeight: { xs: '100vh', sm: 'calc(100vh - 24px)' },
+            minHeight: { xs: '100dvh', sm: 'calc(100dvh - 20px)', lg: 'calc(100dvh - 28px)' },
             minWidth: 0,
             display: 'flex',
             flexDirection: 'column',
@@ -350,18 +691,26 @@ export const DashboardLayout: React.FC = () => {
           sx={{
             height: 60,
             position: 'sticky',
-            top: 0,
+            top: 12,
+            mt: '12px',
+            mx: { xs: 1.5, md: 2 },
+            borderRadius: '20px',
+            backdropFilter: 'blur(18px) saturate(130%)',
+            WebkitBackdropFilter: 'blur(18px) saturate(130%)',
             zIndex: 1000,
             backgroundColor: 'var(--color-glass-header)',
-            backdropFilter: 'blur(18px) saturate(170%)',
-            WebkitBackdropFilter: 'blur(18px) saturate(170%)',
-            borderBottom: '1px solid var(--color-glass-border)',
-            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.04)',
-            px: { xs: 2, md: 3 },
+            border: '1px solid var(--color-glass-border)',
+            boxShadow: tokens.glassShadow,
+            px: { xs: 1, md: 2 },
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 2,
+            gap: { xs: .5, sm: 2 },
+            transition: 'background-color 180ms ease, box-shadow 180ms ease',
+            '&:hover': {
+              backgroundColor: 'var(--color-primary-soft-bg)',
+              boxShadow: '0 14px 34px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.35)',
+            },
           }}
         >
           {/* Left: Mobile menu + Breadcrumbs */}
@@ -374,7 +723,13 @@ export const DashboardLayout: React.FC = () => {
             <Breadcrumbs
               separator={<NavigateNextIcon fontSize="small" sx={{ color: 'var(--color-secondary)' }} />}
               aria-label="breadcrumb"
-              sx={{ '& .MuiBreadcrumbs-ol': { flexWrap: 'nowrap' } }}
+              sx={{
+                minWidth: 0,
+                overflow: 'hidden',
+                '& .MuiBreadcrumbs-ol': { flexWrap: 'nowrap' },
+                '& .MuiBreadcrumbs-li': { minWidth: 0 },
+                '& li:not(:last-child)': { display: { xs: 'none', sm: 'flex' } },
+              }}
             >
               <Typography
                 variant="body2"
@@ -437,7 +792,11 @@ export const DashboardLayout: React.FC = () => {
                   color: 'var(--color-text-secondary)',
                   backgroundColor: 'var(--color-bg-subtle)',
                   backdropFilter: 'blur(10px)',
-                  '&:hover': { borderColor: 'var(--color-secondary)', backgroundColor: 'var(--color-bg-hover)' },
+                  transition: 'all 180ms ease',
+                  '&:hover': {
+                    backgroundColor: 'var(--color-primary-soft-bg)',
+                    boxShadow: '0 8px 22px rgba(0, 0, 0, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.35)',
+                  },
                 }}
               >
                 <SearchIcon fontSize="small" sx={{ color: 'var(--color-primary)' }} />
@@ -460,7 +819,11 @@ export const DashboardLayout: React.FC = () => {
                   color: 'var(--color-primary)',
                   backgroundColor: 'var(--color-bg-subtle)',
                   backdropFilter: 'blur(10px)',
-                  '&:hover': { borderColor: 'var(--color-secondary)', backgroundColor: 'var(--color-bg-hover)' },
+                  transition: 'all 180ms ease',
+                  '&:hover': {
+                    backgroundColor: 'var(--color-primary-soft-bg)',
+                    boxShadow: '0 8px 22px rgba(0, 0, 0, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.35)',
+                  },
                 }}
               >
                 {mode === 'light' ? <DarkModeOutlinedIcon fontSize="small" /> : <LightModeOutlinedIcon fontSize="small" />}
@@ -481,7 +844,11 @@ export const DashboardLayout: React.FC = () => {
                     color: 'var(--color-text-primary)',
                     backgroundColor: 'var(--color-bg-subtle)',
                     backdropFilter: 'blur(10px)',
-                    '&:hover': { borderColor: 'var(--color-secondary)', backgroundColor: 'var(--color-bg-hover)' },
+                    transition: 'all 180ms ease',
+                    '&:hover': {
+                      backgroundColor: 'var(--color-primary-soft-bg)',
+                      boxShadow: '0 8px 22px rgba(0, 0, 0, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.35)',
+                    },
                   }}
                 >
                   <Badge
@@ -509,7 +876,17 @@ export const DashboardLayout: React.FC = () => {
               onClick={(e) => setProfileAnchor(e.currentTarget)}
               size="small"
               aria-label="Account menu"
-              sx={{ p: 0.25, borderRadius: '8px' }}
+              sx={{
+                p: 0.25,
+                borderRadius: '10px',
+                border: '1px solid transparent',
+                backdropFilter: 'blur(10px)',
+                transition: 'all 180ms ease',
+                '&:hover': {
+                  backgroundColor: 'var(--color-primary-soft-bg)',
+                  boxShadow: '0 8px 22px rgba(0, 0, 0, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.35)',
+                },
+              }}
             >
               <Avatar
                 sx={{
@@ -606,28 +983,7 @@ export const DashboardLayout: React.FC = () => {
         </Box>
 
         {/* Page Main Content */}
-        <Box
-          component="main"
-          sx={{
-            flex: 1,
-            // TE Admin refined pages: same balanced gutters as Candidate Management.
-            ...(currentUser?.role === UserRole.EVALUATOR_ADMIN && isTeAdminRefinedShell
-              ? {
-                  pt: { xs: 2, sm: 2.5 },
-                  pb: { xs: 2.5, sm: 3 },
-                  pl: { xs: 2, sm: 2.25 },
-                  pr: { xs: 2, sm: 2.75 },
-                  maxWidth: 1680,
-                  mx: 0,
-                }
-              : {
-                  p: { xs: 2, sm: 3 },
-                  maxWidth: 1520,
-                  mx: 'auto',
-                }),
-            width: '100%',
-          }}
-        >
+        <Box component="main" sx={{ flex: 1, minWidth: 0, mt: 2.5, mx: { xs: 1.5, md: 2 }, pb: 3, containerType: 'inline-size' }}>
           <Outlet />
         </Box>
         </Box>

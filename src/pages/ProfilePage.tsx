@@ -364,9 +364,10 @@ export const ProfilePage: React.FC = () => {
         sx={{
           width: '100%',
           maxWidth: isEvaluator ? 'none' : 1020,
+          mx: 'auto',
           p: { xs: 2.25, sm: 3 },
           border: '1px solid var(--color-border)',
-          borderRadius: '10px',
+          borderRadius: '16px',
           background: 'var(--color-bg-card-gloss)',
         }}
       >
@@ -606,11 +607,13 @@ export const ProfilePage: React.FC = () => {
       {isEvaluatorAdmin && evalProfile && (
         <Paper
           sx={{
+            width: '100%',
             maxWidth: 1020,
+            mx: 'auto',
             mt: 3,
             p: { xs: 2.25, sm: 3 },
             border: '1px solid var(--color-border)',
-            borderRadius: '10px',
+            borderRadius: '16px',
             background: 'var(--color-bg-card-gloss)',
           }}
         >

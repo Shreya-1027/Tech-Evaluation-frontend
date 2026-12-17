@@ -16,8 +16,8 @@ export function useCountUp(target: number, durationMs = 650): number {
     let rafId = 0;
     const start = performance.now();
 
-    const tick = (now: number) => {
-      const elapsed = now - start;
+    const tick = () => {
+      const elapsed = performance.now() - start;
       const progress = Math.min(1, elapsed / durationMs);
       const eased = 1 - Math.pow(1 - progress, 3);
       setValue(Math.round(target * eased));

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useLayoutEffect, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Theme } from '@mui/material/styles';
 import {
   buildAppTheme,
@@ -13,7 +13,7 @@ import {
 
 const MODE_STORAGE_KEY = 'sylvaeval_theme_mode';
 const PRESET_STORAGE_KEY = 'sylvaeval_theme_preset';
-const BLUE_TWILIGHT_INIT_KEY = 'sylvaeval_blue_twilight_init_v2';
+const BERRY_ROSE_THEME_INIT_KEY = 'sylvaeval_berry_rose_v1';
 
 type DisplayDensity = 'comfortable' | 'compact';
 const BADGE_STORAGE_KEY = 'sylvaeval_notification_badge';
@@ -53,6 +53,8 @@ function applyCssVariables(tokens: ThemePaletteTokens, mode: ThemeMode, presetId
   root.style.colorScheme = mode;
 
   const vars: Record<string, string> = {
+    '--color-primary-gradient': tokens.primaryGloss,
+    '--color-secondary-gradient': tokens.primaryGlossHover,
     '--color-primary': tokens.primary,
     '--color-primary-solid': tokens.primarySolid,
     '--color-primary-hover': tokens.primaryDark,
@@ -61,11 +63,19 @@ function applyCssVariables(tokens: ThemePaletteTokens, mode: ThemeMode, presetId
     '--color-primary-soft-bg': tokens.primarySoftBg,
     '--color-primary-soft-border': tokens.primarySoftBorder,
     '--color-secondary': tokens.secondary,
+    '--color-accent': tokens.accent,
+    '--color-accent-soft': tokens.accentSoft,
+    '--color-accent-border': tokens.accentBorder,
+    '--color-information': tokens.information,
+    '--color-information-soft': tokens.informationSoft,
+    '--color-information-border': tokens.informationBorder,
+    '--color-information-text': tokens.informationText,
     '--color-secondary-soft': tokens.secondarySoft,
     '--color-sidebar': tokens.sidebarBg,
     '--color-sidebar-gloss': tokens.sidebarGloss,
     '--color-sidebar-hover': tokens.sidebarHover,
     '--color-sidebar-active': tokens.sidebarActive,
+    '--color-sidebar-active-text': tokens.sidebarActiveText,
     '--color-sidebar-text': tokens.sidebarText,
     '--color-sidebar-muted': tokens.sidebarMuted,
     '--color-bg-app': tokens.appBg,
@@ -102,6 +112,11 @@ function applyCssVariables(tokens: ThemePaletteTokens, mode: ThemeMode, presetId
     '--color-neutral-border': tokens.neutralBorder,
     '--color-scrollbar-track': tokens.scrollbarTrack,
     '--color-scrollbar-thumb': tokens.scrollbarThumb,
+    '--radius-sm': '8px',
+    '--radius-md': '12px',
+    '--radius-lg': '18px',
+    '--shadow-card': tokens.glassShadow,
+    '--shadow-hover': tokens.shadowHover,
 
     // FullCalendar synced glass tokens
     '--fc-classic-button': tokens.primarySolid,
@@ -136,8 +151,8 @@ function applyCssVariables(tokens: ThemePaletteTokens, mode: ThemeMode, presetId
     '--fc-event-bg-color': tokens.primarySolid,
     '--fc-event-border-color': tokens.primaryDark,
     '--fc-event-text-color': '#FFFFFF',
-    '--fc-today-bg-color': mode === 'dark' ? 'rgba(255, 255, 255, 0.04)' : 'rgba(120, 192, 224, 0.18)',
-    '--fc-highlight-color': mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(25, 43, 194, 0.10)',
+    '--fc-today-bg-color': tokens.primarySoftBg,
+    '--fc-highlight-color': tokens.primarySoftBorder,
     '--fc-now-indicator-color': tokens.primary,
     '--fc-page-bg-color': 'transparent',
     '--fc-neutral-bg-color': tokens.subtleBg,
@@ -165,20 +180,22 @@ export const AppThemeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
 
   const [presetId, setPresetIdState] = useState<ThemePresetId>(() => {
-    if (!localStorage.getItem(BLUE_TWILIGHT_INIT_KEY)) {
-      // Apply this requested app-wide theme once on existing installs too.
-      localStorage.setItem(PRESET_STORAGE_KEY, 'blue-twilight');
-      localStorage.setItem(BLUE_TWILIGHT_INIT_KEY, '1');
+    if (!localStorage.getItem(BERRY_ROSE_THEME_INIT_KEY)) {
+      localStorage.setItem(BERRY_ROSE_THEME_INIT_KEY, '1');
+      localStorage.setItem(PRESET_STORAGE_KEY, 'sylva-berry-rose');
+      return 'sylva-berry-rose';
     }
     const saved = localStorage.getItem(PRESET_STORAGE_KEY);
-    return isValidPreset(saved) ? saved : 'blue-twilight';
+    if (isValidPreset(saved)) return saved;
+    localStorage.setItem(PRESET_STORAGE_KEY, 'sylva-berry-rose');
+    return 'sylva-berry-rose';
   });
 
   const preset = useMemo(() => getPresetById(presetId), [presetId]);
   const tokens = useMemo(() => getTokensForTheme(presetId, mode), [presetId, mode]);
   const muiTheme = useMemo(() => buildAppTheme(presetId, mode), [presetId, mode]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyCssVariables(tokens, mode, presetId);
   }, [tokens, mode, presetId]);
 

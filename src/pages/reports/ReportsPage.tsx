@@ -78,8 +78,22 @@ const RECRUITER_DEMO_REPORTS: ReportRecord[] = [
 ];
 
 const LegacyReportsPage: React.FC = () => {
-  const { reports, departments, clients, evaluators, generateReport, retryReportJob } = useAppState();
+  const { reports: savedReports, evaluations, teams, departments, clients, evaluators, generateReport, retryReportJob } = useAppState();
   const { currentUser } = useAuth();
+  const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
+  const scopeLabel = isMainAdmin ? 'Team' : 'Department';
+  const allScopes = isMainAdmin ? 'All Teams' : 'All Departments';
+  const reportTypes = REPORT_TYPES.map(type => isMainAdmin && type === 'Department-wise Report' ? 'Team-wise Report' : type);
+  const reports = useMemo(() => {
+    if (!isMainAdmin) return savedReports;
+    const teamById = new Map(evaluations.map(e => [e.id, e.team]));
+    return savedReports.map((r): ReportRecord => ({
+      ...r,
+      team: r.team || teamById.get(r.evaluationId || '') || 'Unassigned',
+      reportType: r.reportType === 'Department-wise Report' ? 'Team-wise Report' : r.reportType,
+      title: r.title.replace('Department-wise Report', 'Team-wise Report'),
+    }));
+  }, [isMainAdmin, savedReports, evaluations]);
   const [employeeTypes] = useEmployeeTypeStore();
   const { showToast } = useToast();
   const showCombinedMarketOption = currentUser?.role === UserRole.MAIN_ADMIN
@@ -108,7 +122,7 @@ const LegacyReportsPage: React.FC = () => {
   const [genOpen, setGenOpen] = useState(false);
   const [reportType, setReportType] = useState<ReportRecord['reportType']>('Candidate Evaluation Report');
   const [title, setTitle] = useState('');
-  const [dept, setDept] = useState('All Departments');
+  const [dept, setDept] = useState(allScopes);
   const [market, setMarket] = useState<MarketScopeType | 'All'>('All');
   const [clientName, setClientName] = useState('All Clients');
   const [evaluatorName, setEvaluatorName] = useState('');
@@ -140,7 +154,7 @@ const LegacyReportsPage: React.FC = () => {
         title: forwardTitle.trim() || `${forwardType.replace(/-/g, ' ')} report · ${new Date().toLocaleDateString('en-GB')}`,
         filters: {
           client: clientName === 'All Clients' ? '' : clientName, evaluator: evaluatorName,
-          employeeId: employeeIdFilter, department: deptFilter === 'All' ? '' : deptFilter,
+          employeeId: employeeIdFilter, [isMainAdmin ? 'team' : 'department']: deptFilter === 'All' ? '' : deptFilter,
           market: marketFilter === 'All' ? '' : marketFilter, employmentType: employmentTypeFilter === 'All' ? '' : employmentTypeFilter,
           status: statusFilter === 'All' ? '' : statusFilter, period: periodFilter,
           dateFrom: periodFilter === 'Custom' ? dateFrom : '', dateTo: periodFilter === 'Custom' ? dateTo : '',
@@ -190,7 +204,7 @@ const LegacyReportsPage: React.FC = () => {
       } else if (marketFilter !== 'All' && r.market !== marketFilter) {
         return false;
       }
-      if (deptFilter !== 'All' && r.department !== deptFilter) return false;
+      if (deptFilter !== 'All' && (isMainAdmin ? r.team : r.department) !== deptFilter) return false;
       if (isRecruiter) {
         if (recruiterClientFilter !== 'All' && r.clientName !== recruiterClientFilter) return false;
         if (evaluatorName && r.evaluatorName !== evaluatorName) return false;
@@ -213,44 +227,44 @@ const LegacyReportsPage: React.FC = () => {
       }
       return true;
     });
-  }, [isRecruiter, recruiterReports, reports, typeFilter, marketFilter, deptFilter, periodFilter, dateFrom, dateTo, evaluatorName, employmentTypeFilter, statusFilter, recruiterClientFilter]);
+  }, [isMainAdmin, isRecruiter, recruiterReports, reports, typeFilter, marketFilter, deptFilter, periodFilter, dateFrom, dateTo, evaluatorName, employmentTypeFilter, statusFilter, recruiterClientFilter]);
 
   const downloadExcel = async (type: 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback', filename: string) => {
     try {
-      if (isRecruiter) {
+      if (isRecruiter || isMainAdmin) {
         const exportRows: Array<Record<string, unknown>> = filteredReports.map((report) => {
           const overallRating = report.summaryMetrics.find((metric) => metric.label === 'Overall Rating')?.value || '';
           const recommendation = report.summaryMetrics.find((metric) => metric.label === 'Recommendation')?.value || '';
           if (type === 'operational') return {
             'Report Title': report.title, 'Report Type': report.reportType, 'Candidate ID': report.candidateId || '',
             'Candidate Name': report.candidateName || '', 'Client Name': report.clientName, Market: report.market,
-            Department: report.department, 'Report Status': report.status, 'Generated At': report.generatedAt,
+            [scopeLabel]: isMainAdmin ? report.team : report.department, 'Report Status': report.status, 'Generated At': report.generatedAt,
             'Submitted By': report.submittedBy || '',
           };
           if (type === 'evaluator-performance') return {
             'Evaluator Name': report.evaluatorName || '', 'Employee ID': report.employeeId || '',
-            'Employment Type': report.employmentType || '', Department: report.department, Market: report.market,
+            'Employment Type': report.employmentType || '', [scopeLabel]: isMainAdmin ? report.team : report.department, Market: report.market,
             'Candidate Name': report.candidateName || '', 'Client Name': report.clientName,
             'Report Type': report.reportType, 'Report Status': report.status, 'Overall Rating': overallRating,
           };
           if (type === 'client-wise') return {
             'Client Name': report.clientName, 'Candidate Name': report.candidateName || '',
             'Report Title': report.title, 'Report Type': report.reportType, Market: report.market,
-            Department: report.department, 'Report Status': report.status, 'Generated At': report.generatedAt,
+            [scopeLabel]: isMainAdmin ? report.team : report.department, 'Report Status': report.status, 'Generated At': report.generatedAt,
           };
           return {
             'Candidate Name': report.candidateName || '', 'Candidate ID': report.candidateId || '',
             Evaluator: report.evaluatorName || '', 'Submitted By': report.submittedBy || '',
-            'Client Name': report.clientName, Department: report.department, Market: report.market,
+            'Client Name': report.clientName, [scopeLabel]: isMainAdmin ? report.team : report.department, Market: report.market,
             'Overall Rating': overallRating, Recommendation: recommendation, 'Feedback Status': report.status,
             'Feedback Summary': report.notes,
           };
         });
         const exportHeaders: Record<typeof type, string[]> = {
-          operational: ['Report Title', 'Report Type', 'Candidate ID', 'Candidate Name', 'Client Name', 'Market', 'Department', 'Report Status', 'Generated At', 'Submitted By'],
-          'evaluator-performance': ['Evaluator Name', 'Employee ID', 'Employment Type', 'Department', 'Market', 'Candidate Name', 'Client Name', 'Report Type', 'Report Status', 'Overall Rating'],
-          'client-wise': ['Client Name', 'Candidate Name', 'Report Title', 'Report Type', 'Market', 'Department', 'Report Status', 'Generated At'],
-          feedback: ['Candidate Name', 'Candidate ID', 'Evaluator', 'Submitted By', 'Client Name', 'Department', 'Market', 'Overall Rating', 'Recommendation', 'Feedback Status', 'Feedback Summary'],
+          operational: ['Report Title', 'Report Type', 'Candidate ID', 'Candidate Name', 'Client Name', 'Market', scopeLabel, 'Report Status', 'Generated At', 'Submitted By'],
+          'evaluator-performance': ['Evaluator Name', 'Employee ID', 'Employment Type', scopeLabel, 'Market', 'Candidate Name', 'Client Name', 'Report Type', 'Report Status', 'Overall Rating'],
+          'client-wise': ['Client Name', 'Candidate Name', 'Report Title', 'Report Type', 'Market', scopeLabel, 'Report Status', 'Generated At'],
+          feedback: ['Candidate Name', 'Candidate ID', 'Evaluator', 'Submitted By', 'Client Name', scopeLabel, 'Market', 'Overall Rating', 'Recommendation', 'Feedback Status', 'Feedback Summary'],
         };
         const sheet = XLSX.utils.aoa_to_sheet([
           exportHeaders[type],
@@ -273,7 +287,7 @@ const LegacyReportsPage: React.FC = () => {
         client: clientName === 'All Clients' ? '' : clientName,
         evaluator: evaluatorName,
         employeeId: employeeIdFilter,
-        department: deptFilter === 'All' ? '' : deptFilter,
+        [isMainAdmin ? 'team' : 'department']: deptFilter === 'All' ? '' : deptFilter,
         market: marketFilter === 'All' ? '' : marketFilter,
         employmentType: employmentTypeFilter === 'All' ? '' : employmentTypeFilter,
         status: statusFilter === 'All' ? '' : statusFilter,
@@ -299,7 +313,7 @@ const LegacyReportsPage: React.FC = () => {
         client: clientName === 'All Clients' ? '' : clientName,
         evaluator: evaluatorName,
         employeeId: employeeIdFilter,
-        department: deptFilter === 'All' ? '' : deptFilter,
+        [isMainAdmin ? 'team' : 'department']: deptFilter === 'All' ? '' : deptFilter,
         market: marketFilter === 'All' ? '' : marketFilter,
         employmentType: employmentTypeFilter === 'All' ? '' : employmentTypeFilter,
         status: statusFilter === 'All' ? '' : statusFilter,
@@ -329,7 +343,8 @@ const LegacyReportsPage: React.FC = () => {
     generateReport({
       title: resolvedTitle,
       reportType,
-      department: dept,
+      department: isMainAdmin ? '' : dept,
+      team: isMainAdmin ? dept : undefined,
       market,
       clientName,
       evaluatorName: evaluatorName || undefined,
@@ -391,7 +406,7 @@ const LegacyReportsPage: React.FC = () => {
       label: 'Scope',
       render: (r) => (
         <Typography variant="caption" sx={{ color: 'var(--color-text-muted)' }}>
-          {r.market} · {r.department}
+          {r.market} · {isMainAdmin ? r.team : r.department}
         </Typography>
       ),
     },
@@ -488,7 +503,7 @@ const LegacyReportsPage: React.FC = () => {
               }}
             />
           ) : (
-            <Box key={type} sx={{ display: 'flex', gap: 0.5 }}>
+            <Box key={type} sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, maxWidth: '100%' }}>
               <Button variant="outlined" size="small" onClick={() => void downloadExcel(type, `${base}.xlsx`)}>{label} Excel</Button>
               <Button variant="outlined" size="small" onClick={() => void downloadReportDocument(type, 'pdf', `${base}.pdf`)}>{label} PDF</Button>
               <Button variant="outlined" size="small" onClick={() => void downloadReportDocument(type, 'docx', `${base}.docx`)}>{label} Word</Button>
@@ -520,7 +535,7 @@ const LegacyReportsPage: React.FC = () => {
               sx={{ minWidth: 200 }}
             >
               <MenuItem value="All">All Report Types</MenuItem>
-              {REPORT_TYPES.map((t) => (
+              {reportTypes.map((t) => (
                 <MenuItem key={t} value={t}>{t}</MenuItem>
               ))}
             </TextField>
@@ -546,13 +561,13 @@ const LegacyReportsPage: React.FC = () => {
             <TextField
               select
               size="small"
-              label="Department"
+              label={scopeLabel}
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
               sx={{ minWidth: 165 }}
             >
-              <MenuItem value="All">All Departments</MenuItem>
-              {(isRecruiter ? [...new Set(recruiterReports.map((r) => r.department).filter(Boolean))] : departments.map((d) => d.name)).map((name) => (
+              <MenuItem value="All">{allScopes}</MenuItem>
+              {(isRecruiter ? [...new Set(recruiterReports.map((r) => r.department).filter(Boolean))] : isMainAdmin ? teams : departments.map((d) => d.name)).map((name) => (
                 <MenuItem key={name} value={name}>{name}</MenuItem>
               ))}
             </TextField>
@@ -648,7 +663,7 @@ const LegacyReportsPage: React.FC = () => {
               value={reportType}
               onChange={(e) => setReportType(e.target.value as ReportRecord['reportType'])}
             >
-              {REPORT_TYPES.map((t) => (
+              {reportTypes.map((t) => (
                 <MenuItem key={t} value={t}>{t}</MenuItem>
               ))}
             </TextField>
@@ -678,12 +693,12 @@ const LegacyReportsPage: React.FC = () => {
               </TextField>
               <TextField
                 select
-                label="Department"
+                label={scopeLabel}
                 value={dept}
                 onChange={(e) => setDept(e.target.value)}
               >
-                <MenuItem value="All Departments">All Departments</MenuItem>
-                {departments.map((d) => (
+                <MenuItem value={allScopes}>{allScopes}</MenuItem>
+                {(isMainAdmin ? teams.map(name => ({ id: name, name })) : departments).map((d) => (
                   <MenuItem key={d.id} value={d.name}>{d.name}</MenuItem>
                 ))}
               </TextField>

@@ -230,8 +230,8 @@ export const CandidateProfilePage: React.FC = () => {
                 <Typography variant="body2" sx={{ fontWeight: 700 }}>{candidate.noticePeriod}</Typography>
               </Box>
               <Box>
-                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Department & Team</Typography>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>{candidate.department} · {candidate.team}</Typography>
+                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>{isMainAdmin ? 'Team' : 'Department & Team'}</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>{isMainAdmin ? candidate.team || 'Unassigned' : <>{candidate.department} · {candidate.team}</>}</Typography>
               </Box>
               <Box>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>Target Client</Typography>

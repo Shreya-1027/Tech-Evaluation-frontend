@@ -1,4 +1,5 @@
-import { adminApi } from '../../../services/apiClient';
+import { DirectoryMaster } from './DirectoryMaster';
+import { adminApi, evaluatorsApi } from '../../../services/apiClient';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ClientName } from '../../../components/ClientName';
 import {
@@ -28,16 +29,14 @@ import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { useAppState } from '../../../context/AppStateContext';
 import { useToast } from '../../../context/ToastContext';
-import { ALL_TIMEZONES } from '../../../utils/formatters';
 import { ShiftMasterTab } from './ShiftMasterTab';
-import { useShiftMasterStore } from '../../../services/shiftMasterStorage';
+import { useShiftMasterStore, workingShiftToMasterRecord } from '../../../services/shiftMasterStorage';
 import {
   EmployeeTypeMasterRecord,
   useEmployeeTypeStore,
 } from '../../../services/employeeTypeStorage';
 import {
   ClientOrg,
-  Department,
   EvaluationRoundMaster,
   MarketBillingConfig,
   MarketType,
@@ -45,7 +44,7 @@ import {
   SkillMasterItem,
 } from '../../../types';
 
-type MasterCatalog = 'departments' | 'clients' | 'skills' | 'rounds' | 'markets' | 'shifts' | 'employee-types';
+type MasterCatalog = 'teams' | 'zones' | 'clients' | 'skills' | 'rounds' | 'markets' | 'shifts' | 'employee-types';
 
 const SKILL_CATEGORIES: SkillCategory[] = [
   'Backend',
@@ -58,13 +57,10 @@ const SKILL_CATEGORIES: SkillCategory[] = [
 
 export const MastersTab: React.FC = () => {
   const {
-    departments,
+    teams, zones,
     clients,
     skillsMaster,
     roundsMaster,
-    addDepartment,
-    updateDepartment,
-    deleteDepartment,
     addClient,
     updateClient,
     deleteClient,
@@ -77,18 +73,27 @@ export const MastersTab: React.FC = () => {
   } = useAppState();
   const { showToast } = useToast();
 
-  const [catalog, setCatalog] = useState<MasterCatalog>('departments');
+  const [catalog, setCatalog] = useState<MasterCatalog>('teams');
+  const [masterOpen, setMasterOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [shifts, setShifts] = useShiftMasterStore();
+  useEffect(() => {
+    if (catalog !== 'shifts') return;
+    let stale = false;
+    const invalidate = () => { stale = true; };
+    window.addEventListener('sylvaeval-shifts-updated', invalidate);
+    evaluatorsApi.listShifts({ includeInactive: true }).then(({ shifts: records }) => {
+      if (!stale) setShifts(records.map(workingShiftToMasterRecord));
+    }).catch(() => {
+      if (!stale) showToast('Could not refresh shifts. Showing the last saved list.', 'error');
+    });
+    return () => {
+      invalidate();
+      window.removeEventListener('sylvaeval-shifts-updated', invalidate);
+    };
+  }, [catalog, setShifts, showToast]);
   const [employeeTypes, setEmployeeTypes] = useEmployeeTypeStore();
 
-  // Department Modal state
-  const [deptModal, setDeptModal] = useState(false);
-  const [editingDept, setEditingDept] = useState<Department | null>(null);
-  const [deptName, setDeptName] = useState('');
-  const [deptCode, setDeptCode] = useState('');
-  const [deptHead, setDeptHead] = useState('');
-  const [deptTeams, setDeptTeams] = useState('');
 
   // Client Modal state
   const [clientModal, setClientModal] = useState(false);
@@ -96,8 +101,6 @@ export const MastersTab: React.FC = () => {
   const [clientName, setClientName] = useState('');
   const [clientMarket, setClientMarket] = useState<MarketType>('Domestic');
   const [clientIndustry, setClientIndustry] = useState('');
-  const [clientMgr, setClientMgr] = useState('');
-  const [clientRoles, setClientRoles] = useState(3);
 
   // Skill Modal state
   const [skillModal, setSkillModal] = useState(false);
@@ -170,17 +173,6 @@ export const MastersTab: React.FC = () => {
 
   const q = search.trim().toLowerCase();
 
-  const filteredDepts = useMemo(
-    () =>
-      departments.filter(
-        (d) =>
-          !q ||
-          d.name.toLowerCase().includes(q) ||
-          d.code.toLowerCase().includes(q) ||
-          d.headName.toLowerCase().includes(q)
-      ),
-    [departments, q]
-  );
 
   const filteredClients = useMemo(
     () =>
@@ -189,8 +181,7 @@ export const MastersTab: React.FC = () => {
           !q ||
           c.name.toLowerCase().includes(q) ||
           c.industry.toLowerCase().includes(q) ||
-          c.market.toLowerCase().includes(q) ||
-          c.accountManager.toLowerCase().includes(q)
+          c.market.toLowerCase().includes(q)
       ),
     [clients, q]
   );
@@ -217,20 +208,13 @@ export const MastersTab: React.FC = () => {
   );
 
   const openAddCurrent = () => {
-    if (catalog === 'departments') {
-      setEditingDept(null);
-      setDeptName('');
-      setDeptCode('');
-      setDeptHead('');
-      setDeptTeams('');
-      setDeptModal(true);
+    if (catalog === 'teams' || catalog === 'zones') {
+      setMasterOpen(true);
     } else if (catalog === 'clients') {
       setEditingClient(null);
       setClientName('');
       setClientMarket('Domestic');
       setClientIndustry('');
-      setClientMgr('');
-      setClientRoles(2);
       setClientModal(true);
     } else if (catalog === 'skills') {
       setEditingSkill(null);
@@ -258,29 +242,6 @@ export const MastersTab: React.FC = () => {
     }
   };
 
-  const handleSaveDept = (e: React.FormEvent) => {
-    e.preventDefault();
-    const teams = deptTeams.split(',').map((t) => t.trim()).filter(Boolean);
-    if (editingDept) {
-      updateDepartment(editingDept.id, {
-        name: deptName.trim(),
-        code: deptCode.trim().toUpperCase(),
-        headName: deptHead.trim(),
-        teams,
-      });
-      showToast(`Updated department "${deptName.trim()}"`, 'success');
-    } else {
-      addDepartment({
-        name: deptName.trim(),
-        code: deptCode.trim().toUpperCase(),
-        headName: deptHead.trim(),
-        teams,
-        activeEvaluations: 0,
-      });
-      showToast(`Added department "${deptName.trim()}"`, 'success');
-    }
-    setDeptModal(false);
-  };
 
   const handleSaveClient = (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,8 +250,6 @@ export const MastersTab: React.FC = () => {
         name: clientName.trim(),
         market: clientMarket,
         industry: clientIndustry.trim(),
-        accountManager: clientMgr.trim(),
-        activeRoles: clientRoles,
       });
       showToast(`Updated client "${clientName.trim()}"`, 'success');
     } else {
@@ -298,8 +257,8 @@ export const MastersTab: React.FC = () => {
         name: clientName.trim(),
         market: clientMarket,
         industry: clientIndustry.trim(),
-        accountManager: clientMgr.trim(),
-        activeRoles: clientRoles,
+        accountManager: '',
+        activeRoles: 0,
       });
       showToast(`Added client "${clientName.trim()}"`, 'success');
     }
@@ -434,7 +393,8 @@ export const MastersTab: React.FC = () => {
   };
 
   const catalogOptions: { id: MasterCatalog; label: string; count: number }[] = [
-    { id: 'departments', label: 'Departments & Teams', count: departments.length },
+    { id: 'teams', label: 'Teams', count: teams.length },
+    { id: 'zones', label: 'Time Zones', count: zones.length },
     { id: 'clients', label: 'Clients', count: clients.length },
     { id: 'rounds', label: 'Rounds & Rubrics', count: roundsMaster.length },
     { id: 'markets', label: 'Markets', count: marketConfigs.length },
@@ -445,53 +405,12 @@ export const MastersTab: React.FC = () => {
   return (
     <Paper
       sx={{
-        p: { xs: 2.25, sm: 3 },
+        p: { xs: 1.5, sm: 2 },
         border: '1px solid var(--color-border)',
         borderRadius: '10px',
         background: 'var(--color-bg-card-gloss)',
       }}
     >
-      {/* Header */}
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2 }}>
-        <Box>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.35 }}>
-            System Masters & Reference Catalogs
-          </Typography>
-          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>
-            Centralized master tables for departments, clients, markets, evaluation rubrics, employee types, and shift schedules.
-          </Typography>
-        </Box>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25 }}>
-          {catalog !== 'markets' && catalog !== 'shifts' && (
-            <>
-              <TextField
-                size="small"
-                placeholder="Filter master records..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                sx={{ minWidth: 200 }}
-              />
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={openAddCurrent}
-                sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
-              >
-                {catalog === 'departments'
-                  ? 'Add Department'
-                  : catalog === 'clients'
-                  ? 'Add Client'
-                  : catalog === 'skills'
-                  ? 'Add Skill'
-                  : catalog === 'employee-types'
-                  ? 'Add Employee Type'
-                  : 'Add Round'}
-              </Button>
-            </>
-          )}
-        </Box>
-      </Box>
-
       {/* Catalog Selector Strip */}
       <Box
         sx={{
@@ -499,7 +418,7 @@ export const MastersTab: React.FC = () => {
           flexWrap: 'wrap',
           gap: 0.75,
           p: 0.5,
-          mb: 2.5,
+          mb: 2,
           borderRadius: '8px',
           border: '1px solid var(--color-border)',
           backgroundColor: 'var(--color-bg-subtle)',
@@ -510,13 +429,15 @@ export const MastersTab: React.FC = () => {
           return (
             <Button
               key={opt.id}
+              aria-pressed={active}
               size="small"
               onClick={() => {
                 setCatalog(opt.id);
                 setSearch('');
               }}
               sx={{
-                px: 1.5,
+                flex: '1 0 auto',
+                px: 1.25,
                 py: 0.55,
                 borderRadius: '6px',
                 whiteSpace: 'nowrap',
@@ -534,71 +455,47 @@ export const MastersTab: React.FC = () => {
         })}
       </Box>
 
-      {/* 1. Departments & Teams */}
-      {catalog === 'departments' && (
-        <TableContainer sx={{ border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
-          <Table size="small">
-            <TableHead>
-              <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
-                <TableCell sx={{ fontWeight: 700 }}>Code</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Department Name</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Practice Head</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Sub-Teams</TableCell>
-                <TableCell align="center" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Active Evals</TableCell>
-                <TableCell align="right" sx={{ fontWeight: 700 }}>Actions</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {filteredDepts.map((d) => (
-                <TableRow key={d.id} hover>
-                  <TableCell className="font-mono-tabular" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
-                    {d.code}
-                  </TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>{d.name}</TableCell>
-                  <TableCell>{d.headName}</TableCell>
-                  <TableCell>
-                    <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-                      {d.teams.join(' · ')}
-                    </Typography>
-                  </TableCell>
-                  <TableCell align="center" className="tabular-nums" sx={{ fontWeight: 700 }}>
-                    {d.activeEvaluations}
-                  </TableCell>
-                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    <Tooltip title="Edit Department">
-                      <IconButton
-                        size="small"
-                        onClick={() => {
-                          setEditingDept(d);
-                          setDeptName(d.name);
-                          setDeptCode(d.code);
-                          setDeptHead(d.headName);
-                          setDeptTeams(d.teams.join(', '));
-                          setDeptModal(true);
-                        }}
-                      >
-                        <EditOutlinedIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title="Delete Department">
-                      <IconButton
-                        size="small"
-                        sx={{ color: 'var(--color-error)' }}
-                        onClick={() => {
-                          setPendingDelete({ label: 'department ' + d.name, remove: () => deleteDepartment(d.id) });
-                        }}
-                      >
-                        <DeleteOutlineOutlinedIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
 
+      {/* Header */}
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
+        <Typography component="h2" variant="h6" sx={{ fontWeight: 700 }}>
+          {catalogOptions.find(option => option.id === catalog)?.label}
+        </Typography>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25, maxWidth: '100%' }}>
+          {catalog !== 'markets' && catalog !== 'shifts' && (
+            <>
+              <TextField
+                size="small"
+                placeholder="Filter master records..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                sx={{ minWidth: 0, flex: '1 1 200px' }}
+              />
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={openAddCurrent}
+                sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                {catalog === 'teams' ? 'Add Team'
+                  : catalog === 'zones' ? 'Add Time Zone'
+                  : catalog === 'clients'
+                  ? 'Add Client'
+                  : catalog === 'skills'
+                  ? 'Add Skill'
+                  : catalog === 'employee-types'
+                  ? 'Add Employee Type'
+                  : 'Add Round'}
+              </Button>
+            </>
+          )}
+        </Box>
+      </Box>
+
+      {(catalog === 'teams' || catalog === 'zones') && (
+        <DirectoryMaster key={catalog} zone={catalog === 'zones'} query={q}
+          open={masterOpen} setOpen={setMasterOpen} confirmDelete={setPendingDelete} />
+      )}
       {/* 2. Clients & Markets */}
       {catalog === 'clients' && (
         <TableContainer sx={{ border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
@@ -609,8 +506,6 @@ export const MastersTab: React.FC = () => {
                 <TableCell sx={{ fontWeight: 700 }}>Client Organization</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Market</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Industry</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Account Manager</TableCell>
-                <TableCell align="center" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Active Roles</TableCell>
                 <TableCell align="right" sx={{ fontWeight: 700 }}>Actions</TableCell>
               </TableRow>
             </TableHead>
@@ -623,10 +518,6 @@ export const MastersTab: React.FC = () => {
                   <TableCell sx={{ fontWeight: 700 }}><ClientName name={c.name} /></TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{c.market}</TableCell>
                   <TableCell>{c.industry}</TableCell>
-                  <TableCell>{c.accountManager}</TableCell>
-                  <TableCell align="center" className="tabular-nums" sx={{ fontWeight: 700 }}>
-                    {c.activeRoles}
-                  </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <Tooltip title="Edit Client">
                       <IconButton
@@ -636,8 +527,6 @@ export const MastersTab: React.FC = () => {
                           setClientName(c.name);
                           setClientMarket(c.market);
                           setClientIndustry(c.industry);
-                          setClientMgr(c.accountManager);
-                          setClientRoles(c.activeRoles);
                           setClientModal(true);
                         }}
                       >
@@ -957,22 +846,6 @@ export const MastersTab: React.FC = () => {
         </TableContainer>
       )}
 
-      {/* Department Dialog */}
-      <Dialog open={deptModal} onClose={() => setDeptModal(false)} maxWidth="xs" fullWidth>
-        <form onSubmit={handleSaveDept}>
-          <DialogTitle sx={{ fontWeight: 700 }}>{editingDept ? 'Edit Department' : 'Add Department'}</DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
-            <TextField label="Department Name" value={deptName} onChange={(e) => setDeptName(e.target.value)} required />
-            <TextField label="Code (e.g. BE)" value={deptCode} onChange={(e) => setDeptCode(e.target.value)} required />
-            <TextField label="Practice Head" value={deptHead} onChange={(e) => setDeptHead(e.target.value)} required />
-            <TextField label="Sub-Teams (comma-separated)" value={deptTeams} onChange={(e) => setDeptTeams(e.target.value)} required />
-          </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2.5 }}>
-            <Button onClick={() => setDeptModal(false)}>Cancel</Button>
-            <Button type="submit" variant="contained">Save</Button>
-          </DialogActions>
-        </form>
-      </Dialog>
 
       {/* Client Dialog */}
       <Dialog open={clientModal} onClose={() => setClientModal(false)} maxWidth="xs" fullWidth>
@@ -986,13 +859,6 @@ export const MastersTab: React.FC = () => {
               <MenuItem value="UK">UK</MenuItem>
             </TextField>
             <TextField label="Industry" value={clientIndustry} onChange={(e) => setClientIndustry(e.target.value)} required />
-            <TextField label="Account Manager" value={clientMgr} onChange={(e) => setClientMgr(e.target.value)} required />
-            <TextField
-              label="Active Roles"
-              type="number"
-              value={clientRoles}
-              onChange={(e) => setClientRoles(Number(e.target.value))}
-            />
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
             <Button onClick={() => setClientModal(false)}>Cancel</Button>
@@ -1115,7 +981,8 @@ export const MastersTab: React.FC = () => {
                 value={mktTz}
                 onChange={(e) => setMktTz(e.target.value)}
               >
-                {ALL_TIMEZONES.map((tz) => (
+                {mktTz && !zones.some(z => z.iana === mktTz) && <MenuItem value={mktTz}>{mktTz}</MenuItem>}
+                {zones.map((tz) => (
                   <MenuItem key={tz.iana} value={tz.iana}>{tz.label}</MenuItem>
                 ))}
               </TextField>

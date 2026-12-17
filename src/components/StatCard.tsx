@@ -8,7 +8,7 @@ interface StatCardProps {
   value: number | string;
   helper?: string;
   icon?: React.ReactNode;
-  accentTone?: 'forest' | 'success' | 'pending' | 'error' | 'neutral';
+  accentTone?: 'forest' | 'pink' | 'info' | 'success' | 'pending' | 'error' | 'neutral';
   onClick?: () => void;
 }
 
@@ -25,6 +25,8 @@ export const StatCard: React.FC<StatCardProps> = ({
 
   const toneStyles: Record<NonNullable<StatCardProps['accentTone']>, { bg: string; fg: string; border: string }> = {
     forest: { bg: 'var(--color-primary-soft-bg)', fg: 'var(--color-primary)', border: 'var(--color-primary-soft-border)' },
+    pink: { bg: 'var(--color-secondary-soft)', fg: 'var(--color-primary)', border: 'var(--color-accent-border)' },
+    info: { bg: 'var(--color-information-soft)', fg: 'var(--color-information-text)', border: 'var(--color-information-border)' },
     success: { bg: 'var(--color-success-soft)', fg: 'var(--color-success-text)', border: 'var(--color-success-border)' },
     pending: { bg: 'var(--color-pending-soft)', fg: 'var(--color-pending-text)', border: 'var(--color-pending-border)' },
     error: { bg: 'var(--color-error-soft)', fg: 'var(--color-error-text)', border: 'var(--color-error-border)' },
@@ -35,19 +37,27 @@ export const StatCard: React.FC<StatCardProps> = ({
     <motion.div
       whileHover={onClick ? { y: -2 } : undefined}
       transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-      style={{ height: '100%' }}
+      style={{ height: '100%', minWidth: 0 }}
     >
       <Paper
         onClick={onClick}
+        role={onClick ? 'button' : undefined}
+        tabIndex={onClick ? 0 : undefined}
+        onKeyDown={onClick ? (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onClick();
+          }
+        } : undefined}
         sx={{
-          p: 2.5,
+          p: { xs: 1.5, sm: 2 },
+          minWidth: 0,
+          overflowWrap: 'anywhere',
           height: '100%',
           border: '1px solid var(--color-glass-border)',
-          borderRadius: '12px',
+          borderRadius: '16px',
           background: 'var(--color-bg-card-gloss)',
-          backdropFilter: 'blur(16px) saturate(160%)',
-          WebkitBackdropFilter: 'blur(16px) saturate(160%)',
-          boxShadow: 'var(--color-glass-shadow)',
+          boxShadow: 'var(--shadow-card)',
           cursor: onClick ? 'pointer' : 'default',
           display: 'flex',
           flexDirection: 'column',
@@ -56,12 +66,12 @@ export const StatCard: React.FC<StatCardProps> = ({
           '&:hover': onClick
             ? {
                 borderColor: 'var(--color-secondary)',
-                boxShadow: 'inset 0 1px 0 var(--color-card-inset), 0 10px 28px rgba(0, 0, 0, 0.14)',
+                boxShadow: 'var(--shadow-hover)',
               }
             : undefined,
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', fontWeight: 600, fontSize: '0.8125rem' }}>
             {label}
           </Typography>
@@ -93,7 +103,7 @@ export const StatCard: React.FC<StatCardProps> = ({
             sx={{
               fontWeight: 700,
               color: 'var(--color-text-primary)',
-              fontSize: { xs: '1.45rem', md: '1.65rem' },
+              fontSize: 'clamp(1.55rem, 2vw, 1.85rem)', overflowWrap: 'anywhere',
               lineHeight: 1.2,
             }}
           >

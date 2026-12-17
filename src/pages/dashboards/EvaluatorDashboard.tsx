@@ -98,7 +98,7 @@ export const EvaluatorDashboard: React.FC = () => {
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 3 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 2 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
             Evaluator Dashboard
@@ -176,7 +176,7 @@ export const EvaluatorDashboard: React.FC = () => {
         </Box>
       </Box>
 
-      <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+      <Paper sx={{ p: 2, minWidth: 0, border: '1px solid var(--color-glass-border)', borderRadius: '18px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
           {selectedCardHeading}
         </Typography>

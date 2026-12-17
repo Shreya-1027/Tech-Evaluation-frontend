@@ -131,60 +131,104 @@ export const LoginPage: React.FC = () => {
         minHeight: '100vh',
         display: 'flex',
         flexDirection: { xs: 'column', md: 'row' },
-        backgroundColor: 'var(--color-bg-app)',
-        backgroundImage: 'var(--color-bg-app-mesh)',
-        backgroundAttachment: 'fixed',
+        overflowX: 'hidden',
+        background: 'var(--color-bg-app-mesh)',
       }}
     >
-      {/* Left Section — Animated Illustration (50% desktop width, seamless even canvas) */}
+      {/* Brand panel */}
       <Box
         sx={{
-          width: { xs: '100%', md: '50%' },
-          backgroundColor: 'transparent',
+          width: { xs: '100%', md: '48%', lg: '54%' },
+          minHeight: { md: '100vh' },
+          background: 'transparent',
+          color: 'var(--color-text-primary)',
+          borderRadius: { xs: '0 0 20px 20px', md: '0 20px 20px 0' },
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          p: { xs: 3, md: 5 },
+          gap: { xs: 2, md: 3 },
+          p: { xs: 2.5, sm: 3.5, md: 5, lg: 6 },
           position: 'relative',
           overflow: 'hidden',
         }}
       >
-        {/* Top-left Application Logo (no background behind logo) */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, position: 'relative', zIndex: 1 }}>
           <Box
             sx={{
-              width: 34,
-              height: 34,
-              borderRadius: '8px',
-              backgroundColor: 'transparent',
-              border: '1.5px solid var(--color-primary)',
+              width: 42,
+              height: 42,
+              borderRadius: '12px',
+              background: 'transparent',
+              border: 'none',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               color: 'var(--color-primary)',
               fontWeight: 800,
-              fontSize: '0.9rem',
-              letterSpacing: '-0.02em',
+              fontSize: '1.2rem',
+              letterSpacing: '-0.04em',
+              position: 'relative',
+              boxShadow: 'none',
             }}
           >
-            TE
+            S
+            <CheckCircleOutlineIcon
+              sx={{
+                position: 'absolute',
+                right: -5,
+                bottom: -4,
+                fontSize: 17,
+                color: 'var(--color-primary)',
+                backgroundColor: 'transparent',
+                borderRadius: '50%',
+              }}
+            />
           </Box>
           <Typography
             variant="subtitle1"
-            sx={{ fontWeight: 700, color: 'var(--color-text-primary)', letterSpacing: '-0.01em' }}
+            sx={{ fontWeight: 750, color: 'var(--color-text-primary)', letterSpacing: '-0.01em', fontSize: '1.12rem' }}
           >
             SylvaEval
           </Typography>
         </Box>
 
-        {/* Centered Animated Vector Illustration */}
+        <Box sx={{ position: 'relative', zIndex: 1, maxWidth: 590, mt: { xs: 1, md: 'auto' }, mb: { xs: 0, md: 1 } }}>
+          <Typography
+            component="h1"
+            sx={{
+              color: 'var(--color-text-primary)',
+              fontWeight: 800,
+              letterSpacing: '-0.045em',
+              lineHeight: 1.08,
+              fontSize: { xs: 'clamp(1.5rem, 7vw, 2.3rem)', md: 'clamp(2rem, 3.45vw, 3.25rem)' },
+              maxWidth: 560,
+            }}
+          >
+            Smarter Evaluations.
+            <br />
+            Better Decisions.
+          </Typography>
+          <Typography
+            sx={{
+              color: 'var(--color-text-primary)',
+              mt: 1.5,
+              maxWidth: 510,
+              lineHeight: 1.7,
+              fontSize: { xs: '0.88rem', md: '0.98rem' },
+            }}
+          >
+            Manage technical evaluations, streamline recruitment workflows, and make better decisions through intelligent assessment management.
+          </Typography>
+        </Box>
+
         <Box
           sx={{
-            flex: 1,
-            display: 'flex',
+            flex: '1 1 auto',
+            display: { xs: 'none', md: 'flex' },
             alignItems: 'center',
             justifyContent: 'center',
-            py: { xs: 2, md: 4 },
+            minHeight: { xs: 0, md: 260 },
+            py: { xs: 0, md: 1 },
             position: 'relative',
             zIndex: 1,
           }}
@@ -192,26 +236,55 @@ export const LoginPage: React.FC = () => {
           <Box sx={{ display: { xs: 'none', md: 'flex' }, width: '100%', justifyContent: 'center' }}>
             <LoginIllustration />
           </Box>
-          <Box sx={{ display: { xs: 'flex', md: 'none' }, width: '100%', justifyContent: 'center' }}>
-            <LoginIllustration compact />
-          </Box>
         </Box>
 
-        {/* Minimal footer attribution — clean text, no pill clutter */}
-        <Typography variant="caption" sx={{ color: 'var(--color-text-muted)', fontWeight: 500, position: 'relative', zIndex: 1 }}>
-          Technical Evaluation Management & Workflow Automation System · Domestic, US & UK Operations
+        <Box
+          sx={{
+            display: { xs: 'flex', md: 'none' },
+            flexWrap: 'wrap',
+            gap: 1,
+            position: 'relative',
+            zIndex: 1,
+          }}
+        >
+          {['Candidate verified', 'Assessment complete'].map((label) => (
+            <Box
+              key={label}
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.6,
+                px: 1,
+                py: 0.65,
+                borderRadius: '999px',
+                color: 'var(--color-text-primary)',
+                border: '1px solid var(--color-primary-soft-border)',
+                backgroundColor: 'var(--color-primary-soft-bg)',
+                fontSize: '0.7rem',
+                fontWeight: 600,
+              }}
+            >
+              <CheckCircleOutlineIcon sx={{ fontSize: 15 }} />
+              {label}
+            </Box>
+          ))}
+        </Box>
+
+        <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 500, position: 'relative', zIndex: 1 }}>
+          Technical Evaluation Management & Workflow Automation
         </Typography>
       </Box>
 
-      {/* Right Section — Frosted Glass Authentication Card (50% desktop width) */}
+      {/* Authentication panel */}
       <Box
         sx={{
-          width: { xs: '100%', md: '50%' },
+          width: { xs: '100%', md: '52%', lg: '46%' },
+          minHeight: { xs: 'auto', md: '100vh' },
           backgroundColor: 'transparent',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          p: { xs: 2.5, sm: 4, md: 6 },
+          px: { xs: 1.5, sm: 3, lg: 5 }, py: { xs: 2, md: 6 },
           position: 'relative',
         }}
       >
@@ -222,7 +295,7 @@ export const LoginPage: React.FC = () => {
             aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
             sx={{
               position: 'absolute',
-              top: 20,
+              top: { xs: 24, md: 8 }, zIndex: 1,
               right: 20,
               border: '1px solid var(--color-glass-border)',
               borderRadius: '8px',
@@ -241,29 +314,25 @@ export const LoginPage: React.FC = () => {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          style={{ width: '100%', maxWidth: 460 }}
+          style={{ width: '100%', maxWidth: 500 }}
         >
           <Box
             sx={{
               p: { xs: 3, sm: 4 },
-              borderRadius: '16px',
+              borderRadius: '20px',
               background: 'var(--color-bg-card-gloss)',
-              backdropFilter: 'blur(22px) saturate(165%)',
-              WebkitBackdropFilter: 'blur(22px) saturate(165%)',
+              backdropFilter: 'blur(18px)',
               border: '1px solid var(--color-glass-border)',
-              boxShadow: 'var(--color-glass-shadow)',
+              boxShadow: 'var(--shadow-card)',
             }}
           >
           {viewMode === 'login' && (
             <form onSubmit={handleLoginSubmit} noValidate>
               <Typography
                 variant="h4"
-                sx={{ fontWeight: 700, color: 'var(--color-text-primary)', mb: 1, fontSize: { xs: '1.75rem', md: '2rem' } }}
+                sx={{ fontWeight: 700, color: 'var(--color-text-primary)', mb: 1, fontSize: { xs: '1.5rem', md: '2rem' }, pr: { xs: 4, md: 0 } }}
               >
                 Welcome Back!
-              </Typography>
-              <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mb: 3.5, lineHeight: 1.6 }}>
-                Manage technical evaluations, streamline workflows and simplify collaboration.
               </Typography>
 
               {infoMessage && (

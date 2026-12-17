@@ -303,6 +303,7 @@ export interface FeedbackRecord {
 }
 
 export interface ReportRecord {
+  team?: string;
   id: string;
   title: string;
   reportType:
@@ -311,6 +312,7 @@ export interface ReportRecord {
     | 'Evaluator Performance Report'
     | 'Evaluation Status Report'
     | 'Department-wise Report'
+    | 'Team-wise Report'
     | 'Market-wise Report'
     | 'Monthly Evaluation Report'
     | 'Freelancer Billing Report'

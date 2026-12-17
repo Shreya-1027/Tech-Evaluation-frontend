@@ -28,11 +28,9 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
   const accentSecondary = tokens.secondary;
   const accentSoft = tokens.secondarySoft;
   const successColor = tokens.success;
-  const successBg = isDark ? 'rgba(29, 122, 76, 0.28)' : 'rgba(224, 242, 232, 0.92)';
+  const successBg = tokens.successSoft;
   const pendingColor = tokens.pending;
-  const pendingBg = isDark ? '#352D18' : '#FAF3DC';
-  const ambientCircle = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(184,159,130,0.22)';
-  const floorShadow = isDark ? 'rgba(0,0,0,0.28)' : 'rgba(90,76,74,0.14)';
+  const pendingBg = tokens.pendingSoft;
 
   return (
     <div className={`w-full flex items-center justify-center select-none ${compact ? 'max-w-[340px]' : 'max-w-[600px]'}`}>
@@ -48,17 +46,17 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
           <clipPath id="monitorScreenClip">
             <rect x="218" y="218" width="212" height="124" rx="6" />
           </clipPath>
-          <linearGradient id="glossyRosewood" x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id="brandGradient" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor={accentInk} />
             <stop offset="55%" stopColor={accentPrimary} />
             <stop offset="100%" stopColor={accentDark} />
           </linearGradient>
           <linearGradient id="glossyDarkDesk" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#2A2227" />
-            <stop offset="50%" stopColor="#1E181C" />
-            <stop offset="100%" stopColor="#2C2329" />
+            <stop offset="0%" stopColor={tokens.primaryDark} />
+            <stop offset="50%" stopColor={tokens.primaryDark} />
+            <stop offset="100%" stopColor={tokens.primarySolid} />
           </linearGradient>
-          <linearGradient id="glossyBronze" x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id="glossyAccent" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor={accentSecondary} />
             <stop offset="100%" stopColor={tokens.chartPalette[7]} />
           </linearGradient>
@@ -75,44 +73,6 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
           </filter>
         </defs>
 
-        {/* 12. Subtle background office elements with independent slow motion */}
-        <g opacity="0.85">
-          <ellipse cx="360" cy="488" rx="285" ry="26" fill={floorShadow} />
-          <motion.circle
-            cx="120"
-            cy="145"
-            r="46"
-            fill={ambientCircle}
-            animate={animateProps ? { y: [0, -6, 0], x: [0, 3, 0] } : undefined}
-            transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
-          />
-          <motion.circle
-            cx="596"
-            cy="152"
-            r="34"
-            fill={ambientCircle}
-            animate={animateProps ? { y: [0, 7, 0], x: [0, -4, 0] } : undefined}
-            transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut' }}
-          />
-          <motion.rect
-            x="84"
-            y="328"
-            width="24"
-            height="24"
-            rx="6"
-            fill={ambientCircle}
-            animate={animateProps ? { rotate: [0, 12, 0], y: [0, -5, 0] } : undefined}
-            transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
-          />
-          <motion.circle
-            cx="630"
-            cy="355"
-            r="14"
-            fill={ambientCircle}
-            animate={animateProps ? { scale: [1, 1.15, 1], y: [0, -6, 0] } : undefined}
-            transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-          />
-        </g>
 
         {/* 10. Wall Clock with slowly rotating hands */}
         <g transform="translate(556, 62)" filter="url(#cardShadow)">
@@ -152,12 +112,12 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
         {/* 6. Calendar & Scheduling Widget (Top Left Floating Panel) */}
         <g transform="translate(76, 68)" filter="url(#cardShadow)">
           <rect x="0" y="0" width="136" height="114" rx="10" fill={cardFill} stroke={cardStroke} strokeWidth="1.5" />
-          <rect x="0" y="0" width="136" height="28" rx="10" fill="url(#glossyRosewood)" />
-          <rect x="0" y="18" width="136" height="10" fill="url(#glossyRosewood)" />
+          <rect x="0" y="0" width="136" height="28" rx="10" fill="url(#brandGradient)" />
+          <rect x="0" y="18" width="136" height="10" fill="url(#brandGradient)" />
           <rect x="0" y="0" width="136" height="14" rx="10" fill="url(#glossyShine)" />
-          <circle cx="26" cy="14" r="3.5" fill="#EFE8E6" />
-          <circle cx="110" cy="14" r="3.5" fill="#EFE8E6" />
-          <rect x="44" y="10" width="48" height="7" rx="3.5" fill="#E8DDD9" />
+          <circle cx="26" cy="14" r="3.5" fill={subtleFill} />
+          <circle cx="110" cy="14" r="3.5" fill={subtleFill} />
+          <rect x="44" y="10" width="48" height="7" rx="3.5" fill={cardStroke} />
           {[0, 1, 2, 3].map((row) =>
             [0, 1, 2, 3, 4].map((col) => {
               const idx = row * 5 + col;
@@ -177,6 +137,7 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
                       height="12"
                       rx="3"
                       fill={isHighlightedB ? pendingColor : accentPrimary}
+                      opacity="1"
                       animate={animateProps ? { opacity: [0.15, 1, 1, 0.15] } : { opacity: 1 }}
                       transition={{
                         duration: 12,
@@ -239,8 +200,9 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
             width="58"
             height="6"
             rx="3"
-            fill="url(#glossyRosewood)"
-            animate={animateProps ? { width: [24, 72, 24] } : undefined}
+            fill="url(#brandGradient)"
+            style={{ originX: '14px' }}
+            animate={animateProps ? { scaleX: [24 / 58, 72 / 58, 24 / 58] } : undefined}
             transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
           />
         </motion.g>
@@ -248,7 +210,7 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
         {/* 5. Evaluation Checklist Card (Top Center) */}
         <g transform="translate(248, 54)" filter="url(#cardShadow)">
           <rect x="0" y="0" width="160" height="106" rx="10" fill={cardFill} stroke={cardStroke} strokeWidth="1.5" />
-          <rect x="16" y="14" width="76" height="7" rx="3.5" fill="url(#glossyRosewood)" />
+          <rect x="16" y="14" width="76" height="7" rx="3.5" fill="url(#brandGradient)" />
           {[0, 1, 2].map((i) => {
             const yPos = 34 + i * 22;
             const startT = i * 0.22;
@@ -291,7 +253,7 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
           }
           transition={{ duration: 6.5, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <rect x="0" y="0" width="44" height="44" rx="12" fill="url(#glossyRosewood)" />
+          <rect x="0" y="0" width="44" height="44" rx="12" fill="url(#brandGradient)" />
           <rect x="0" y="0" width="44" height="20" rx="12" fill="url(#glossyShine)" />
           <path
             d="M22 12 C18.5 12 16 14.5 16 18 V23 L14 26 H30 L28 23 V18 C28 14.5 25.5 12 22 12 Z"
@@ -355,7 +317,7 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
           transition={{ duration: 8, delay: 1.2, repeat: Infinity, ease: 'easeInOut' }}
         >
           <rect x="0" y="0" width="128" height="118" rx="10" fill={cardFill} stroke={cardStroke} strokeWidth="1.5" />
-          <rect x="14" y="14" width="56" height="7" rx="3.5" fill="url(#glossyRosewood)" />
+          <rect x="14" y="14" width="56" height="7" rx="3.5" fill="url(#brandGradient)" />
           <rect x="14" y="27" width="84" height="4.5" rx="2.2" fill={accentSecondary} />
           <rect x="14" y="44" width="100" height="44" rx="6" fill={subtleFill} />
           {[0, 1, 2, 3].map((bar) => (
@@ -380,7 +342,8 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
             height="6"
             rx="3"
             fill="url(#glossySlateSuccess)"
-            animate={animateProps ? { width: [14, 76, 76, 14] } : { width: 76 }}
+            style={{ originX: '14px' }}
+            animate={animateProps ? { scaleX: [14 / 76, 1, 1, 14 / 76] } : undefined}
             transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
           />
           <circle cx="106" cy="99" r="7" fill={successBg} />
@@ -398,8 +361,8 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
 
         {/* 11. Desk Sculpture / Botanical Accent in Glossy Bronze & Champagne (Zero green) */}
         <g transform="translate(506, 326)">
-          <path d="M10 34 L34 34 L30 56 L14 56 Z" fill="url(#glossyRosewood)" />
-          <rect x="8" y="30" width="28" height="6" rx="3" fill="#1E181C" />
+          <path d="M10 34 L34 34 L30 56 L14 56 Z" fill="url(#brandGradient)" />
+          <rect x="8" y="30" width="28" height="6" rx="3" fill={accentDark} />
           <motion.path
             d="M22 30 C12 22, 6 10, 14 4 C22 10, 22 22, 22 30 Z"
             fill={accentSecondary}
@@ -416,7 +379,7 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
           />
           <motion.path
             d="M22 30 C18 16, 20 2, 25 0 C28 8, 26 20, 22 30 Z"
-            fill="url(#glossyBronze)"
+            fill="url(#glossyAccent)"
             style={{ originX: '22px', originY: '30px' }}
             animate={animateProps ? { rotate: [-2.5, 3, -2.5] } : undefined}
             transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
@@ -450,8 +413,8 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
         {/* 3. DESKTOP MONITOR & ANIMATED SCREEN */}
         <g>
           <rect x="312" y="346" width="24" height="36" fill={inkMuted} />
-          <rect x="288" y="376" width="72" height="6" rx="3" fill="#241E22" />
-          <rect x="208" y="208" width="232" height="142" rx="10" fill="#241E22" />
+          <rect x="288" y="376" width="72" height="6" rx="3" fill={inkMain} />
+          <rect x="208" y="208" width="232" height="142" rx="10" fill={inkMain} />
           <rect x="218" y="218" width="212" height="124" rx="6" fill={subtleFill} />
 
           <g clipPath="url(#monitorScreenClip)">
@@ -487,8 +450,9 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
               width="82"
               height="5"
               rx="2.5"
-              fill="url(#glossyRosewood)"
-              animate={animateProps ? { width: [25, 108, 25] } : { width: 82 }}
+              fill="url(#brandGradient)"
+              style={{ originX: '264px' }}
+              animate={animateProps ? { scaleX: [25 / 82, 108 / 82, 25 / 82] } : undefined}
               transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
             />
             <motion.rect
@@ -497,6 +461,7 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
               width="2.5"
               height="9"
               fill={accentInk}
+              opacity="1"
               animate={animateProps ? { opacity: [1, 0, 1] } : undefined}
               transition={{ duration: 0.9, repeat: Infinity }}
             />
@@ -504,23 +469,23 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
         </g>
 
         {/* Keyboard */}
-        <rect x="278" y="375" width="92" height="7" rx="3" fill="#E2D9D6" />
+        <rect x="278" y="375" width="92" height="7" rx="3" fill={cardStroke} />
 
         {/* 1 & 2. ANCHORED PROFESSIONAL CHARACTER TYPING + BREATHING + HEAD + EYE BLINK */}
         <g transform="translate(362, 232)">
-          <rect x="34" y="68" width="54" height="96" rx="14" fill="#1E181C" />
-          <rect x="44" y="164" width="10" height="70" fill="#241E22" />
-          <rect x="14" y="232" width="70" height="8" rx="4" fill="#241E22" />
+          <rect x="34" y="68" width="54" height="96" rx="14" fill={accentDark} />
+          <rect x="44" y="164" width="10" height="70" fill={inkMain} />
+          <rect x="14" y="232" width="70" height="8" rx="4" fill={inkMain} />
 
-          <path d="M2 150 L54 150 L62 184 L-12 184 Z" fill="#241E22" />
+          <path d="M2 150 L54 150 L62 184 L-12 184 Z" fill={inkMain} />
 
           <motion.g
             animate={animateProps ? { y: [0, -2.5, 0] } : undefined}
             transition={{ duration: 4.2, repeat: Infinity, ease: 'easeInOut' }}
           >
             {/* Glossy Rosewood Blazer */}
-            <path d="M12 68 C12 58, 56 58, 60 72 L64 154 L4 154 L8 78 Z" fill="url(#glossyRosewood)" />
-            <path d="M22 62 L32 78 L42 62 Z" fill="#F7F5F4" />
+            <path d="M12 68 C12 58, 56 58, 60 72 L64 154 L4 154 L8 78 Z" fill="url(#brandGradient)" />
+            <path d="M22 62 L32 78 L42 62 Z" fill="#FFFFFF" />
 
             <motion.g
               transform="translate(14, 6)"
@@ -530,13 +495,13 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
             >
               <rect x="14" y="42" width="12" height="16" rx="5" fill="#D8A788" />
               <circle cx="20" cy="26" r="20" fill="#E4B799" />
-              <path d="M0 24 C0 8, 14 2, 26 4 C36 5, 42 13, 40 24 C34 16, 16 14, 0 24 Z" fill="#241E22" />
+              <path d="M0 24 C0 8, 14 2, 26 4 C36 5, 42 13, 40 24 C34 16, 16 14, 0 24 Z" fill={inkMain} />
               <motion.ellipse
                 cx="11"
                 cy="27"
                 rx="2.1"
                 ry="2.5"
-                fill="#241E22"
+                fill={inkMain}
                 animate={animateProps ? { scaleY: [1, 1, 0.1, 1, 1] } : undefined}
                 transition={{ duration: 4.5, times: [0, 0.45, 0.48, 0.52, 1], repeat: Infinity }}
               />
@@ -545,7 +510,7 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
                 cy="27"
                 rx="2.1"
                 ry="2.5"
-                fill="#241E22"
+                fill={inkMain}
                 animate={animateProps ? { scaleY: [1, 1, 0.1, 1, 1] } : undefined}
                 transition={{ duration: 4.5, times: [0, 0.45, 0.48, 0.52, 1], repeat: Infinity }}
               />
@@ -578,7 +543,7 @@ export const LoginIllustration: React.FC<LoginIllustrationProps> = ({ compact = 
                 stroke="#E4B799"
                 strokeWidth="3"
                 strokeLinecap="round"
-                animate={animateProps ? { y1: [142, 144, 142], y2: [145, 147, 145] } : undefined}
+                animate={animateProps ? { y: [0, 2, 0] } : undefined}
                 transition={{ duration: 0.35, repeat: Infinity }}
               />
             </motion.g>

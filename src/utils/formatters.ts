@@ -138,9 +138,15 @@ export function getStatusVisual(status: string): {
         border: 'var(--color-success-border)',
         dot: 'var(--color-success)',
       };
-    case 'Report Generated':
-    case 'Generated':
     case 'Scheduled':
+    case 'Rescheduled':
+      return {
+        bg: 'var(--color-information-soft)',
+        text: 'var(--color-information-text)',
+        border: 'var(--color-information-border)',
+        dot: 'var(--color-information)',
+      };
+    case 'Report Generated':
     case 'Assigned':
     case 'Feedback Submitted':
     case 'Submitted':
@@ -254,12 +260,12 @@ export function downloadTextAsPDFReadyHTML(title: string, htmlBody: string, file
 <meta charset="utf-8" />
 <title>${title}</title>
 <style>
-  body { font-family: Arial, sans-serif; color: #241E22; margin: 40px; line-height: 1.5; }
-  h1 { color: #6D2237; border-bottom: 2px solid #6D2237; padding-bottom: 8px; }
+  body { font-family: Arial, sans-serif; color: #30242D; margin: 40px; line-height: 1.5; }
+  h1 { color: #652747; border-bottom: 2px solid #652747; padding-bottom: 8px; }
   table { width: 100%; border-collapse: collapse; margin-top: 16px; }
-  th, td { border: 1px solid #E2D9D6; padding: 8px 10px; text-align: left; font-size: 13px; }
-  th { background: #EFE8E6; color: #4E1828; }
-  .meta { color: #73696E; font-size: 12px; margin-bottom: 20px; }
+  th, td { border: 1px solid #E9DFE5; padding: 8px 10px; text-align: left; font-size: 13px; }
+  th { background: #F7F1F5; color: #431331; }
+  .meta { color: #786B75; font-size: 12px; margin-bottom: 20px; }
 </style>
 </head>
 <body>

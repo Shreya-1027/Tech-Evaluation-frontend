@@ -1,3 +1,4 @@
+import { useAppState } from '../../context/AppStateContext';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -124,6 +125,8 @@ const format12h = (hhmm: string): string => {
 
 export const EvaluatorsPage: React.FC = () => {
   const { currentUser, hasPermission } = useAuth();
+  const { teams, zones } = useAppState();
+  const [team, setTeam] = useState('');
   const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const { showToast } = useToast();
@@ -336,7 +339,7 @@ export const EvaluatorsPage: React.FC = () => {
           Evaluator: evaluator.name,
           Email: evaluator.email,
           'Contact Number': evaluator.contactNumber,
-          Department: evaluator.department,
+          ...(isMainAdmin ? { Team: evaluator.team } : { Department: evaluator.department }),
           Market: evaluator.market,
           'Employment Type': evaluator.employmentType,
           'Overall Experience (Years)': evaluator.overallExperienceYears,
@@ -370,6 +373,7 @@ export const EvaluatorsPage: React.FC = () => {
     setEmployeeId(evaluator?.employeeId ?? '');
     setContactNumber(evaluator?.contactNumber ?? '');
 
+    setTeam(evaluator?.team ?? '');
     setDepartment(evaluator?.department ?? 'Backend Engineering');
     setMarket(evaluator?.market ?? 'Domestic');
     const storedShift = evaluator ? shiftMaster.find((shift) => shift.id === evaluator.shiftId || shift.id === evaluator.workingShift || shift.name === evaluator.workingShift || shift.name === evaluator.shiftName) : undefined;
@@ -446,7 +450,7 @@ export const EvaluatorsPage: React.FC = () => {
     const profile: Record<string, unknown> = {
       name: name.trim(),
       contactNumber: contactNumber.trim(),
-      department,
+      ...(isMainAdmin ? { team } : { department }),
       timezone,
       workingShift: shiftName.trim() || selectedShift?.name || selectedApiShift?.name || 'Custom Shift',
       overallExperienceYears: Number(totalExp),
@@ -1478,7 +1482,7 @@ export const EvaluatorsPage: React.FC = () => {
                               textOverflow: 'ellipsis',
                             }}
                           >
-                            {r.department || r.email}
+                            {(isMainAdmin ? r.team : r.department) || r.email}
                           </Typography>
                         </TableCell>
                         <TableCell sx={bodyCellSx}>{renderEvaluatorSkills(r)}</TableCell>
@@ -1846,13 +1850,20 @@ export const EvaluatorsPage: React.FC = () => {
                 <MenuItem value="UK">UK</MenuItem>
               </TextField>
 
+              {isMainAdmin && (
+                <TextField select label="Team" value={team} onChange={e => setTeam(e.target.value)}>
+                  <MenuItem value="">Unassigned</MenuItem>
+                  {[...new Set([...teams, team])].filter(Boolean).map(t => <MenuItem key={t} value={t}>{t}</MenuItem>)}
+                </TextField>
+              )}
               <TextField
                 select
                 label="Time Zone"
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
               >
-                {ALL_TIMEZONES.map((tz) => (
+                {timezone && !(isMainAdmin ? zones : ALL_TIMEZONES).some(z => z.iana === timezone) && <MenuItem value={timezone}>{timezone}</MenuItem>}
+                {(isMainAdmin ? zones : ALL_TIMEZONES).map((tz) => (
                   <MenuItem key={tz.iana} value={tz.iana}>
                     {tz.label}
                   </MenuItem>
@@ -2256,7 +2267,7 @@ export const EvaluatorsPage: React.FC = () => {
 
                 <Typography variant="caption" color="text.secondary">
                   {selectedEvaluator.employeeId} ·{' '}
-                  {selectedEvaluator.department} ·{' '}
+                  {isMainAdmin ? selectedEvaluator.team || 'Unassigned' : selectedEvaluator.department} ·{' '}
                   {selectedEvaluator.timezone}
                 </Typography>
               </Box>

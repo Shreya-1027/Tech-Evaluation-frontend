@@ -58,16 +58,16 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           sx={{
             borderRadius: 2,
             fontWeight: 600,
-            background:
+            backgroundColor:
               toast.severity === 'success'
-                ? 'linear-gradient(135deg, #1E7848 0%, #145432 100%)'
+                ? tokens.success
                 : toast.severity === 'error'
-                ? 'linear-gradient(135deg, #B83B3B 0%, #8C2626 100%)'
+                ? tokens.error
                 : toast.severity === 'warning'
-                ? 'linear-gradient(135deg, #D4AE42 0%, #B89028 100%)'
-                : tokens.primaryGloss,
-            color: toast.severity === 'warning' ? '#241E22' : '#FFFFFF',
-            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.2), 0 6px 20px rgba(36, 26, 28, 0.22)',
+                ? tokens.pending
+                : tokens.information,
+            color: toast.severity === 'warning' ? tokens.textPrimary : '#FFFFFF',
+            boxShadow: tokens.glassShadow,
           }}
         >
           {toast.message}

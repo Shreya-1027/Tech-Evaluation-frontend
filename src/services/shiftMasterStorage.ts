@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction, useEffect, useState } from 'react';
+import { Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
 import { MarketType, ShiftDayName, ShiftDayTiming, ShiftMasterRecord, WorkingShiftDto } from '../types';
 import { useAuth } from '../context/AuthContext';
 
@@ -71,18 +71,18 @@ export function useShiftMasterStore(): [ShiftMasterRecord[], Dispatch<SetStateAc
   const accountId = currentUser?.id;
   const [accountState, setAccountState] = useState(() => ({ accountId, shifts: readShiftMaster(accountId) }));
   const shifts = accountState.accountId === accountId ? accountState.shifts : readShiftMaster(accountId);
-
-  useEffect(() => {
-    setAccountState({ accountId, shifts: readShiftMaster(accountId) });
-  }, [accountId]);
+  const latest = useRef(accountState);
 
   useEffect(() => {
     const expectedKey = storageKey(accountId);
-    const refresh = (event: Event) => {
-      if (event.type === 'storage' && (event as StorageEvent).key !== expectedKey) return;
-      setAccountState({ accountId, shifts: readShiftMaster(accountId) });
+    const refresh = (event?: Event) => {
+      if (event?.type === 'storage' && (event as StorageEvent).key !== expectedKey) return;
+      const detail = (event as CustomEvent | undefined)?.detail;
+      if (detail && detail.accountId !== accountId) return;
+      latest.current = { accountId, shifts: detail?.shifts ?? readShiftMaster(accountId) };
+      setAccountState(latest.current);
     };
-
+    refresh();
     window.addEventListener('storage', refresh);
     window.addEventListener('sylvaeval-shifts-updated', refresh);
     return () => {
@@ -91,17 +91,14 @@ export function useShiftMasterStore(): [ShiftMasterRecord[], Dispatch<SetStateAc
     };
   }, [accountId]);
 
-  useEffect(() => {
-    if (accountState.accountId === accountId) writeShiftMaster(accountId, accountState.shifts);
-  }, [accountId, accountState]);
-
-  const setShifts: Dispatch<SetStateAction<ShiftMasterRecord[]>> = (action) => {
-    setAccountState((current) => {
-      const currentShifts = current.accountId === accountId ? current.shifts : readShiftMaster(accountId);
-      const nextShifts = typeof action === 'function' ? action(currentShifts) : action;
-      return { accountId, shifts: nextShifts };
-    });
-  };
+  const setShifts = useCallback<Dispatch<SetStateAction<ShiftMasterRecord[]>>>((action) => {
+    if (latest.current.accountId !== accountId) return;
+    const next = typeof action === 'function' ? action(latest.current.shifts) : action;
+    writeShiftMaster(accountId, next);
+    window.dispatchEvent(new CustomEvent('sylvaeval-shifts-updated', {
+      detail: { accountId, shifts: next },
+    }));
+  }, [accountId]);
 
   return [shifts, setShifts];
 }

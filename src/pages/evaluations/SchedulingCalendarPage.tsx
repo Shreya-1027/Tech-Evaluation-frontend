@@ -52,14 +52,16 @@ import { ALL_TIMEZONES, formatDateTime, getLocalDateKey as getTimezoneDateKey } 
  * Consistent status-based styling ONLY.
  * Client-based calendar color coding is strictly prohibited (Sections 10.2, 13, 16.18).
  */
-const EVALUATOR_STATUS_COLORS = {
-  scheduled: { bg: '#2563EB', border: '#1D4ED8', text: '#FFFFFF' },
-  inProgress: { bg: '#F59E0B', border: '#D97706', text: '#1F1807' },
-  completed: { bg: '#16A34A', border: '#15803D', text: '#FFFFFF' },
-  available: { bg: '#7C3AED', border: '#6D28D9', text: '#FFFFFF' },
-  unavailable: { bg: '#DC2626', border: '#B91C1C', text: '#FFFFFF' },
-  shiftBreak: { bg: '#64748B', border: '#475569', text: '#FFFFFF' },
-} as const;
+function getEvaluatorStatusColors(tokens: ThemePaletteTokens) {
+  return {
+    scheduled: { bg: tokens.informationSoft, border: tokens.informationBorder, text: tokens.informationText },
+    inProgress: { bg: tokens.primarySoftBg, border: tokens.primarySoftBorder, text: tokens.primary },
+    completed: { bg: tokens.successSoft, border: tokens.successBorder, text: tokens.successText },
+    available: { bg: tokens.secondarySoft, border: tokens.secondary, text: tokens.secondary },
+    unavailable: { bg: tokens.errorSoft, border: tokens.errorBorder, text: tokens.errorText },
+    shiftBreak: { bg: tokens.neutralSoft, border: tokens.neutralBorder, text: tokens.textSecondary },
+  };
+}
 
 function getStatusEventPalette(
   eventType: CalendarEventDto['eventType'],
@@ -68,26 +70,27 @@ function getStatusEventPalette(
   isEvaluatorView = false
 ): { bg: string; border: string; text: string } {
   if (isEvaluatorView) {
+    const palette = getEvaluatorStatusColors(tokens);
     if (eventType === 'break') {
-      return EVALUATOR_STATUS_COLORS.shiftBreak;
+      return palette.shiftBreak;
     }
     if (eventType === 'available' || status === 'Available') {
-      return EVALUATOR_STATUS_COLORS.available;
+      return palette.available;
     }
     if (eventType === 'unavailable' || eventType === 'leave' || eventType === 'holiday' || status === 'Unavailable' || status === 'Cancelled') {
-      return EVALUATOR_STATUS_COLORS.unavailable;
+      return palette.unavailable;
     }
     if (status === 'Completed') {
-      return EVALUATOR_STATUS_COLORS.completed;
+      return palette.completed;
     }
     if (status === 'In Progress') {
-      return EVALUATOR_STATUS_COLORS.inProgress;
+      return palette.inProgress;
     }
-    return EVALUATOR_STATUS_COLORS.scheduled;
+    return palette.scheduled;
   }
 
   if (eventType === 'break') {
-    return { bg: '#64748B', border: '#475569', text: '#FFFFFF' };
+    return { bg: tokens.neutralSoft, border: tokens.neutralBorder, text: tokens.textSecondary };
   }
   if (eventType === 'buffer') {
     return { bg: tokens.pendingSoft, border: tokens.pendingBorder, text: tokens.textPrimary };
@@ -100,16 +103,16 @@ function getStatusEventPalette(
   }
   switch (status) {
     case 'Completed':
-      return { bg: tokens.success, border: tokens.successText, text: '#FFFFFF' };
+      return { bg: tokens.successSoft, border: tokens.successBorder, text: tokens.successText };
     case 'In Progress':
-      return { bg: tokens.pending, border: tokens.pendingBorder, text: '#1F1807' };
+      return { bg: tokens.primarySoftBg, border: tokens.primarySoftBorder, text: tokens.primary };
     case 'Cancelled':
-      return { bg: tokens.error, border: tokens.errorText, text: '#FFFFFF' };
+      return { bg: tokens.errorSoft, border: tokens.errorBorder, text: tokens.errorText };
     case 'Scheduled':
     case 'Rescheduled':
     case 'Upcoming':
     default:
-      return { bg: tokens.primarySolid, border: tokens.primaryDark, text: '#FFFFFF' };
+      return { bg: tokens.informationSoft, border: tokens.informationBorder, text: tokens.informationText };
   }
 }
 
@@ -289,7 +292,7 @@ const RecruiterEvaluationSchedule: React.FC<RecruiterEvaluationScheduleProps> = 
 
   const summaryItems = [
     { label: "Today's Evaluations", count: todayCount, color: tokens.primarySolid },
-    { label: 'Scheduled Evaluations', count: scheduledCount, color: tokens.secondary },
+    { label: 'Scheduled Evaluations', count: scheduledCount, color: tokens.information },
     { label: 'Upcoming Evaluations', count: upcomingCount, color: tokens.success },
     { label: 'Pending Evaluations', count: pendingCount, color: tokens.pending },
   ];
@@ -549,6 +552,7 @@ export const SchedulingCalendarPage: React.FC = () => {
   const { currentUser, evaluatorId } = useAuth();
   const { feedbacks, techEvaluationSheets } = useAppState();
   const { tokens } = useAppTheme();
+  const evaluatorStatusColors = getEvaluatorStatusColors(tokens);
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -1395,10 +1399,10 @@ export const SchedulingCalendarPage: React.FC = () => {
           </Typography>
           {(isEvaluator
             ? [
-                { label: 'Scheduled (Blue)', color: EVALUATOR_STATUS_COLORS.scheduled.bg },
-                { label: 'In Progress (Amber)', color: EVALUATOR_STATUS_COLORS.inProgress.bg },
-                { label: 'Completed (Green)', color: EVALUATOR_STATUS_COLORS.completed.bg },
-                { label: 'Unavailable / Cancelled (Red)', color: EVALUATOR_STATUS_COLORS.unavailable.bg },
+                { label: 'Scheduled', color: evaluatorStatusColors.scheduled.bg },
+                { label: 'In Progress', color: evaluatorStatusColors.inProgress.bg },
+                { label: 'Completed', color: evaluatorStatusColors.completed.bg },
+                { label: 'Unavailable / Cancelled', color: evaluatorStatusColors.unavailable.bg },
               ]
             : [
                 { label: 'Scheduled', color: tokens.primarySolid },

@@ -1,3 +1,4 @@
+import { useAppState } from '../../context/AppStateContext';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClientName } from '../../components/ClientName';
 import {
@@ -362,6 +363,8 @@ export const CandidatesPage: React.FC = () => {
   const { currentUser, hasPermission } = useAuth();
   const navigate = useNavigate();
   const routerLocation = useRouterLocation();
+  const { teams } = useAppState();
+  const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const canEditCandidates = currentUser?.role !== UserRole.EVALUATOR_ADMIN;
@@ -399,6 +402,7 @@ export const CandidatesPage: React.FC = () => {
   const [secondarySkillsText, setSecondarySkillsText] = useState('');
   const [requiredExperienceYears, setRequiredExperienceYears] = useState('');
   const [currentCompany, setCurrentCompany] = useState('');
+  const [team, setTeam] = useState('');
   const [department, setDepartment] = useState('');
   const [location, setLocation] = useState('');
   const [jobDescription, setJobDescription] = useState('');
@@ -676,6 +680,7 @@ export const CandidatesPage: React.FC = () => {
     setRequiredExperienceYears('');
     setCurrentCompany('');
     setDepartment('');
+    setTeam('');
     setLocation('');
     setJobDescription('');
     setResumeName('');
@@ -710,6 +715,7 @@ export const CandidatesPage: React.FC = () => {
     setRequiredExperienceYears(String(c.requiredExperienceYears));
     setCurrentCompany(c.currentCompany || '');
     setDepartment(c.department || '');
+    setTeam(c.team || '');
     setLocation(c.location || '');
     setJobDescription(c.jobDescription || '');
     setResumeName(c.resumeName || '');
@@ -972,7 +978,7 @@ export const CandidatesPage: React.FC = () => {
           clientId,
           requiredExperienceYears: Number(requiredExperienceYears),
           currentCompany,
-          department,
+          ...(isMainAdmin ? { team } : { department }),
           location: location.trim(),
           jobDescription,
           resumeBase64,
@@ -1000,7 +1006,7 @@ export const CandidatesPage: React.FC = () => {
           phone: phone.trim(),
           appliedPosition: appliedPosition.trim(),
           clientId,
-          department,
+          ...(isMainAdmin ? { team } : { department }),
           requiredExperienceYears: Number(requiredExperienceYears),
           currentCompany,
           location: location.trim(),
@@ -1587,7 +1593,7 @@ export const CandidatesPage: React.FC = () => {
             <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.name}</Typography>
           )}
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{r.id} · {r.appliedPosition}</Typography>
-          <Typography variant="caption" color="text.secondary">{r.department} · {r.market}</Typography>
+          <Typography variant="caption" color="text.secondary">{isMainAdmin ? r.team || 'Unassigned' : r.department} · {r.market}</Typography>
         </Box>
       ),
     },
@@ -1782,7 +1788,8 @@ export const CandidatesPage: React.FC = () => {
           : isAdmin
             ? id !== 'evaluator' && id !== 'candidateExperience'
             : id !== 'location' && id !== 'recruiter' && id !== 'jd' && id !== 'candidateExperience')
-        .filter(({ id }) => currentUser?.role !== UserRole.MAIN_ADMIN || id !== 'actions')
+        .filter(({ id }) => currentUser?.role !== UserRole.MAIN_ADMIN ||
+          !['actions', 'requestedSchedule', 'status'].includes(id))
         .map((column) => isRecruiter && column.id === 'jd' ? { ...column, label: 'JD' } : column);
 
   const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
@@ -1796,7 +1803,7 @@ export const CandidatesPage: React.FC = () => {
           Phone: candidate.phone,
           Position: candidate.appliedPosition,
           Client: candidate.clientName,
-          Department: candidate.department,
+          ...(isMainAdmin ? { Team: candidate.team } : { Department: candidate.department }),
           Location: candidate.location,
           Recruiter: candidate.recruiterName,
           'Primary Skills': candidate.primarySkills,
@@ -2333,6 +2340,12 @@ export const CandidatesPage: React.FC = () => {
                   <MenuItem key={cl.id} value={cl.id}><ClientName name={cl.name} /></MenuItem>
                 ))}
               </TextField>
+              {isMainAdmin ? (
+                <TextField select label="Team" value={team} onChange={e => setTeam(e.target.value)}>
+                  <MenuItem value="">Unassigned</MenuItem>
+                  {[...new Set([...teams, team])].filter(Boolean).map(t => <MenuItem key={t} value={t}>{t}</MenuItem>)}
+                </TextField>
+              ) : (
               <TextField
                 select
                 label="Department"
@@ -2345,6 +2358,7 @@ export const CandidatesPage: React.FC = () => {
                 <MenuItem value=""><em>Select department</em></MenuItem>
                 {departmentOptions.map((option) => <MenuItem key={option} value={option}>{option}</MenuItem>)}
               </TextField>
+              )}
               <TextField
                 label="Location"
                 value={location}

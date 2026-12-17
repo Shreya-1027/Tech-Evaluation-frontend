@@ -12,7 +12,7 @@ import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { useToast } from '../../../context/ToastContext';
 import { evaluatorsApi } from '../../../services/apiClient';
 import { workingShiftToMasterRecord } from '../../../services/shiftMasterStorage';
-import { ALL_TIMEZONES } from '../../../utils/formatters';
+import { useAppState } from '../../../context/AppStateContext';
 import { MarketType, ShiftDayName, ShiftDayTiming, ShiftBreakRecord, ShiftMasterRecord } from '../../../types';
 
 const DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -31,6 +31,7 @@ const minutes = (value: string) => { const [h, m] = value.split(':').map(Number)
 interface Props { shifts: ShiftMaster[]; setShifts: Dispatch<SetStateAction<ShiftMaster[]>> }
 
 export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
+  const { zones } = useAppState();
   const { showToast } = useToast();
   const [search, setSearch] = useState('');
   const [marketFilter, setMarketFilter] = useState('All');
@@ -40,6 +41,7 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
   const [form, setForm] = useState<Omit<ShiftMaster, 'id'>>(freshShift);
   const [copySourceDay, setCopySourceDay] = useState<DayName>('Monday');
   const [deleteTarget, setDeleteTarget] = useState<ShiftMaster | null>(null);
+  const [saving, setSaving] = useState(false);
   const readOnly = dialog === 'view';
 
   const visibleShifts = useMemo(() => shifts.filter((shift) => {
@@ -60,19 +62,22 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
     setDialog(kind);
   };
 
-  const updateDay = (day: DayName, patch: Partial<DayShift>) => setForm((previous) => ({ ...previous, days: { ...previous.days, [day]: { ...previous.days[day], ...patch } } }));
+  const updateDay = (day: DayName, patch: Partial<DayShift>) => setForm((previous) => ({ ...previous, days: { ...previous.days, [day]: { ...previous.days[day], ...patch } },
+    breaks: patch.enabled === false ? previous.breaks.map(item => ({ ...item, days: item.days.filter(d => d !== day) })) : previous.breaks,
+  }));
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (saving) return;
     const code = form.code.trim().toUpperCase();
     if (!form.name.trim() || !code) { showToast('Shift name and code are required', 'error'); return; }
     if (shifts.some((shift) => shift.code.toLowerCase() === code.toLowerCase() && shift.id !== editingId)) { showToast('Shift code must be unique', 'error'); return; }
     if (!DAYS.some((day) => form.days[day].enabled)) { showToast('Select at least one working day', 'error'); return; }
     for (const day of DAYS) {
       const hours = form.days[day];
-      if (hours.enabled && minutes(hours.end) <= minutes(hours.start)) { showToast(`${day}: end time must be later than start time`, 'error'); return; }
+      if (hours.enabled && (!hours.start || !hours.end || minutes(hours.end) <= minutes(hours.start))) { showToast(`${day}: end time must be later than start time`, 'error'); return; }
       const applicable = form.breaks.filter((item) => item.days.includes(day));
       for (const item of applicable) {
-        if (!hours.enabled || minutes(item.start) < minutes(hours.start) || minutes(item.end) > minutes(hours.end) || minutes(item.end) <= minutes(item.start)) {
+        if (!item.start || !item.end || !hours.enabled || minutes(item.start) < minutes(hours.start) || minutes(item.end) > minutes(hours.end) || minutes(item.end) <= minutes(item.start)) {
           showToast(`${item.name || 'Break'} must fall within the ${day} shift`, 'error'); return;
         }
       }
@@ -106,6 +111,7 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
       })),
     };
 
+    setSaving(true);
     try {
       if (editingId) {
         const res = await evaluatorsApi.updateShift(editingId, payload);
@@ -116,12 +122,17 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
         const res = await evaluatorsApi.createShift(payload);
         const mapped = workingShiftToMasterRecord(res.shift);
         setShifts((previous) => [mapped, ...previous]);
+        setSearch('');
+        setMarketFilter('All');
+        setStatusFilter('All');
         showToast('Shift created in Main Admin Shift Master', 'success');
       }
-      window.dispatchEvent(new Event('sylvaeval-shifts-updated'));
+
       setDialog('closed');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save shift', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -170,7 +181,7 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
       </Table>
     </TableContainer>
 
-    <Dialog open={dialog !== 'closed'} onClose={() => setDialog('closed')} fullWidth maxWidth="md" slotProps={{ paper: { sx: { borderRadius: 2 } } }}>
+    <Dialog open={dialog !== 'closed'} onClose={() => !saving && setDialog('closed')} fullWidth maxWidth="md" slotProps={{ paper: { sx: { borderRadius: 2 } } }}>
       <form onSubmit={save}>
         <DialogTitle sx={{ fontWeight: 700 }}>{readOnly ? 'View Shift' : editingId ? 'Edit Shift' : 'Add Shift'}</DialogTitle>
         <DialogContent dividers sx={{ maxHeight: '72vh', overflowY: 'auto' }}>
@@ -182,7 +193,8 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
               {(['Domestic', 'US', 'UK'] as MarketType[]).map((market) => <MenuItem key={market} value={market}>{market}</MenuItem>)}
             </TextField>
             <TextField select label="Time Zone" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} disabled={readOnly}>
-              {ALL_TIMEZONES.map((zone) => <MenuItem key={zone.iana} value={zone.iana}>{zone.label}</MenuItem>)}
+              {form.timezone && !zones.some(z => z.iana === form.timezone) && <MenuItem value={form.timezone}>{form.timezone}</MenuItem>}
+              {zones.map((zone) => <MenuItem key={zone.iana} value={zone.iana}>{zone.label}</MenuItem>)}
             </TextField>
           </Box>
 
@@ -221,7 +233,7 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
           <Typography variant="subtitle2" sx={{ fontWeight: 700, mt: 3, mb: 1 }}>Shift Status</Typography>
           <FormControlLabel control={<Checkbox checked={form.active} disabled={readOnly} onChange={(e) => setForm({ ...form, active: e.target.checked })} />} label={form.active ? 'Active' : 'Inactive'} />
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}><Button onClick={() => setDialog('closed')}>{readOnly ? 'Close' : 'Cancel'}</Button>{!readOnly && <Button type="submit" variant="contained" startIcon={<SaveOutlinedIcon fontSize="small" />}>Save Shift</Button>}</DialogActions>
+        <DialogActions sx={{ px: 3, py: 2 }}><Button disabled={saving} onClick={() => setDialog('closed')}>{readOnly ? 'Close' : 'Cancel'}</Button>{!readOnly && <Button type="submit" disabled={saving} variant="contained" startIcon={<SaveOutlinedIcon fontSize="small" />}>{saving ? 'Saving...' : 'Save Shift'}</Button>}</DialogActions>
       </form>
     </Dialog>
     <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)}>
@@ -231,7 +243,7 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
         try {
           await evaluatorsApi.deleteShift(deleteTarget.id);
           setShifts((previous) => previous.filter((shift) => shift.id !== deleteTarget.id));
-          window.dispatchEvent(new Event('sylvaeval-shifts-updated'));
+
           showToast('Shift deleted', 'success');
           setDeleteTarget(null);
         } catch (err) {

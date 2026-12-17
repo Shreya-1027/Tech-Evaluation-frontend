@@ -4,10 +4,11 @@ import { getStatusVisual } from '../utils/formatters';
 
 interface StatusBadgeProps {
   status: string;
+  label?: string;
   size?: 'sm' | 'md';
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'sm' }) => {
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label = status, size = 'sm' }) => {
   const vis = getStatusVisual(status);
   return (
     <Box
@@ -44,7 +45,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'sm' })
           lineHeight: 1.2,
         }}
       >
-        {status}
+        {label}
       </Typography>
     </Box>
   );

@@ -596,10 +596,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                 lineHeight: 1.2,
               }}
             >
-              Dashboard
-            </Typography>
-            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mt: 0.5, maxWidth: 460 }}>
-              Focus on assignments, reviews, and evaluator availability.
+              Technical Evaluator Admin Dashboard
             </Typography>
           </Box>
           <Tooltip title="Refresh dashboard">
@@ -709,24 +706,6 @@ export const EvaluatorAdminDashboard: React.FC = () => {
               ? ` · ${clientOptions.find((c) => c.id === clientFilter)?.name || 'Selected client'}`
               : ''}
           </Typography>
-
-          {filtersDirty && (
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<RestartAltOutlinedIcon />}
-              onClick={resetFilters}
-              sx={{
-                textTransform: 'none',
-                fontWeight: 700,
-                borderRadius: '10px',
-                borderColor: 'var(--color-border-subtle)',
-                ml: { xs: 0, sm: 'auto' },
-              }}
-            >
-              Reset
-            </Button>
-          )}
         </Paper>
 
         {/* KPI Summary */}

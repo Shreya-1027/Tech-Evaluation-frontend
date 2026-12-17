@@ -40,11 +40,12 @@ import {
 } from '../../utils/markets';
 
 export const UserManagementPage: React.FC = () => {
-  const { users, departments, auditLogs, addUser, updateUser } = useAppState();
+  const { users, teams, zones, auditLogs, addUser, updateUser } = useAppState();
   const { showToast } = useToast();
 
   const navigate = useNavigate();
-  const { hasPermission } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
+  const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const editable = hasPermission('User Management', 'edit');
   const [roleFilter, setRoleFilter] = useState('All');
 
@@ -56,7 +57,8 @@ export const UserManagementPage: React.FC = () => {
   const [username, setUsername] = useState('');
   const [role, setRole] = useState<UserRole>(UserRole.RECRUITER);
   const [phone, setPhone] = useState('');
-  const [assignedDepts, setAssignedDepts] = useState<string[]>(['Backend Engineering']);
+  const [userZone, setUserZone] = useState('');
+  const [assignedTeams, setAssignedTeams] = useState<string[]>([]);
   const [assignedClients, setAssignedClients] = useState<string[]>([]);
   const [assignedMarkets, setAssignedMarkets] = useState<MarketType[]>(['Domestic']);
 
@@ -70,12 +72,13 @@ export const UserManagementPage: React.FC = () => {
 
   const openAddModal = () => {
     setEditingUser(null);
+    setUserZone('');
     setName('');
     setEmail('');
     setUsername('');
     setRole(UserRole.RECRUITER);
     setPhone('+91 98000 12345');
-    setAssignedDepts(['Backend Engineering']);
+    setAssignedTeams([]);
     setAssignedClients([]);
     setAssignedMarkets(['Domestic']);
     setUserModalOpen(true);
@@ -83,12 +86,13 @@ export const UserManagementPage: React.FC = () => {
 
   const openEditModal = (u: User) => {
     setEditingUser(u);
+    setUserZone(u.timezone);
     setName(u.name);
     setEmail(u.email);
     setUsername(u.username);
     setRole(u.role);
     setPhone(u.phone);
-    setAssignedDepts(u.assignedDepartments);
+    setAssignedTeams(u.assignedTeams);
     setAssignedClients(u.assignedClients);
     setAssignedMarkets(u.assignedMarkets);
     setUserModalOpen(true);
@@ -114,7 +118,8 @@ export const UserManagementPage: React.FC = () => {
           name: name.trim(),
           email: email.trim(),
           phone,
-          assignedDepartments: assignedDepts,
+          timezone: userZone || editingUser.timezone,
+          assignedTeams,
           assignedClients,
           assignedMarkets,
         });
@@ -128,13 +133,13 @@ export const UserManagementPage: React.FC = () => {
           active: true,
           avatarInitials: initials,
           phone,
-          timezone: assignedMarkets.includes('US')
+          timezone: userZone || (assignedMarkets.includes('US')
             ? 'America/New_York'
             : assignedMarkets.includes('UK')
             ? 'Europe/London'
-            : 'Asia/Kolkata',
-          assignedDepartments: assignedDepts,
-          assignedTeams: ['Core Team'],
+            : 'Asia/Kolkata'),
+          assignedDepartments: [],
+          assignedTeams,
           assignedClients,
           assignedMarkets,
           mfaEnabled: role === UserRole.MAIN_ADMIN || role === UserRole.FINANCE_AUDITOR,
@@ -195,15 +200,15 @@ export const UserManagementPage: React.FC = () => {
             Markets: {formatMarketScopes(r.assignedMarkets)}
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-            {r.assignedDepartments.slice(0, 2).join(', ')}
-            {r.assignedDepartments.length > 2 ? ` +${r.assignedDepartments.length - 2}` : ''}
+            Teams: {r.assignedTeams.slice(0, 2).join(', ')}
+            {r.assignedTeams.length > 2 ? ` +${r.assignedTeams.length - 2}` : ''}
           </Typography>
         </Box>
       ),
     },
     {
       id: 'status',
-      label: 'Active',
+      label: isMainAdmin ? 'Status' : 'Active',
       render: (r) => (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Switch disabled={!editable || r.role === UserRole.MAIN_ADMIN}
@@ -215,7 +220,10 @@ export const UserManagementPage: React.FC = () => {
               `${r.name} ${r.active ? 'deactivated' : 'activated'}`
             )}
           />
-          <StatusBadge status={r.active ? 'Approved' : 'Cancelled'} />
+          <StatusBadge
+            status={r.active ? 'Approved' : 'Cancelled'}
+            label={isMainAdmin ? (r.active ? 'Active' : 'Inactive') : undefined}
+          />
         </Box>
       ),
     },
@@ -223,28 +231,32 @@ export const UserManagementPage: React.FC = () => {
       id: 'actions',
       label: 'Actions',
       align: 'right',
-      minWidth: 240,
+      minWidth: isMainAdmin ? 96 : 240,
       render: (r) => (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.75 }}>
           <Button size="small" variant="outlined" disabled={!editable} onClick={() => openEditModal(r)}>
             Edit
           </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            startIcon={<SecurityOutlinedIcon fontSize="small" />}
-            onClick={() => navigate('/settings?tab=access&view=permissions&user=' + encodeURIComponent(r.id))}
-          >
-            Matrix
-          </Button>
-          <Button
-            size="small"
-            variant="text"
-            startIcon={<HistoryOutlinedIcon fontSize="small" />}
-            onClick={() => setActivityTarget(r)}
-          >
-            Activity
-          </Button>
+          {!isMainAdmin && (
+            <>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<SecurityOutlinedIcon fontSize="small" />}
+                onClick={() => navigate('/settings?tab=access&view=permissions&user=' + encodeURIComponent(r.id))}
+              >
+                Matrix
+              </Button>
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<HistoryOutlinedIcon fontSize="small" />}
+                onClick={() => setActivityTarget(r)}
+              >
+                Activity
+              </Button>
+            </>
+          )}
         </Box>
       ),
     },
@@ -258,7 +270,9 @@ export const UserManagementPage: React.FC = () => {
             User & Permission Management
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            Manage role assignments, department/client/market scope restrictions, and module permission matrices
+            {isMainAdmin
+              ? 'Manage users, roles, and access by team, client, and market.'
+              : 'Manage role assignments, team/client/market scope restrictions, and module permission matrices'}
           </Typography>
         </Box>
         <Button variant="contained" startIcon={<AddIcon />} disabled={!hasPermission('User Management', 'create')} onClick={openAddModal}>
@@ -328,15 +342,20 @@ export const UserManagementPage: React.FC = () => {
                 <MenuItem key={m} value={m}>{m}</MenuItem>
               ))}
             </TextField>
+            <TextField select label="Time Zone" value={userZone} onChange={e => setUserZone(e.target.value)}>
+              {!editingUser && <MenuItem value="">Use market default</MenuItem>}
+              {userZone && !zones.some(z => z.iana === userZone) && <MenuItem value={userZone}>{userZone}</MenuItem>}
+              {zones.map(z => <MenuItem key={z.iana} value={z.iana}>{z.label}</MenuItem>)}
+            </TextField>
             <TextField
               select
               slotProps={{ select: { multiple: true } }}
-              label="Assigned Departments"
-              value={assignedDepts}
-              onChange={(e) => setAssignedDepts(e.target.value as unknown as string[])}
+              label="Assigned Teams"
+              value={assignedTeams}
+              onChange={(e) => setAssignedTeams(e.target.value as unknown as string[])}
             >
-              {departments.map((d) => (
-                <MenuItem key={d.id} value={d.name}>{d.name}</MenuItem>
+              {[...new Set([...teams, ...assignedTeams])].map((team) => (
+                <MenuItem key={team} value={team}>{team}</MenuItem>
               ))}
             </TextField>
           </DialogContent>

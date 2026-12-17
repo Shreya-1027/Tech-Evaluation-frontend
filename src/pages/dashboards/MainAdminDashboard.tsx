@@ -1,13 +1,16 @@
+import { ChartFrame } from '../../components/ChartFrame';
 import { useAuth } from '../../context/AuthContext';
 import { canAccessRoute, routePermissions } from '../../routes/routePermissions';
 import React, { useMemo, useState } from 'react';
 import {
   Box,
+  Button,
   Divider,
   MenuItem,
   Paper,
   TextField,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutlineOutlined';
 import SupervisorAccountOutlinedIcon from '@mui/icons-material/SupervisorAccountOutlined';
@@ -24,7 +27,6 @@ import {
   Legend,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip as RechartsTooltip,
   XAxis,
   YAxis,
@@ -36,18 +38,38 @@ import { StatCard } from '../../components/StatCard';
 import { PageTransition } from '../../components/PageTransition';
 import { CurrencyType, UserRole } from '../../types';
 
+const requestDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
 export const MainAdminDashboard: React.FC = () => {
   const {
     users,
     candidates,
     evaluators,
-    evaluations,
+    evaluations: allEvaluations,
     billingRecords,
   } = useAppState();
   const { tokens } = useAppTheme();
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const [billingCurrencyView, setBillingCurrencyView] = useState<CurrencyType>('INR');
+  const shortScreen = useMediaQuery('(max-height: 570px), (max-width: 599px) and (max-height: 700px)');
+  const [selection, setSelection] = useState('summary');
+  const panel = !shortScreen && selection === 'summary' ? 'requests' : selection;
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const invalidRange = Boolean(from && to && from > to);
+  const filtered = Boolean(from || to) && !invalidRange;
+  const evaluations = useMemo(() => {
+    if (!filtered) return allEvaluations;
+    return allEvaluations.filter(({ requestedAt }) => {
+      const timestamp = Date.parse(requestedAt);
+      if (!Number.isFinite(timestamp)) return false;
+      const day = requestDay.format(timestamp);
+      return (!from || day >= from) && (!to || day <= to);
+    });
+  }, [allEvaluations, filtered, from, to]);
 
   const tooltipStyle = {
     backgroundColor: tokens.glassOverlayBg,
@@ -55,7 +77,7 @@ export const MainAdminDashboard: React.FC = () => {
     border: `1px solid ${tokens.glassBorder}`,
     borderRadius: '10px',
     color: tokens.textPrimary,
-    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.2)',
+    boxShadow: tokens.glassShadow,
   };
 
   const recruiterCount = users.filter((u) => u.role === UserRole.RECRUITER).length;
@@ -64,14 +86,16 @@ export const MainAdminDashboard: React.FC = () => {
   const monthlyTrendData = useMemo(() => {
     const counts = new Map<string, number>();
     evaluations.forEach(({ requestedAt }) => {
-      const month = requestedAt.slice(0, 7);
+      const timestamp = Date.parse(requestedAt);
+      if (!Number.isFinite(timestamp)) return;
+      const month = requestDay.format(timestamp).slice(0, 7);
       counts.set(month, (counts.get(month) ?? 0) + 1);
     });
     return [...counts.entries()]
       .sort(([first], [second]) => first.localeCompare(second))
-      .slice(-6)
+      .slice(filtered ? 0 : -6)
       .map(([month, count]) => ({ month, count }));
-  }, [evaluations]);
+  }, [evaluations, filtered]);
 
   const statusDistData = useMemo(() => {
     const groups: Record<string, number> = {
@@ -106,15 +130,13 @@ export const MainAdminDashboard: React.FC = () => {
     return Object.entries(map).map(([market, count]) => ({ market, count }));
   }, [evaluations]);
 
-  const departmentData = useMemo(() => {
-    const map: Record<string, number> = {};
+  const teamData = useMemo(() => {
+    const map = new Map<string, number>();
     evaluations.forEach((ev) => {
-      map[ev.department] = (map[ev.department] || 0) + 1;
+      const team = ev.team || 'Unassigned';
+      map.set(team, (map.get(team) ?? 0) + 1);
     });
-    return Object.entries(map).map(([department, count]) => ({
-      department: department.replace(' & ', '/').replace(' Engineering', ''),
-      count,
-    }));
+    return [...map].map(([team, count]) => ({ team, count }));
   }, [evaluations]);
 
   const evaluatorWorkloadData = evaluators.slice(0, 6).map((e) => ({
@@ -127,16 +149,18 @@ export const MainAdminDashboard: React.FC = () => {
     const totals = new Map<string, number>();
     billingRecords.forEach(({ billingMonth, currency, totalPayable }) => {
       if (currency !== billingCurrencyView) return;
+      if (filtered && ((from && billingMonth < from.slice(0, 7)) || (to && billingMonth > to.slice(0, 7)))) return;
       totals.set(billingMonth, (totals.get(billingMonth) ?? 0) + totalPayable);
     });
     return [...totals.entries()]
       .sort(([first], [second]) => first.localeCompare(second))
       .map(([month, amount]) => ({ month, amount }));
-  }, [billingCurrencyView, billingRecords]);
+  }, [billingCurrencyView, billingRecords, filtered, from, to]);
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
+      <Box className="admin-overview" data-panel={panel}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2 }}>
         <Box>
           <Typography variant="h4" component="h1" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
             Executive Operations Dashboard
@@ -145,25 +169,33 @@ export const MainAdminDashboard: React.FC = () => {
             Evaluation activity, evaluator capacity, and billing across Domestic and US/UK markets
           </Typography>
         </Box>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, alignItems: 'center', maxWidth: '100%' }}>
+          <TextField type="date" size="small" label="From" value={from}
+            onChange={event => setFrom(event.target.value)}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: to || undefined } }}
+            sx={{ flex: '1 1 160px' }} />
+          <TextField type="date" size="small" label="To" value={to} error={invalidRange}
+            onChange={event => setTo(event.target.value)}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: from || undefined } }}
+            sx={{ flex: '1 1 160px' }} />
+          <Button disabled={!from && !to} onClick={() => { setFrom(''); setTo(''); }}>Reset</Button>
+        </Box>
+        {(filtered || invalidRange) && (
+          <Typography role="status" variant="body2" color={invalidRange ? 'error' : 'text.secondary'} sx={{ width: '100%' }}>
+            {invalidRange
+              ? 'End date must be on or after the start date. Showing all dates.'
+              : `${evaluations.length} evaluation requests by request date (IST). Staffing and workload show current figures. Billing includes full months.`}
+          </Typography>
+        )}
       </Box>
 
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: {
-            xs: '1fr',
-            sm: 'repeat(2, 1fr)',
-            lg: 'repeat(5, 1fr)',
-          },
-          gap: 2,
-          mb: 3,
-        }}
-      >
+      <Box className="metric-grid metrics-5">
         <StatCard
-          label="Total Candidates"
-          value={candidates.length}
-          helper="Across 6 active clients"
+          label={filtered ? 'Candidates with Requests' : 'Total Candidates'}
+          value={filtered ? new Set(evaluations.map(e => e.candidateId)).size : candidates.length}
+          helper={filtered ? 'Unique candidates in range' : 'Across 6 active clients'}
           icon={<BadgeOutlinedIcon fontSize="small" />}
+          accentTone="pink"
           onClick={() => navigate('/candidates')}
         />
         <StatCard
@@ -192,108 +224,135 @@ export const MainAdminDashboard: React.FC = () => {
           value={scheduledEvals}
           helper="Confirmed slots"
           icon={<CalendarMonthOutlinedIcon fontSize="small" />}
+          accentTone="info"
         />
       </Box>
 
+      <TextField className="panel-picker" select size="small" label="Dashboard view" value={panel}
+        onChange={event => setSelection(event.target.value)}>
+        {shortScreen && <MenuItem value="summary">Key metrics</MenuItem>}
+        <MenuItem value="requests">Monthly Evaluation Requests</MenuItem>
+        <MenuItem value="status">Evaluation Status Distribution</MenuItem>
+        <MenuItem value="teams">Evaluations by Team and Market</MenuItem>
+        <MenuItem value="workload">Evaluator Workload vs. Capacity</MenuItem>
+        <MenuItem value="billing">Monthly Billing Trends</MenuItem>
+      </TextField>
+
       {/* Interactive Charts Row 1 */}
-      <Box
+      <Box className="chart-row"
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' },
-          gap: 2.5,
-          mb: 2.5,
+          gridTemplateColumns: { xs: '1fr', lg: monthlyTrendData.length === 1 ? '1fr 1.5fr' : '1.4fr 1fr' },
+          gap: 2,
+          mb: 2,
         }}
       >
-        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Paper className="panel-requests" sx={{ p: 2, minWidth: 0, border: '1px solid var(--color-glass-border)', borderRadius: '18px' }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
             Monthly Evaluation Requests
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mb: 2 }}>
             Request volume by month
           </Typography>
-          <Box sx={{ height: 260 }}>
-            <ResponsiveContainer width="100%" height="100%">
+          {monthlyTrendData.length === 1 ? (
+            <Box className="month-summary" sx={{ p: 2.5, borderRadius: '14px', background: tokens.primarySoftBg }}>
+              <Typography variant="subtitle2" color="text.secondary">
+                {new Date(monthlyTrendData[0].month + '-01T00:00:00').toLocaleDateString('en', { month: 'long', year: 'numeric' })}
+              </Typography>
+              <Typography sx={{ fontSize: '2.5rem', fontWeight: 750, color: tokens.primary }}>
+                {monthlyTrendData[0].count.toLocaleString()}
+              </Typography>
+              <Typography variant="body2">Evaluation requests</Typography>
+            </Box>
+          ) : (
+            <ChartFrame fill count={monthlyTrendData.length}>
               <AreaChart data={monthlyTrendData}>
-                <CartesianGrid strokeDasharray="3 3" stroke={tokens.border} />
-                <XAxis dataKey="month" stroke={tokens.textSecondary} fontSize={12} />
-                <YAxis stroke={tokens.textSecondary} fontSize={12} />
+                <CartesianGrid vertical={false} strokeDasharray="3 5" stroke={tokens.border} />
+                <XAxis tickLine={false} minTickGap={12} dataKey="month" stroke={tokens.textSecondary} fontSize={12} />
+                <YAxis width="auto" tickLine={false} axisLine={false} stroke={tokens.textSecondary} fontSize={12} />
                 <RechartsTooltip contentStyle={tooltipStyle} />
-                <Legend />
+                <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
                 <Area
                   type="monotone"
                   dataKey="count"
                   name="Requests"
                   stroke={tokens.primary}
                   fill={tokens.secondary}
-                  fillOpacity={0.38}
+                  fillOpacity={0.18}
                   strokeWidth={2}
                 />
               </AreaChart>
-            </ResponsiveContainer>
-          </Box>
+            </ChartFrame>
+          )}
         </Paper>
 
-        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Paper className="panel-status" sx={{ p: 2, minWidth: 0, border: '1px solid var(--color-glass-border)', borderRadius: '18px' }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
             Evaluation Status Distribution
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mb: 2 }}>
             Active lifecycle stage breakdown
           </Typography>
-          <Box sx={{ height: 260 }}>
-            <ResponsiveContainer width="100%" height="100%">
+          <Box className="status-breakdown" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'minmax(125px, 1fr) 1.3fr' }, alignItems: 'center', gap: 1 }}>
+            <ChartFrame fill count={evaluations.length} height={160}>
               <PieChart>
-                <Pie
-                  data={statusDistData}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="45%"
-                  innerRadius={52}
-                  outerRadius={82}
-                  paddingAngle={2}
-                >
-                  {statusDistData.map((_, idx) => (
-                    <Cell key={idx} fill={tokens.chartPalette[idx % tokens.chartPalette.length]} />
+                <Pie data={statusDistData} dataKey="value" nameKey="name" isAnimationActive={false}
+                  innerRadius="64%" outerRadius="94%" cornerRadius={4} stroke="none" paddingAngle={2}>
+                  {statusDistData.map(({ name }, index) => (
+                    <Cell key={name} fill={tokens.chartPalette[index]} />
                   ))}
                 </Pie>
                 <RechartsTooltip contentStyle={tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
+            <Box>
+              {statusDistData.map(({ name, value }, index) => (
+                <Box key={name} sx={{ display: 'flex', gap: 1, alignItems: 'center', py: 0.5 }}>
+                  <Box sx={{ width: 9, height: 9, borderRadius: '50%', flexShrink: 0, bgcolor: tokens.chartPalette[index] }} />
+                  <Typography variant="caption" sx={{ flex: 1 }}>{name}</Typography>
+                  <Typography variant="subtitle2" className="tabular-nums">{value}</Typography>
+                </Box>
+              ))}
+            </Box>
           </Box>
         </Paper>
       </Box>
 
       {/* Interactive Charts Row 2 */}
-      <Box
+      <Box className="chart-row"
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', md: '1fr 1fr', xl: 'repeat(3, 1fr)' },
-          gap: 2.5,
-          mb: 3,
+          gridTemplateColumns: 'minmax(0, 1fr)',
+          '@container (min-width: 680px)': {
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            '& > :last-child': { gridColumn: '1 / -1' },
+          },
+          '@container (min-width: 1080px)': {
+            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+            '& > :last-child': { gridColumn: 'auto' },
+          },
+          gap: 2,
+          mb: 2,
         }}
       >
-        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Paper className="panel-teams" sx={{ p: 2, minWidth: 0, border: '1px solid var(--color-glass-border)', borderRadius: '18px' }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
-            Market-wise & Department Evaluations
+            Evaluations by Team and Market
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mb: 2 }}>
-            Volume by region and engineering practice
+            Volume by team and region
           </Typography>
-          <Box sx={{ height: 220 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={departmentData}>
-                <CartesianGrid strokeDasharray="3 3" stroke={tokens.border} />
-                <XAxis dataKey="department" stroke={tokens.textSecondary} fontSize={11} />
-                <YAxis stroke={tokens.textSecondary} fontSize={11} />
-                <RechartsTooltip contentStyle={tooltipStyle} />
-                <Bar dataKey="count" name="Evaluations" fill={tokens.primary} radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </Box>
+          <ChartFrame fill count={teamData.length} height={164}>
+            <BarChart data={teamData}>
+              <CartesianGrid vertical={false} strokeDasharray="3 5" stroke={tokens.border} />
+              <XAxis tickLine={false} minTickGap={12} dataKey="team" stroke={tokens.textSecondary} fontSize={11} />
+              <YAxis width="auto" tickLine={false} axisLine={false} stroke={tokens.textSecondary} fontSize={11} />
+              <RechartsTooltip contentStyle={tooltipStyle} />
+              <Bar isAnimationActive={false} dataKey="count" name="Evaluations" fill={tokens.primary} maxBarSize={42} radius={[7, 7, 0, 0]} />
+            </BarChart>
+          </ChartFrame>
           <Divider sx={{ my: 1.5 }} />
-          <Box sx={{ display: 'flex', justifyContent: 'space-around' }}>
+          <Box className="market-summary" sx={{ display: 'flex', justifyContent: 'space-around' }}>
             {marketData.map((m) => (
               <Box key={m.market} sx={{ textAlign: 'center' }}>
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>{m.market}</Typography>
@@ -305,29 +364,27 @@ export const MainAdminDashboard: React.FC = () => {
           </Box>
         </Paper>
 
-        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Paper className="panel-workload" sx={{ p: 2, minWidth: 0, border: '1px solid var(--color-glass-border)', borderRadius: '18px' }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
             Evaluator Workload vs. Capacity
           </Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mb: 2 }}>
             Weekly assigned slots compared to max cap
           </Typography>
-          <Box sx={{ height: 245 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={evaluatorWorkloadData}>
-                <CartesianGrid strokeDasharray="3 3" stroke={tokens.border} />
-                <XAxis dataKey="name" stroke={tokens.textSecondary} fontSize={11} />
-                <YAxis stroke={tokens.textSecondary} fontSize={11} />
-                <RechartsTooltip contentStyle={tooltipStyle} />
-                <Legend />
-                <Bar dataKey="assigned" name="Assigned" fill={tokens.primary} radius={[4, 4, 0, 0]} />
-                <Bar dataKey="capacity" name="Weekly Cap" fill={tokens.secondary} radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </Box>
+          <ChartFrame fill count={evaluatorWorkloadData.length} height={210}>
+            <BarChart data={evaluatorWorkloadData}>
+              <CartesianGrid vertical={false} strokeDasharray="3 5" stroke={tokens.border} />
+              <XAxis tickLine={false} minTickGap={12} dataKey="name" stroke={tokens.textSecondary} fontSize={11} />
+              <YAxis width="auto" tickLine={false} axisLine={false} stroke={tokens.textSecondary} fontSize={11} />
+              <RechartsTooltip contentStyle={tooltipStyle} />
+              <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+              <Bar isAnimationActive={false} dataKey="assigned" name="Assigned" fill={tokens.primary} maxBarSize={42} radius={[7, 7, 0, 0]} />
+              <Bar isAnimationActive={false} dataKey="capacity" name="Weekly Cap" fill={tokens.secondary} maxBarSize={42} radius={[7, 7, 0, 0]} />
+            </BarChart>
+          </ChartFrame>
         </Paper>
 
-        <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
+        <Paper className="panel-billing" sx={{ p: 2, minWidth: 0, border: '1px solid var(--color-glass-border)', borderRadius: '18px' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
             <Box>
               <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
@@ -349,20 +406,19 @@ export const MainAdminDashboard: React.FC = () => {
               <MenuItem value="GBP">GBP</MenuItem>
             </TextField>
           </Box>
-          <Box sx={{ height: 235 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={billingTrend}>
-                <CartesianGrid strokeDasharray="3 3" stroke={tokens.border} />
-                <XAxis dataKey="month" stroke={tokens.textSecondary} fontSize={11} />
-                <YAxis stroke={tokens.textSecondary} fontSize={11} />
-                <RechartsTooltip contentStyle={tooltipStyle} />
-                <Bar dataKey="amount" name={`Payable (${billingCurrencyView})`} fill={tokens.success} radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </Box>
+          <ChartFrame fill count={billingTrend.length} height={210}>
+            <BarChart data={billingTrend}>
+              <CartesianGrid vertical={false} strokeDasharray="3 5" stroke={tokens.border} />
+              <XAxis tickLine={false} minTickGap={12} dataKey="month" stroke={tokens.textSecondary} fontSize={11} />
+              <YAxis width="auto" tickLine={false} axisLine={false} stroke={tokens.textSecondary} fontSize={11} />
+              <RechartsTooltip contentStyle={tooltipStyle} />
+              <Bar isAnimationActive={false} dataKey="amount" name={`Payable (${billingCurrencyView})`} fill={tokens.success} maxBarSize={42} radius={[7, 7, 0, 0]} />
+            </BarChart>
+          </ChartFrame>
         </Paper>
       </Box>
 
+      </Box>
     </PageTransition>
   );
 };

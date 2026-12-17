@@ -281,7 +281,7 @@ export const BillingManagementPage: React.FC<BillingManagementPageProps> = ({
       </Box>
 
       {/* Currency-Separated KPI Cards */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 2, mb: 3 }}>
+      <Box className="metric-grid metrics-3">
         <StatCard
           label="Filtered Domestic Total (INR)"
           value={formatCurrency(inrTotal, 'INR')}

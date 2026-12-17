@@ -49,6 +49,7 @@ export const EvaluationRequestsPage: React.FC = () => {
   const { currentUser } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const routeLocation = useLocation();
   const selectedAvailability = (routeLocation.state as { selectedAvailability?: { evaluatorId: string; evaluatorName: string; date: string; startTime: string; endTime: string; timezone: string; startIso: string; endIso: string } } | null)?.selectedAvailability;
@@ -149,7 +150,9 @@ export const EvaluationRequestsPage: React.FC = () => {
     return evaluations.filter((ev) => {
       if (
         currentUser?.role === UserRole.EVALUATOR_ADMIN &&
-        (!currentUser.assignedDepartments.includes(ev.department) ||
+        ((currentUser.assignedDepartments.length
+          ? !currentUser.assignedDepartments.includes(ev.department)
+          : !currentUser.assignedTeams.includes(ev.team)) ||
           !currentUser.assignedMarkets.includes(ev.market))
       ) {
         return false;
@@ -252,10 +255,10 @@ export const EvaluationRequestsPage: React.FC = () => {
     },
     {
       id: 'dept',
-      label: 'Department & Client',
+      label: isMainAdmin ? 'Team & Client' : 'Department & Client',
       render: (r) => (
         <Box>
-          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>{r.department}</Typography>
+          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>{isMainAdmin ? r.team || 'Unassigned' : r.department}</Typography>
           <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}><ClientName name={r.clientName} /> · {r.market}</Typography>
         </Box>
       ),
@@ -432,7 +435,7 @@ export const EvaluationRequestsPage: React.FC = () => {
               <TextField label="Candidate Email" value={selectedCandidate.email} type="email" required slotProps={{ input: { readOnly: true } }} />
               <TextField label="Client Name" value={selectedCandidate.clientName} slotProps={{ input: { readOnly: true, startAdornment: <ClientName name={selectedCandidate.clientName} showName={false} /> } }} />
               <TextField label="Role / Applied Position" value={selectedCandidate.appliedPosition} slotProps={{ input: { readOnly: true } }} />
-              <TextField label="Department" value={selectedCandidate.department} slotProps={{ input: { readOnly: true } }} />
+              <TextField label={isMainAdmin ? "Team" : "Department"} value={isMainAdmin ? selectedCandidate.team : selectedCandidate.department} slotProps={{ input: { readOnly: true } }} />
               <TextField label="Work Location" value={location || selectedCandidate.location} onChange={(e) => setLocation(e.target.value)} />
               <TextField label="Market" value={selectedCandidate.market} slotProps={{ input: { readOnly: true } }} />
               <TextField label="Evaluation Date" type="date" value={evaluationDate} onChange={(e) => { setEvaluationDate(e.target.value); setEvaluationTime(''); }} slotProps={{ htmlInput: { min: minEvaluationDate }, inputLabel: { shrink: true }, input: { readOnly: Boolean(selectedAvailability) } }} />

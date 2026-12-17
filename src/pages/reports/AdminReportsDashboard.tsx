@@ -825,11 +825,11 @@ export const AdminReportsDashboard: React.FC = () => {
               <Box sx={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                   <thead>
-                    <tr>{Object.keys(selectedReport.rows[0] || {}).map((key) => <th key={key} style={{ border: '1px solid #ddd', padding: 8, textAlign: 'left' }}>{key}</th>)}</tr>
+                    <tr>{Object.keys(selectedReport.rows[0] || {}).map((key) => <th key={key} style={{ border: '1px solid var(--color-border)', padding: 8, textAlign: 'left', background: 'var(--color-primary-soft-bg)', color: 'var(--color-primary)' }}>{key}</th>)}</tr>
                   </thead>
                   <tbody>
                     {selectedReport.rows.map((row, index) => (
-                      <tr key={index}>{Object.values(row).map((value, cellIndex) => <td key={cellIndex} style={{ border: '1px solid #ddd', padding: 8 }}>{String(value ?? '')}</td>)}</tr>
+                      <tr key={index}>{Object.values(row).map((value, cellIndex) => <td key={cellIndex} style={{ border: '1px solid var(--color-border)', padding: 8 }}>{String(value ?? '')}</td>)}</tr>
                     ))}
                   </tbody>
                 </table>

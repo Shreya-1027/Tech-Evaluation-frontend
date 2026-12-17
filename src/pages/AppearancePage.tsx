@@ -22,27 +22,52 @@ export const AppearancePage: React.FC = () => {
         <Box sx={{ p: { xs: 2, sm: 3 } }}>
           <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>Theme</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Choose a color palette. Changes apply immediately.</Typography>
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.25 }}>
+          <Box sx={{
+            display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)',
+            '@container (min-width: 640px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+            '@container (min-width: 1020px)': { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' },
+          }}>
             {presets.map((preset) => {
               const selected = preset.id === presetId;
+              const colors = preset[mode];
               return (
                 <ButtonBase key={preset.id} onClick={() => setPresetId(preset.id)} aria-pressed={selected}
                   sx={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', textAlign: 'left',
-                    gap: 1.5, p: 1.5, border: 1, borderColor: selected ? 'primary.main' : 'divider',
-                    borderRadius: 2, bgcolor: selected ? 'var(--color-primary-soft-bg)' : 'background.paper',
-                    '&:hover, &.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+                    flexDirection: 'column', alignItems: 'stretch', textAlign: 'left',
+                    overflow: 'hidden', borderRadius: '16px', border: '1px solid',
+                    borderColor: selected ? colors.primary : colors.border,
+                    backgroundColor: colors.appBg, backgroundImage: colors.appMeshBg,
+                    boxShadow: selected ? `0 0 0 1px ${colors.primary}` : colors.glassShadow,
+                    transition: 'box-shadow 160ms ease, border-color 160ms ease',
+                    '&:hover': { borderColor: colors.primary, boxShadow: colors.shadowHover },
+                    '&.Mui-focusVisible': { outline: '3px solid', outlineColor: colors.primary, outlineOffset: 3 },
                   }}>
-                  <Stack direction="row" sx={{ gap: 1.5, alignItems: "center" }}>
-                    <Stack direction="row" sx={{ gap: 0.5 }} aria-hidden="true">
-                      {preset.swatches.map((swatch, index) => <Box key={index} sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: swatch, border: 1, borderColor: 'divider' }} />)}
+                  <Box aria-hidden="true" sx={{
+                    height: 80, display: 'flex', gap: 1, p: 1.5,
+                    background: `linear-gradient(115deg, ${preset.swatches.join(', ')})`,
+                  }}>
+                    <Stack sx={{ width: '19%', p: 1, gap: .65, borderRadius: '8px', background: colors.sidebarGloss }}>
+                      {[1, .45, .45].map((opacity, i) => (
+                        <Box key={i} sx={{ bgcolor: 'white', height: 4, borderRadius: 2, opacity }} />
+                      ))}
                     </Stack>
-                    <Box>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{preset.name}</Typography>
-                      <Typography variant="caption" color="text.secondary">{preset.subtitle}</Typography>
+                    <Box sx={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: '14px 1fr', gap: .75 }}>
+                      <Box sx={{ gridColumn: '1 / -1', borderRadius: 1, bgcolor: colors.glassHeaderBg }} />
+                      {preset.swatches.map(swatch => (
+                        <Box key={swatch} sx={{ borderRadius: '7px', background: colors.cardGloss, backdropFilter: 'blur(12px)', boxShadow: colors.glassShadow, p: .8 }}>
+                          <Box sx={{ width: '42%', height: 5, borderRadius: 1, bgcolor: swatch }} />
+                          <Box sx={{ width: '76%', height: 3, mt: .75, bgcolor: colors.textSecondary, opacity: .35 }} />
+                        </Box>
+                      ))}
                     </Box>
+                  </Box>
+                  <Stack direction="row" sx={{ flex: 1, p: 1.5, alignItems: 'center', gap: 1, bgcolor: colors.cardBg, backdropFilter: 'blur(16px)' }}>
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700, color: colors.textPrimary }}>{preset.name}</Typography>
+                      <Typography variant="caption" sx={{ color: colors.textSecondary }}>{preset.subtitle}</Typography>
+                    </Box>
+                    {selected && <CheckCircleOutlineIcon sx={{ color: colors.primary }} fontSize="small" />}
                   </Stack>
-                  {selected && <CheckCircleOutlineIcon color="primary" fontSize="small" />}
                 </ButtonBase>
               );
             })}

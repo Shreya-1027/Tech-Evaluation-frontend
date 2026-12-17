@@ -43,7 +43,11 @@ export const AppIntegrationsTab: React.FC = () => {
     setLoading(true);
     setError('');
     try {
-      setIntegrations(await adminApi.getIntegrationsStatus());
+      const status = await adminApi.getIntegrationsStatus();
+      if (!status || !Array.isArray(status.meetingPlatforms)) {
+        throw new Error('Integration status response is invalid.');
+      }
+      setIntegrations(status);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load integration status.';
       setError(message);

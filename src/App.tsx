@@ -1,3 +1,4 @@
+import { MotionConfig } from 'motion/react';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -34,7 +35,7 @@ const ThemedShell: React.FC = () => {
 export default function App() {
   return (
     <AppThemeProvider>
-      <ThemedShell />
+      <MotionConfig reducedMotion="user"><ThemedShell /></MotionConfig>
     </AppThemeProvider>
   );
 }

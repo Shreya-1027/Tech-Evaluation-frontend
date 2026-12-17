@@ -731,9 +731,13 @@ function resolveGet(path: string): unknown {
   }
   if (base === '/admin/integrations/status') {
     return {
-      zoom: { configured: false, status: 'Mock — not connected' },
-      teams: { configured: false, status: 'Mock — not connected' },
-      googleMeet: { configured: false, status: 'Mock — not connected' },
+      meetingPlatforms: ['Zoom', 'Microsoft Teams', 'Google Meet'].map((platform) => ({
+        platform,
+        custom: false,
+        configured: false,
+        disabled: false,
+        requiredScopes: [],
+      })),
       mode: 'frontend-mock',
     };
   }

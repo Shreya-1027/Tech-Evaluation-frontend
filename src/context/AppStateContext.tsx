@@ -1,3 +1,4 @@
+import { ALL_TIMEZONES } from '../utils/formatters';
 import type { PermissionOverride } from '../services/apiClient';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
@@ -58,6 +59,10 @@ interface AppStateContextValue {
   users: User[];
   roles: RoleDefinition[];
   rbacLoadError: string | null;
+  teams: string[];
+  setTeams: React.Dispatch<React.SetStateAction<string[]>>;
+  zones: typeof ALL_TIMEZONES;
+  setZones: React.Dispatch<React.SetStateAction<typeof ALL_TIMEZONES>>;
   departments: Department[];
   clients: ClientOrg[];
   skillsMaster: SkillMasterItem[];
@@ -124,6 +129,7 @@ interface AppStateContextValue {
     reportType: ReportRecord['reportType'];
     evaluationId?: string;
     candidateName?: string;
+    team?: string;
     department: string;
     market: MarketScopeType | 'All';
     clientName: string;
@@ -167,6 +173,8 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 const APP_STATE_STORAGE_PREFIX = 'sylvaeval_account_state_v1_';
 
 type AppStateSnapshot = {
+  teams: string[];
+  zones: typeof ALL_TIMEZONES;
   departments: Department[];
   clients: ClientOrg[];
   skillsMaster: SkillMasterItem[];
@@ -216,6 +224,8 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [roles, setRoles] = useState<RoleDefinition[]>([]);
   const [rbacLoadError, setRbacLoadError] = useState<string | null>(null);
   const [departments, setDepartments] = useState<Department[]>(saved.departments ?? SEED_DEPARTMENTS);
+  const [teams, setTeams] = useState<string[]>(() => saved.teams ?? [...new Set(departments.flatMap(d => d.teams))]);
+  const [zones, setZones] = useState(saved.zones ?? ALL_TIMEZONES);
   const [clients, setClients] = useState<ClientOrg[]>(saved.clients ?? SEED_CLIENTS);
   const [skillsMaster, setSkillsMaster] = useState<SkillMasterItem[]>(saved.skillsMaster ?? SEED_SKILLS_MASTER);
   const [roundsMaster, setRoundsMaster] = useState<EvaluationRoundMaster[]>(saved.roundsMaster ?? SEED_ROUNDS_MASTER);
@@ -266,7 +276,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     if (!currentUser?.id) return;
     const snapshot: AppStateSnapshot = {
-      departments, clients, skillsMaster, roundsMaster, workflowConfig,
+      teams, zones, departments, clients, skillsMaster, roundsMaster, workflowConfig,
       candidates, evaluators, evaluations, availabilitySlots, feedbacks, techEvaluationSheets,
       reports, billingRecords, notifications, auditLogs,
     };
@@ -275,7 +285,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       // Keep the in-memory flow available if browser storage is unavailable.
     }
-  }, [currentUser?.id, departments, clients, skillsMaster, roundsMaster, workflowConfig,
+  }, [currentUser?.id, teams, zones, departments, clients, skillsMaster, roundsMaster, workflowConfig,
     candidates, evaluators, evaluations, availabilitySlots, feedbacks, techEvaluationSheets, reports, billingRecords, notifications, auditLogs]);
 
   const pushAudit = useCallback(
@@ -1283,6 +1293,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       reportType: ReportRecord['reportType'];
       evaluationId?: string;
       candidateName?: string;
+      team?: string;
       department: string;
       market: MarketScopeType | 'All';
       clientName: string;
@@ -1297,6 +1308,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         reportType: payload.reportType,
         evaluationId: payload.evaluationId,
         candidateName: payload.candidateName,
+        team: payload.team,
         department: payload.department,
         market: payload.market,
         clientName: payload.clientName,
@@ -1307,7 +1319,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         version: existingSameTitle + 1,
         fileSize: '—',
         summaryMetrics: [
-          { label: 'Scope', value: `${payload.market} · ${payload.department}` },
+          { label: 'Scope', value: `${payload.market} · ${payload.team || payload.department}` },
           { label: 'Worker', value: 'Queue Initialized' },
         ],
         notes: 'Queued for background PDF & Excel compilation.',
@@ -1800,6 +1812,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         users,
         roles,
         rbacLoadError,
+        teams, setTeams, zones, setZones,
         departments,
         clients,
         skillsMaster,

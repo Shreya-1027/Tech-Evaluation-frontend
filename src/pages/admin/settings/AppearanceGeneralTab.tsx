@@ -13,7 +13,6 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { useAppState } from '../../../context/AppStateContext';
 import { useToast } from '../../../context/ToastContext';
 import { useAppTheme } from '../../../context/ThemeContext';
-import { ALL_TIMEZONES } from '../../../utils/formatters';
 import { ThemeMode, ThemePresetId } from '../../../theme/theme';
 
 interface AppearanceGeneralTabProps {
@@ -21,7 +20,7 @@ interface AppearanceGeneralTabProps {
 }
 
 export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ themeOnly = false }) => {
-  const { workflowConfig, updateWorkflowConfig } = useAppState();
+  const { zones, workflowConfig, updateWorkflowConfig } = useAppState();
   const { showToast } = useToast();
   const { mode, presetId, presets, setMode, setPresetId, tokens } = useAppTheme();
 
@@ -30,12 +29,12 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ them
 
   const handleModeSelect = (nextMode: ThemeMode) => {
     setMode(nextMode);
-    showToast(`Switched to ${nextMode === 'dark' ? 'Dark' : 'Light'} Glass Mode`, 'info');
+    showToast(`Switched to ${nextMode === 'dark' ? 'Dark' : 'Light'} Mode`, 'info');
   };
 
   const handlePresetSelect = (id: ThemePresetId, name: string) => {
     setPresetId(id);
-    showToast(`Applied "${name}" frosted glass theme`, 'success');
+    showToast(`Applied "${name}" theme`, 'success');
   };
 
   const handleSaveGeneral = (e: React.FormEvent) => {
@@ -64,10 +63,10 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ them
     >
       {themeOnly && <Box sx={{ mb: 3 }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.4 }}>
-          Appearance, Mode & Frosted Glass Themes
+          Appearance & Theme
         </Typography>
         <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mb: 2 }}>
-          Switch between Light and Dark glass modes or select a palette. All preferences apply live across every workspace portal.
+          Choose a palette for your workspace and switch between light and dark mode.
         </Typography>
 
         <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-muted)', display: 'block', mb: 1 }}>
@@ -77,17 +76,17 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ them
           {[
             {
               id: 'light' as ThemeMode,
-              title: 'Light Glass Mode',
-              desc: 'Crisp translucent glass with cool blue highlights',
+              title: 'Light Mode',
+              desc: 'Frosted pearl surfaces with dusty rose accents',
               icon: <LightModeOutlinedIcon fontSize="small" />,
-              previewBg: 'linear-gradient(135deg, #FFFFFF 0%, #EAF4FC 100%)',
+              previewBg: 'linear-gradient(135deg, #FFFFFF 0%, #FFEBB8 100%)',
             },
             {
               id: 'dark' as ThemeMode,
-              title: 'Dark Glass Mode',
-              desc: 'Deep twilight glass with luminous sky blue contrast',
+              title: 'Dark Mode',
+              desc: 'Deep plum surfaces with accessible rose contrast',
               icon: <DarkModeOutlinedIcon fontSize="small" />,
-              previewBg: 'linear-gradient(135deg, #111A42 0%, #080B1D 100%)',
+              previewBg: 'linear-gradient(135deg, #46283A 0%, #21141D 100%)',
             },
           ].map((opt) => {
             const selected = mode === opt.id;
@@ -127,7 +126,7 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ them
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: opt.id === 'dark' ? '#F2F6FF' : '#111B3A',
+                      color: opt.id === 'dark' ? '#FFF4F3' : '#3D2433',
                       flexShrink: 0,
                     }}
                   >
@@ -149,7 +148,7 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ them
         </Box>
 
         <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-muted)', display: 'block', mb: 1 }}>
-          Frosted Glass Palettes ({presets.length} Presets)
+          SylvaEval Color Palette
         </Typography>
         <Box
           sx={{
@@ -275,7 +274,8 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ them
               value={defaultTz}
               onChange={(e) => setDefaultTz(e.target.value)}
             >
-              {ALL_TIMEZONES.map((tz) => (
+              {defaultTz && !zones.some(z => z.iana === defaultTz) && <MenuItem value={defaultTz}>{defaultTz}</MenuItem>}
+              {zones.map((tz) => (
                 <MenuItem key={tz.iana} value={tz.iana}>
                   {tz.label}
                 </MenuItem>

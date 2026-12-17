@@ -303,7 +303,7 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
     ['Experience', candidate.requiredExperienceYears ? `${candidate.requiredExperienceYears} years` : '—'],
     ['Current Company', valueOrUnavailable(candidate.currentCompany)],
     ['Applied Position', valueOrUnavailable(candidate.appliedPosition)],
-    ['Department', valueOrUnavailable(candidate.department)],
+    currentUser?.role === UserRole.MAIN_ADMIN ? ['Team', valueOrUnavailable(candidate.team)] : ['Department', valueOrUnavailable(candidate.department)],
     ['Location', valueOrUnavailable(candidate.location)],
     ['Market', valueOrUnavailable(candidate.market)],
     ['Evaluation Request ID', candidate.interviewId || 'No evaluation request'],
@@ -357,7 +357,7 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
               {[
                 ['Client Name', candidate.clientName],
                 ['Associated Job Requirement', candidate.appliedPosition],
-                ['Department', candidate.department],
+                currentUser?.role === UserRole.MAIN_ADMIN ? ['Team', candidate.team] : ['Department', candidate.department],
                 ['Market', candidate.market],
               ].map(([label, value]) => (
                 <Box key={label} sx={{ minWidth: 0 }}>

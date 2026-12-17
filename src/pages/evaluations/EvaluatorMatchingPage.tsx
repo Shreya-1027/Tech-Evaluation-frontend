@@ -58,6 +58,7 @@ const TE_ADMIN_ASSIGNABLE_STATUSES = ['Evaluation Requested', 'Pending Assignmen
 export const EvaluatorMatchingPage: React.FC = () => {
   const meetingApps = useMeetingPlatforms();
   const { currentUser, evaluatorId: authEvaluatorId } = useAuth();
+  const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const isTechEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const selfEvaluatorId = isTechEvaluatorAdmin
     ? (authEvaluatorId || currentUser?.evaluatorId || (currentUser?.id === 'USR-03' ? 'EV-ADMIN' : null))
@@ -240,7 +241,6 @@ export const EvaluatorMatchingPage: React.FC = () => {
     const candidate = candidates.find((item) => item.id === String(request.candidateId));
     const requiredSkills = candidate?.primarySkills || [];
     const currentEvaluatorId = String(request.requestedByEvaluatorId || '');
-    const requestedId = String(request.requestedEvaluatorId || '');
     return allEvaluators.filter((evaluator) => {
       if (
         evaluator.id === currentEvaluatorId ||
@@ -249,8 +249,6 @@ export const EvaluatorMatchingPage: React.FC = () => {
       ) {
         return false;
       }
-      // For reassign-from-details, exclude the unavailable/unavailable-path requested evaluator only when unavailable
-      if (evaluator.id === requestedId && evaluator.availabilityStatus === 'Unavailable') return false;
       const skillNames = new Set(evaluator.skillsets.map((skill) => skill.skillName));
       return requiredSkills.length === 0 || requiredSkills.every((skill) => skillNames.has(skill));
     });
@@ -617,7 +615,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
           Client: activeCandidate?.clientName,
           Evaluator: recommendation.evaluatorName,
           'Employee ID': recommendation.employeeId,
-          Department: recommendation.department,
+          ...(isMainAdmin ? { Team: allEvaluators.find(e => e.id === recommendation.evaluatorId)?.team || 'Unassigned' } : { Department: recommendation.department }),
           'Total Score': recommendation.totalScore,
           'Skill Match': recommendation.skillMatchScore,
           Experience: recommendation.experienceScore,
@@ -825,7 +823,335 @@ export const EvaluatorMatchingPage: React.FC = () => {
         </Box>
       )}
 
-      {pageTab === 'matching' && !isTechEvaluatorAdmin && (
+      {pageTab === 'matching' && (
+        isTechEvaluatorAdmin ? (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+          <Paper
+            sx={{
+              p: { xs: 2, md: 2.5 },
+              border: '1px solid var(--color-border-subtle)',
+              borderRadius: '16px',
+              background: 'var(--color-card-gloss)',
+              boxShadow: 'var(--color-glass-shadow)',
+              '& .MuiOutlinedInput-root': {
+                borderRadius: '10px',
+                backgroundColor: 'var(--color-bg-subtle)',
+              },
+            }}
+          >
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 2 }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.3 }}>
+                  Assignable candidates
+                </Typography>
+              </Box>
+              <Chip
+                label={`Awaiting assignment · ${teAdminStatusCounts.assignable}`}
+                sx={{
+                  fontWeight: 700,
+                  color: '#5b21b6',
+                  bgcolor: 'color-mix(in srgb, #8b5cf6 14%, transparent)',
+                  border: '1px solid color-mix(in srgb, #8b5cf6 55%, var(--color-border))',
+                }}
+              />
+            </Box>
+
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.65fr) minmax(160px, 0.55fr)' }, gap: 1.5, alignItems: 'center' }}>
+              <TextField
+                select
+                size="small"
+                label="Candidate"
+                value={selectedCandidateId}
+                disabled={filteredCandidates.length === 0}
+                slotProps={{
+                  select: {
+                    renderValue: (value: unknown) => {
+                      const selected = filteredCandidates.find((c) => c.id === value) || candidates.find((c) => c.id === value);
+                      if (!selected) return 'No assignable candidates';
+                      return (
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {selected.name} — {selected.clientName}
+                          </Typography>
+                          <StatusBadge status={selected.evaluationStatus} />
+                        </Box>
+                      );
+                    },
+                  },
+                }}
+                onChange={(e) => {
+                  const next = candidates.find((c) => c.id === e.target.value);
+                  setSelectedCandidateId(e.target.value);
+                  if (next) {
+                    setDurationMins(next.interviewDurationMins || 60);
+                    if (next.preferredDate) setSchedDate(next.preferredDate);
+                    if (next.preferredTime) setSchedStartTime(next.preferredTime);
+                  }
+                }}
+              >
+                {filteredCandidates.map((c) => (
+                  <MenuItem key={c.id} value={c.id} sx={{ py: 1, gap: 1, justifyContent: 'space-between' }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 700 }}>{c.name}</Typography>
+                      <Typography variant="caption" color="text.secondary">{c.clientName} · {c.appliedPosition}</Typography>
+                    </Box>
+                    <StatusBadge status={c.evaluationStatus} />
+                  </MenuItem>
+                ))}
+              </TextField>
+
+              <TextField
+                select
+                size="small"
+                label="Interview Duration"
+                value={durationMins}
+                onChange={(e) => setDurationMins(Number(e.target.value))}
+              >
+                {[30, 45, 60, 90, 120].map((d) => (
+                  <MenuItem key={d} value={d}>{d} mins</MenuItem>
+                ))}
+              </TextField>
+            </Box>
+
+            {activeCandidate && (
+              <Box
+                sx={{
+                  mt: 2,
+                  p: { xs: 1.75, md: 2 },
+                  borderRadius: '12px',
+                  border: '1px solid color-mix(in srgb, #8b5cf6 35%, var(--color-border))',
+                  background:
+                    'linear-gradient(135deg, color-mix(in srgb, #8b5cf6 8%, transparent), color-mix(in srgb, var(--color-bg-subtle) 85%, transparent))',
+                }}
+              >
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
+                  <Box>
+                    <Typography variant="h6" sx={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em' }}>
+                      {activeCandidate.name}
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mt: 0.35 }}>
+                      {activeCandidate.appliedPosition} · {activeCandidate.clientName} · {activeCandidate.requiredExperienceYears} yrs required
+                    </Typography>
+                  </Box>
+                  <StatusBadge status={activeCandidate.evaluationStatus} />
+                </Box>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                  {(activeCandidate.primarySkills || []).map((s) => (
+                    <Chip
+                      key={`p-${s}`}
+                      size="small"
+                      label={s}
+                      sx={{
+                        fontWeight: 700,
+                        bgcolor: 'color-mix(in srgb, var(--color-primary) 14%, transparent)',
+                        border: '1px solid color-mix(in srgb, var(--color-primary) 35%, transparent)',
+                      }}
+                    />
+                  ))}
+                  {(activeCandidate.secondarySkills || []).map((s) => (
+                    <Chip
+                      key={`s-${s}`}
+                      size="small"
+                      variant="outlined"
+                      label={s}
+                      sx={{ fontWeight: 600, borderColor: 'color-mix(in srgb, #6366f1 40%, var(--color-border))' }}
+                    />
+                  ))}
+                </Box>
+              </Box>
+            )}
+
+            {filteredCandidates.length === 0 && (
+              <Alert severity="success" sx={{ mt: 2, borderRadius: '10px' }}>
+                No candidates awaiting evaluator assignment. Completed evaluations are available in Evaluation Review & Approval.
+              </Alert>
+            )}
+          </Paper>
+
+          {loadingRecs && <LinearProgress sx={{ borderRadius: 2 }} />}
+
+          {!loadingRecs && selectedCandidateId && recommendations.length === 0 ? (
+            <Alert severity="warning" sx={{ borderRadius: '12px' }}>
+              No eligible evaluators matched this candidate&apos;s skills and availability. Use Manual Evaluator Override to pick another team member.
+            </Alert>
+          ) : !loadingRecs && selectedCandidateId ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.25 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 800, letterSpacing: '-0.02em' }}>
+                  Evaluator recommendations
+                </Typography>
+                <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
+                  Weighted match · skills {weights.skillWeight}% · experience {weights.experienceWeight}% · preference {weights.preferenceWeight}% · availability {weights.availabilityWeight}%
+                </Typography>
+              </Box>
+
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                  gap: 2,
+                  alignItems: 'stretch',
+                }}
+              >
+                {recommendations.map((rec, index) => {
+                  const selfRec = isSelfEvaluator(rec.evaluatorId);
+                  const bestMatch = index === 0 && rec.isEligible;
+                  const experienceYears =
+                    rec.overallExperienceYears ??
+                    allEvaluators.find((ev) => ev.id === rec.evaluatorId)?.overallExperienceYears;
+                  const expertise =
+                    rec.expertiseLevel ||
+                    allEvaluators.find((ev) => ev.id === rec.evaluatorId)?.expertiseLevel;
+
+                  return (
+                    <Paper
+                      key={rec.evaluatorId}
+                      sx={{
+                        p: { xs: 2, md: 2.25 },
+                        borderRadius: '16px',
+                        height: '100%',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        border: '1px solid var(--color-border-subtle)',
+                        boxShadow: 'var(--color-glass-shadow)',
+                        background: 'var(--color-card-gloss)',
+                        transition: 'border-color 160ms ease',
+                        '&:hover': { borderColor: 'color-mix(in srgb, var(--color-primary) 40%, var(--color-border))' },
+                      }}
+                    >
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 2, flex: 1 }}>
+                        <Box sx={{ minWidth: 0, flex: 1 }}>
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1.25, minHeight: 28 }}>
+                            {bestMatch && (
+                              <Chip size="small" color="primary" icon={<AutoAwesomeOutlinedIcon />} label="Best Match" sx={{ fontWeight: 800 }} />
+                            )}
+                            {selfRec ? (
+                              <Chip size="small" color="success" icon={<PersonOutlinedIcon />} label="You · Self-assignment" sx={{ fontWeight: 700 }} />
+                            ) : (
+                              <Chip size="small" variant="outlined" icon={<GroupsOutlinedIcon />} label="Team member" sx={{ fontWeight: 600 }} />
+                            )}
+                            <StatusBadge status={rec.availabilityStatus} />
+                          </Box>
+                          <Typography variant="h6" sx={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em' }}>
+                            {rec.evaluatorName}{selfRec ? ' (You)' : ''}
+                          </Typography>
+                          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mt: 0.35 }}>
+                            {rec.employeeId} · {isMainAdmin ? allEvaluators.find(e => e.id === rec.evaluatorId)?.team || 'Unassigned' : rec.department}
+                            {experienceYears != null ? ` · ${experienceYears} yrs` : ''}
+                            {expertise ? ` · ${expertise}` : ''}
+                          </Typography>
+                          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mt: 1, lineHeight: 1.45 }}>
+                            {rec.reason}
+                          </Typography>
+                        </Box>
+
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'flex-end',
+                            gap: 1,
+                            minWidth: 120,
+                            p: 1.25,
+                            borderRadius: '12px',
+                            background: 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-subtle))',
+                          }}
+                        >
+                          <Box sx={{ textAlign: 'right' }}>
+                            <Typography
+                              variant="h4"
+                              className="tabular-nums"
+                              sx={{ fontWeight: 800, fontSize: '1.85rem', lineHeight: 1, color: 'var(--color-primary)' }}
+                            >
+                              {rec.totalScore}%
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>Match</Typography>
+                          </Box>
+                          {canAssignCandidate && (
+                            <Button
+                              fullWidth
+                              size="small"
+                              variant="contained"
+                              disabled={!rec.isEligible}
+                              onClick={() => openAssignDialog(rec, false)}
+                              sx={{ fontWeight: 700, textTransform: 'none' }}
+                            >
+                              {selfRec ? 'Assign to Me' : 'Assign'}
+                            </Button>
+                          )}
+                        </Box>
+                      </Box>
+
+                      <Box
+                        sx={{
+                          display: 'grid',
+                          gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' },
+                          gap: 1.5,
+                          mt: 2,
+                          pt: 2,
+                          borderTop: '1px solid var(--color-border-subtle)',
+                        }}
+                      >
+                        {[
+                          { label: 'Skills', val: rec.skillMatchScore, color: '#16a34a' },
+                          { label: 'Experience', val: rec.experienceScore, color: '#2563eb' },
+                          { label: 'Preference', val: rec.preferenceScore, color: '#7c3aed' },
+                          { label: 'Availability', val: rec.availabilityScore, color: '#0891b2' },
+                        ].map((m) => (
+                          <Box key={m.label}>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.4 }}>
+                              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>{m.label}</Typography>
+                              <Typography variant="caption" className="tabular-nums" sx={{ fontWeight: 800 }}>{m.val}%</Typography>
+                            </Box>
+                            <LinearProgress
+                              variant="determinate"
+                              value={m.val}
+                              sx={{
+                                height: 6,
+                                borderRadius: 3,
+                                bgcolor: 'color-mix(in srgb, var(--color-border) 70%, transparent)',
+                                '& .MuiLinearProgress-bar': { bgcolor: m.color, borderRadius: 3 },
+                              }}
+                            />
+                          </Box>
+                        ))}
+                      </Box>
+
+                      {((rec.matchedSkills?.length || 0) > 0 || (rec.missingSkills?.length || 0) > 0) && (
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 2 }}>
+                          {(rec.matchedSkills || []).map((ms) => (
+                            <Chip
+                              key={ms.skillName}
+                              size="small"
+                              icon={<CheckCircleOutlineIcon />}
+                              label={`${ms.skillName} · ${ms.evaluatorExperienceYears}y`}
+                              sx={{
+                                fontWeight: 600,
+                                bgcolor: 'color-mix(in srgb, #16a34a 10%, transparent)',
+                                border: '1px solid color-mix(in srgb, #16a34a 30%, transparent)',
+                              }}
+                            />
+                          ))}
+                          {(rec.missingSkills || []).map((miss) => (
+                            <Chip
+                              key={miss}
+                              size="small"
+                              icon={<WarningAmberOutlinedIcon />}
+                              label={`Missing: ${miss}`}
+                              color="warning"
+                              variant="outlined"
+                            />
+                          ))}
+                        </Box>
+                      )}
+                    </Paper>
+                  );
+                })}
+              </Box>
+            </Box>
+          ) : null}
+        </Box>
+      ) : (
         <>
       {/* Non–TE Admin: original candidate & slot controls */}
       <Paper sx={{ p: { xs: 2, md: 2.5 }, mb: 3, border: '1px solid var(--color-border)', borderRadius: '12px', background: 'var(--color-card-gloss)' }}>
@@ -1011,7 +1337,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
                       {rec.evaluatorName}
                     </Typography>
                     <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-text-secondary)' }}>
-                      {rec.employeeId} · {rec.department} · {rec.timezone}
+                      {rec.employeeId} · {isMainAdmin ? allEvaluators.find(e => e.id === rec.evaluatorId)?.team || 'Unassigned' : rec.department} · {rec.timezone}
                     </Typography>
                     <StatusBadge status={rec.availabilityStatus} />
                   </Box>
@@ -1084,6 +1410,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
         </Box>
       )}
       </>
+        )
       )}
 
               {pageTab === 'switching' && (

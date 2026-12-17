@@ -8,6 +8,7 @@ import {
   Typography,
 } from '@mui/material';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import HourglassTopOutlinedIcon from '@mui/icons-material/HourglassTopOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
@@ -118,7 +119,7 @@ export const RecruiterDashboard: React.FC = () => {
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
             Recruiter Dashboard
@@ -148,23 +149,13 @@ export const RecruiterDashboard: React.FC = () => {
         </Alert>
       )}
 
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: {
-            xs: '1fr',
-            sm: 'repeat(2, minmax(0, 1fr))',
-            lg: 'repeat(4, minmax(0, 1fr))',
-          },
-          gap: 1.5,
-          mb: 2.5,
-        }}
-      >
+      <Box className="metric-grid metrics-5">
         <StatCard
           label="Total Candidates"
           value={metricValue(recruiterCandidates.length)}
           helper="Assigned to you"
           icon={<BadgeOutlinedIcon fontSize="small" />}
+          accentTone="pink"
           onClick={() => navigate('/candidates')}
         />
         <StatCard
@@ -174,6 +165,16 @@ export const RecruiterDashboard: React.FC = () => {
           icon={<HourglassTopOutlinedIcon fontSize="small" />}
           accentTone="pending"
           onClick={() => navigate('/evaluation-requests')}
+        />
+        <StatCard
+          label="Upcoming Evaluations"
+          value={metricValue(recruiterEvaluations.filter(evaluation =>
+            ['Scheduled', 'Upcoming', 'Rescheduled'].includes(evaluation.status)
+          ).length)}
+          helper="Scheduled sessions"
+          icon={<CalendarMonthOutlinedIcon fontSize="small" />}
+          accentTone="info"
+          onClick={() => navigate('/calendar')}
         />
         <StatCard
           label="Completed Evaluations"
@@ -191,26 +192,16 @@ export const RecruiterDashboard: React.FC = () => {
         />
       </Box>
 
-      <Paper
-        sx={{
-          border: '1px solid var(--color-glass-border)',
-          borderRadius: '12px',
-          background: 'var(--color-bg-card-gloss)',
-          boxShadow: 'var(--color-glass-shadow)',
-          overflow: 'hidden',
-        }}
-      >
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', p: 2 }}>
-          <Box>
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>Recent Candidate Requests</Typography>
-            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-              Latest requests submitted for your candidates
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.75 }}>
+        <Paper sx={{ p: 2, minWidth: 0, border: '1px solid var(--color-glass-border)', borderRadius: '18px' }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              Recent Candidate Requests
             </Typography>
+            <Button size="small" onClick={() => navigate('/evaluation-requests')}>
+              View All
+            </Button>
           </Box>
-          <Button size="small" onClick={() => navigate('/evaluation-requests')}>
-            View All
-          </Button>
-        </Box>
         <Divider sx={{ borderColor: 'var(--color-border)' }} />
         {loading ? (
           <Typography variant="body2" sx={{ p: 2.5, color: 'var(--color-text-secondary)' }}>
@@ -307,7 +298,8 @@ export const RecruiterDashboard: React.FC = () => {
             </Box>
           </Box>
         )}
-      </Paper>
+        </Paper>
+      </Box>
     </PageTransition>
   );
 };

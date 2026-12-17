@@ -145,13 +145,13 @@ export function DataTable<T>({
   return (
     <Paper
       sx={{
-        border: '1px solid var(--color-glass-border)',
-        borderRadius: '12px',
-        background: 'var(--color-bg-card-gloss)',
-        backdropFilter: 'blur(16px) saturate(160%)',
-        WebkitBackdropFilter: 'blur(16px) saturate(160%)',
-        boxShadow: 'var(--color-glass-shadow)',
+        border: '1px solid var(--color-border)',
+        borderRadius: '16px',
+        backgroundColor: 'var(--color-glass-overlay)',
+        boxShadow: 'var(--shadow-card)',
         overflow: 'hidden',
+        minWidth: 0,
+        maxWidth: '100%',
       }}
     >
       {(searchFilter || toolbarExtras) && (
@@ -177,7 +177,7 @@ export function DataTable<T>({
                 else setInternalQuery(e.target.value);
                 setPage(0);
               }}
-              sx={{ minWidth: { xs: '100%', sm: 280 } }}
+              sx={{ flex: '1 1 260px', minWidth: 0, maxWidth: { sm: 420 } }}
               slotProps={{
                 input: {
                   startAdornment: (
@@ -193,7 +193,7 @@ export function DataTable<T>({
           )}
 
           {toolbarExtras && (
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25 }}>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25, minWidth: 0, maxWidth: '100%', '& > *': { maxWidth: '100%' } }}>
               {toolbarExtras}
             </Box>
           )}

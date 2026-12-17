@@ -66,7 +66,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
         items.push({
           id: e.id,
           title: e.name,
-          subtitle: `Evaluator · ${e.department} · ${e.market}`,
+          subtitle: `Evaluator · ${isMainAdmin ? e.team || 'Unassigned' : e.department} · ${e.market}`,
           badge: e.availableToday ? 'Available' : 'Busy',
           path: '/evaluators',
         });

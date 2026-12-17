@@ -719,7 +719,7 @@ React.useEffect(() => {
               This sends a swap request for <strong>{data.candidateName}</strong> (<ClientName name={data.clientName} />) to the Tech Evaluator Admin.
             </Alert>
             <TextField select label="Requested replacement evaluator" value={requestedEvaluatorId} onChange={(event) => setRequestedEvaluatorId(event.target.value)} required>
-              {evaluators.map((evaluator) => <MenuItem key={evaluator.id} value={evaluator.id}>{evaluator.name} · {evaluator.department}</MenuItem>)}
+              {evaluators.map((evaluator) => <MenuItem key={evaluator.id} value={evaluator.id}>{evaluator.name} · {currentUser?.role === UserRole.MAIN_ADMIN ? evaluator.team || 'Unassigned' : evaluator.department}</MenuItem>)}
             </TextField>
             <TextField
               label="Reason for Swap Request"
@@ -780,7 +780,7 @@ React.useEffect(() => {
               This immediately reassigns <strong>{data.candidateName}</strong> to the selected evaluator. Availability is checked and the assignment is recorded in history.
             </Alert>
             <TextField select label="Replacement evaluator" value={requestedEvaluatorId} onChange={(event) => setRequestedEvaluatorId(event.target.value)} required>
-              {evaluators.map((evaluator) => <MenuItem key={evaluator.id} value={evaluator.id}>{evaluator.name} · {evaluator.department}</MenuItem>)}
+              {evaluators.map((evaluator) => <MenuItem key={evaluator.id} value={evaluator.id}>{evaluator.name} · {currentUser?.role === UserRole.MAIN_ADMIN ? evaluator.team || 'Unassigned' : evaluator.department}</MenuItem>)}
             </TextField>
             {!data.scheduledStart || !data.scheduledEnd ? (
               <Alert severity="warning">This interview has no scheduled time. Schedule it before switching evaluators.</Alert>
