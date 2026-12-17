@@ -268,7 +268,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="submit-feedback"
           element={
-            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR, UserRole.EVALUATOR_ADMIN]} requiredPermissions={routePermissions['/submit-feedback']}>
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR_ADMIN]} requiredPermissions={routePermissions['/submit-feedback']}>
               <FeedbackSubmitPage />
             </ProtectedRoute>
           }

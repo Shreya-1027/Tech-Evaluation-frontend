@@ -28,6 +28,7 @@ import {
   RoleDefinition,
   SkillMasterItem,
   SystemWorkflowConfig,
+  TechEvaluationProblemStatement,
   TechEvaluationSheetCriterion,
   TechEvaluationSheetImage,
   TechEvaluationSheetRecord,
@@ -116,7 +117,39 @@ interface AppStateContextValue {
     evaluationId: string,
     criteria: TechEvaluationSheetCriterion[],
     images: TechEvaluationSheetImage[],
-    asDraft: boolean
+    asDraft: boolean,
+    extra?: {
+      problemStatements?: TechEvaluationProblemStatement[];
+      finalRecommendation?: string;
+      strengths?: string;
+      areasOfImprovement?: string;
+      additionalComments?: string;
+    }
+  ) => void;
+  requestTechSheetCorrection: (
+    evaluationId: string,
+    reason: string,
+    fallbackMeta?: {
+      sheetId?: string;
+      candidateId?: string;
+      candidateName?: string;
+      clientName?: string;
+      evaluatorId?: string;
+      evaluatorName?: string;
+      department?: string;
+      market?: MarketType;
+      skills?: string[];
+      evaluationDate?: string;
+      criteria?: TechEvaluationSheetCriterion[];
+      overallRating?: number;
+      submittedAt?: string;
+      submittedBy?: string;
+      finalRecommendation?: string;
+      strengths?: string;
+      areasOfImprovement?: string;
+      additionalComments?: string;
+      problemStatements?: TechEvaluationProblemStatement[];
+    }
   ) => void;
   reviewFeedback: (
     feedbackId: string,
@@ -1072,7 +1105,14 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       evaluationId: string,
       criteria: TechEvaluationSheetCriterion[],
       images: TechEvaluationSheetImage[],
-      asDraft: boolean
+      asDraft: boolean,
+      extra?: {
+        problemStatements?: TechEvaluationProblemStatement[];
+        finalRecommendation?: string;
+        strengths?: string;
+        areasOfImprovement?: string;
+        additionalComments?: string;
+      }
     ) => {
       const evaluation = evaluations.find((item) => item.id === evaluationId);
       if (!evaluation?.evaluatorId) return;
@@ -1097,7 +1137,9 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           )
         : 0;
       const status: TechEvaluationSheetRecord['status'] = asDraft ? 'Draft' : 'Submitted';
-      let resolvedSheetId = `TES-2026-${String(techEvaluationSheets.length + 1).padStart(3, '0')}`;
+      const existingSheet = techEvaluationSheets.find((sheet) => sheet.evaluationId === evaluationId);
+      const wasResubmission = !asDraft && existingSheet?.status === 'Submitted';
+      let resolvedSheetId = existingSheet?.id || `TES-2026-${String(techEvaluationSheets.length + 1).padStart(3, '0')}`;
 
       setTechEvaluationSheets((prev) => {
         const existing = prev.find((sheet) => sheet.evaluationId === evaluationId);
@@ -1120,6 +1162,24 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           status,
           updatedAt: now,
           submittedAt: asDraft ? existing?.submittedAt : now,
+          submittedBy: asDraft ? existing?.submittedBy : actorName,
+          reportStatus: asDraft ? existing?.reportStatus : 'Submitted',
+          correctionComments: asDraft ? existing?.correctionComments : undefined,
+          returnedBy: asDraft ? existing?.returnedBy : undefined,
+          returnedAt: asDraft ? existing?.returnedAt : undefined,
+          correctionRequest: asDraft
+            ? existing?.correctionRequest
+            : existing?.correctionRequest?.status === 'Pending'
+              ? { ...existing.correctionRequest, status: 'Approved' }
+              : existing?.correctionRequest,
+          revisionCount: asDraft
+            ? existing?.revisionCount
+            : (existing?.revisionCount ?? (existing?.submittedAt ? 1 : 0)) + (existing?.submittedAt ? 1 : 0),
+          problemStatements: extra?.problemStatements ?? existing?.problemStatements,
+          finalRecommendation: extra?.finalRecommendation ?? existing?.finalRecommendation,
+          strengths: extra?.strengths ?? existing?.strengths,
+          areasOfImprovement: extra?.areasOfImprovement ?? existing?.areasOfImprovement,
+          additionalComments: extra?.additionalComments ?? existing?.additionalComments,
         };
         return existing
           ? prev.map((sheet) => (sheet.id === existing.id ? record : sheet))
@@ -1128,24 +1188,130 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       if (!asDraft) {
         pushNotification({
-          title: 'Tech Evaluation Sheet Submitted',
-          message: `${evaluator.name} submitted the completed technical evaluation sheet for ${evaluation.candidateName} (${evaluation.clientName}).`,
-          category: 'Feedback',
+          title: wasResubmission ? 'Tech Evaluation Sheet Resubmitted' : 'Tech Evaluation Sheet Submitted',
+          message: wasResubmission
+            ? `${evaluator.name} corrected and resubmitted the technical evaluation sheet for ${evaluation.candidateName} (${evaluation.clientName}).`
+            : `${evaluator.name} submitted the completed technical evaluation sheet for ${evaluation.candidateName} (${evaluation.clientName}).`,
+          category: wasResubmission ? 'Correction' : 'Feedback',
           targetRoles: [UserRole.EVALUATOR_ADMIN, UserRole.RECRUITER],
           relatedPath: '/tech-evaluation-sheet',
           relatedRecordId: resolvedSheetId,
         });
         pushAudit(
-          'Tech Evaluation Sheet Submitted',
+          wasResubmission ? 'Tech Evaluation Sheet Resubmitted' : 'Tech Evaluation Sheet Submitted',
           'Evaluations',
           resolvedSheetId,
-          'Draft',
+          wasResubmission ? 'Correction Required' : 'Draft',
           'Submitted (Evaluator Admin & Recruiter)',
-          `${evaluator.name} submitted completed Tech Evaluation Sheet for ${evaluation.candidateName}`
+          `${evaluator.name} ${wasResubmission ? 'resubmitted corrected' : 'submitted completed'} Tech Evaluation Sheet for ${evaluation.candidateName}`
         );
       }
     },
-    [evaluations, evaluators, techEvaluationSheets.length, pushNotification, pushAudit]
+    [evaluations, evaluators, techEvaluationSheets, actorName, pushNotification, pushAudit]
+  );
+
+  const requestTechSheetCorrection = useCallback(
+    (
+      evaluationId: string,
+      reason: string,
+      fallbackMeta?: {
+        sheetId?: string;
+        candidateId?: string;
+        candidateName?: string;
+        clientName?: string;
+        evaluatorId?: string;
+        evaluatorName?: string;
+        department?: string;
+        market?: MarketType;
+        skills?: string[];
+        evaluationDate?: string;
+        criteria?: TechEvaluationSheetCriterion[];
+        overallRating?: number;
+        submittedAt?: string;
+        submittedBy?: string;
+        finalRecommendation?: string;
+        strengths?: string;
+        areasOfImprovement?: string;
+        additionalComments?: string;
+        problemStatements?: TechEvaluationProblemStatement[];
+      }
+    ) => {
+      const trimmedReason = reason.trim();
+      if (!trimmedReason) return;
+      const now = new Date().toISOString();
+      const evaluation = evaluations.find((item) => item.id === evaluationId);
+      const evaluator = evaluation?.evaluatorId
+        ? evaluators.find((item) => item.id === evaluation.evaluatorId)
+        : undefined;
+      const candidateName = evaluation?.candidateName || fallbackMeta?.candidateName || 'Candidate';
+      const clientName = evaluation?.clientName || fallbackMeta?.clientName || '';
+      let resolvedSheetId = fallbackMeta?.sheetId || `TES-2026-${String(techEvaluationSheets.length + 1).padStart(3, '0')}`;
+
+      setTechEvaluationSheets((prev) => {
+        const existing = prev.find((sheet) => sheet.evaluationId === evaluationId);
+        resolvedSheetId = existing?.id || fallbackMeta?.sheetId || `TES-2026-${String(prev.length + 1).padStart(3, '0')}`;
+        const nextCorrectionRequest: NonNullable<TechEvaluationSheetRecord['correctionRequest']> = {
+          status: 'Pending',
+          reason: trimmedReason,
+          requestedAt: now,
+          requestedBy: actorName,
+        };
+        if (existing) {
+          return prev.map((sheet) =>
+            sheet.id === existing.id
+              ? { ...sheet, correctionRequest: nextCorrectionRequest, updatedAt: now }
+              : sheet
+          );
+        }
+        const createdRecord: TechEvaluationSheetRecord = {
+          id: resolvedSheetId,
+          evaluationId,
+          candidateId: evaluation?.candidateId || fallbackMeta?.candidateId || '',
+          candidateName,
+          evaluatorId: evaluator?.id || fallbackMeta?.evaluatorId || '',
+          evaluatorName: evaluator?.name || fallbackMeta?.evaluatorName || actorName,
+          department: evaluation?.department || fallbackMeta?.department || 'Backend Engineering',
+          market: evaluation?.market || fallbackMeta?.market || 'Domestic',
+          clientName,
+          skills: evaluation?.requiredSkills || fallbackMeta?.skills || [],
+          evaluationDate: evaluation?.scheduledStart || evaluation?.requestedAt || fallbackMeta?.evaluationDate || now,
+          criteria: fallbackMeta?.criteria || [],
+          images: [],
+          overallRating: fallbackMeta?.overallRating ?? 0,
+          status: 'Submitted',
+          reportStatus: 'Submitted',
+          updatedAt: now,
+          submittedAt: fallbackMeta?.submittedAt || now,
+          submittedBy: fallbackMeta?.submittedBy || actorName,
+          finalRecommendation: fallbackMeta?.finalRecommendation,
+          strengths: fallbackMeta?.strengths,
+          areasOfImprovement: fallbackMeta?.areasOfImprovement,
+          additionalComments: fallbackMeta?.additionalComments,
+          problemStatements: fallbackMeta?.problemStatements,
+          correctionRequest: nextCorrectionRequest,
+        };
+        return [createdRecord, ...prev];
+      });
+
+      pushNotification({
+        title: 'Tech Sheet Correction Requested',
+        message: `${actorName} requested correction access for ${candidateName}'s Tech Evaluation Sheet: ${trimmedReason}`,
+        category: 'Correction',
+        targetRoles: [UserRole.EVALUATOR_ADMIN, UserRole.EVALUATOR],
+        relatedPath: '/feedback-review',
+        relatedRecordId: resolvedSheetId,
+      });
+
+      pushAudit(
+        'Tech Sheet Correction Requested',
+        'Evaluations',
+        resolvedSheetId,
+        'Submitted',
+        'Correction Requested',
+        `${actorName} requested correction on Tech Evaluation Sheet for ${candidateName}: ${trimmedReason}`
+      );
+    },
+    [actorName, evaluations, evaluators, pushAudit, pushNotification, techEvaluationSheets.length]
   );
 
   const saveFeedback = useCallback(
@@ -1872,6 +2038,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateEvaluatorTimesheetAccess,
         saveFeedback,
         saveTechEvaluationSheet,
+        requestTechSheetCorrection,
         reviewFeedback,
         generateReport,
         retryReportJob,

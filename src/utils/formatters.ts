@@ -176,6 +176,8 @@ export function getStatusVisual(status: string): {
     case 'Under Review':
     case 'Pending Verification':
     case 'Pending':
+    case 'Correction Requested':
+    case 'Additional Information Requested':
     case 'Queued':
       return {
         bg: 'var(--color-pending-soft)',
@@ -184,6 +186,7 @@ export function getStatusVisual(status: string): {
         dot: 'var(--color-pending)',
       };
     case 'Correction Required':
+    case 'Returned for Correction':
     case 'Returned':
     case 'Cancelled':
     case 'Failed':

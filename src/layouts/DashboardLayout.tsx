@@ -108,7 +108,6 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
           path: '/evaluation-history',
           icon: <HistoryOutlinedIcon fontSize="small" />,
           children: [
-            { label: 'Feedback', path: '/submit-feedback', icon: <RateReviewOutlinedIcon fontSize="small" /> },
             { label: 'Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
             { label: 'Transcript', path: '/transcripts', icon: <DescriptionOutlinedIcon fontSize="small" /> },
           ],

@@ -253,6 +253,12 @@ export interface TechEvaluationSheetCriterion {
   remarks: string;
 }
 
+export interface TechEvaluationProblemStatement {
+  id: string;
+  topic: string;
+  question: string;
+}
+
 export interface TechEvaluationSheetImage {
   id: string;
   name: string;
@@ -262,6 +268,13 @@ export interface TechEvaluationSheetImage {
 }
 
 export type TechEvaluationSheetStatus = 'Draft' | 'Submitted';
+
+export interface SheetCorrectionRequest {
+  status: 'Pending' | 'Approved' | 'Rejected';
+  reason: string;
+  requestedAt: string;
+  requestedBy: string;
+}
 
 export interface TechEvaluationSheetRecord {
   id: string;
@@ -288,7 +301,13 @@ export interface TechEvaluationSheetRecord {
   strengths?: string;
   areasOfImprovement?: string;
   additionalComments?: string;
+  problemStatements?: TechEvaluationProblemStatement[];
   reportStatus?: string;
+  correctionComments?: string;
+  returnedBy?: string;
+  returnedAt?: string;
+  correctionRequest?: SheetCorrectionRequest;
+  revisionCount?: number;
 }
 
 export interface FeedbackVersion {
