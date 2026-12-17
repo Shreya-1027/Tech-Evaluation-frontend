@@ -745,7 +745,14 @@ function resolveGet(path: string): unknown {
     };
   }
   if (base.startsWith('/feedback/sheets/') && segments[3] === 'history') {
-    return { versions: [], actions: [] };
+    const sheetId = decodeURIComponent(segments[2] || '');
+    const sheet = (getAccountCollection('sheets') || []).find((row) => String(row.id || '') === sheetId);
+    const versions = Array.isArray(sheet?.versions) ? sheet!.versions : [];
+    const actions = Array.isArray(sheet?.reviewHistory) ? sheet!.reviewHistory : [];
+    return { versions, actions };
+  }
+  if (base === '/feedback/rechecks') {
+    return { rechecks: getAccountCollection('rechecks') || [] };
   }
   if (base.startsWith('/matching/recommendations/')) {
     const candidateId = segments[2];

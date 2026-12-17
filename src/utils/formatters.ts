@@ -114,7 +114,14 @@ export function toTeAdminCandidateStatus(candidate: {
   assignedEvaluatorId?: string | null;
 }): TeAdminCandidateStatus {
   const status = String(candidate.evaluationStatus || '').trim();
-  if (TE_ADMIN_COMPLETED_STATUSES.has(status) || status === 'Forwarded to Recruiter') return 'Completed';
+  if (
+    TE_ADMIN_COMPLETED_STATUSES.has(status) ||
+    status === 'Forwarded to Recruiter' ||
+    status === 'Selected' ||
+    status === 'Rejected'
+  ) {
+    return 'Completed';
+  }
   if (candidate.assignedEvaluatorId || TE_ADMIN_ASSIGNED_STATUSES.has(status)) return 'Assigned';
   return 'Pending';
 }
@@ -186,16 +193,33 @@ export function getStatusVisual(status: string): {
         dot: 'var(--color-pending)',
       };
     case 'Correction Required':
+    case 'Correction in Progress':
     case 'Returned for Correction':
     case 'Returned':
     case 'Cancelled':
     case 'Failed':
     case 'Not Recommended':
+    case 'Rejected':
       return {
         bg: 'var(--color-error-soft)',
         text: 'var(--color-error-text)',
         border: 'var(--color-error-border)',
         dot: 'var(--color-error)',
+      };
+    case 'Recheck Pending':
+    case 'Recheck':
+      return {
+        bg: 'var(--color-pending-soft)',
+        text: 'var(--color-pending-text)',
+        border: 'var(--color-pending-border)',
+        dot: 'var(--color-pending)',
+      };
+    case 'Selected':
+      return {
+        bg: 'var(--color-success-soft)',
+        text: 'var(--color-success-text)',
+        border: 'var(--color-success-border)',
+        dot: 'var(--color-success)',
       };
     case 'Draft':
     default:

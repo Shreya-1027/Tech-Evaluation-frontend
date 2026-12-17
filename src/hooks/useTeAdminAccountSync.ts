@@ -26,16 +26,24 @@ export function useTeAdminAccountSync(reload: () => void, enabled = true): void 
     };
 
     const onAccountDataChanged = () => scheduleReload();
+    const onSharedWorkflow = () => scheduleReload();
     const onStorage = (event: StorageEvent) => {
-      if (!event.key || !event.key.startsWith('sylvaeval_account_api_v1_')) return;
-      scheduleReload();
+      if (!event.key) return;
+      if (
+        event.key.startsWith('sylvaeval_account_api_v1_')
+        || event.key === 'sylvaeval_shared_workflow_v1'
+      ) {
+        scheduleReload();
+      }
     };
 
     window.addEventListener('sylvaeval:account-data-changed', onAccountDataChanged);
+    window.addEventListener('sylvaeval:shared-workflow-changed', onSharedWorkflow);
     window.addEventListener('storage', onStorage);
     return () => {
       if (timer) clearTimeout(timer);
       window.removeEventListener('sylvaeval:account-data-changed', onAccountDataChanged);
+      window.removeEventListener('sylvaeval:shared-workflow-changed', onSharedWorkflow);
       window.removeEventListener('storage', onStorage);
     };
   }, [enabled, isTeAdmin]);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ClientName } from '../../components/ClientName';
 import {
   Alert,
@@ -37,7 +37,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { feedbackApi, interviewsApi } from '../../services/apiClient';
 import { RecommendationOption, UserRole } from '../../types';
-import { formatDateOnly } from '../../utils/formatters';
+import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 
 export const FeedbackSubmitPage: React.FC = () => {
   const { currentUser } = useAuth();
@@ -65,9 +65,17 @@ export const FeedbackSubmitPage: React.FC = () => {
   }, [currentUser?.role, isTechEvaluatorAdmin, syncBackendInterviews]);
 
   useEffect(() => {
-    if (!isTechEvaluatorAdmin) return;
-    feedbackApi.list().then((result) => setAdminBackendFeedback(result.feedback || [])).catch(() => setAdminBackendFeedback([]));
-  }, [isTechEvaluatorAdmin]);
+    const reloadFeedback = () => {
+      feedbackApi.list().then((result) => setAdminBackendFeedback(result.feedback || [])).catch(() => setAdminBackendFeedback([]));
+    };
+    reloadFeedback();
+    window.addEventListener('sylvaeval:shared-workflow-changed', reloadFeedback);
+    window.addEventListener('sylvaeval:account-data-changed', reloadFeedback);
+    return () => {
+      window.removeEventListener('sylvaeval:shared-workflow-changed', reloadFeedback);
+      window.removeEventListener('sylvaeval:account-data-changed', reloadFeedback);
+    };
+  }, []);
 
   const formRef = useRef<HTMLDivElement | null>(null);
   const myEvaluator = evaluators.find((e) => e.userId === currentUser?.id);
@@ -109,30 +117,73 @@ export const FeedbackSubmitPage: React.FC = () => {
   const [selectedEvalId, setSelectedEvalId] = useState(initialEvalId);
   const [formOpen, setFormOpen] = useState(() => Boolean(searchParams.get('evalId')));
   const appliedParamRef = useRef<string | null>(null);
-  const [fbTab, setFbTab] = useState<'pending' | 'submitted'>('pending');
+  const [fbTab, setFbTab] = useState<'pending' | 'submitted' | 'needsCorrection'>('pending');
   const [fbPage, setFbPage] = useState(0);
   const [fbRowsPerPage, setFbRowsPerPage] = useState(10);
+
+  const getFeedbackApiRecord = useCallback(
+    (evaluationId: string) =>
+      adminBackendFeedback.find(
+        (feedback) =>
+          String(feedback.interviewId || feedback.evaluationId || '') === evaluationId &&
+          String(feedback.submissionSource || 'EVALUATOR') !== 'ADMIN'
+      ),
+    [adminBackendFeedback]
+  );
+
+  const needsCorrectionFeedbackRows = useMemo(() => {
+    return interviewedCandidates
+      .map((ev) => {
+        const api = getFeedbackApiRecord(ev.id);
+        const state = feedbacks.find((f) => f.evaluationId === ev.id);
+        const status = String(api?.status || state?.status || '');
+        if (status !== 'Correction Required' && status !== 'Returned for Correction') return null;
+        const versions = Array.isArray(api?.versions) ? (api!.versions as Array<Record<string, unknown>>) : state?.versions || [];
+        const lastVersion = versions.length ? versions[versions.length - 1] : null;
+        return {
+          evaluation: ev,
+          documentType: 'Feedback Form',
+          correctionReason: String(
+            api?.reviewComments
+            || (lastVersion && typeof lastVersion === 'object' ? (lastVersion as { reviewComments?: string }).reviewComments : '')
+            || state?.versions?.[state.versions.length - 1]?.reviewComments
+            || 'Correction required'
+          ),
+          returnedAt: String(api?.reviewedAt || api?.updatedAt || state?.versions?.[state.versions.length - 1]?.reviewedAt || ''),
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => Boolean(row));
+  }, [interviewedCandidates, getFeedbackApiRecord, feedbacks]);
 
   const submittedFeedbackCandidates = useMemo(
     () =>
       interviewedCandidates.filter((ev) => {
+        const api = getFeedbackApiRecord(ev.id);
         const fb = feedbacks.find((f) => f.evaluationId === ev.id);
-        return Boolean(fb && fb.status !== 'Draft');
+        const status = String(api?.status || fb?.status || '');
+        if (!status || status === 'Draft') return false;
+        return status !== 'Correction Required' && status !== 'Returned for Correction';
       }),
-    [interviewedCandidates, feedbacks]
+    [interviewedCandidates, feedbacks, getFeedbackApiRecord]
   );
 
   const pendingFeedbackCandidates = useMemo(
     () =>
       interviewedCandidates.filter((ev) => {
+        const api = getFeedbackApiRecord(ev.id);
         const fb = feedbacks.find((f) => f.evaluationId === ev.id);
-        return !fb || fb.status === 'Draft';
+        const status = String(api?.status || fb?.status || '');
+        return !status || status === 'Draft';
       }),
-    [interviewedCandidates, feedbacks]
+    [interviewedCandidates, feedbacks, getFeedbackApiRecord]
   );
 
   const activeFeedbackCandidates =
-    fbTab === 'submitted' ? submittedFeedbackCandidates : pendingFeedbackCandidates;
+    fbTab === 'submitted'
+      ? submittedFeedbackCandidates
+      : fbTab === 'needsCorrection'
+        ? needsCorrectionFeedbackRows.map((row) => row.evaluation)
+        : pendingFeedbackCandidates;
 
   const paginatedCandidates = useMemo(
     () => activeFeedbackCandidates.slice(fbPage * fbRowsPerPage, fbPage * fbRowsPerPage + fbRowsPerPage),
@@ -173,7 +224,85 @@ export const FeedbackSubmitPage: React.FC = () => {
     setFormOpen(true);
   };
   const selectedEval = evaluations.find((e) => e.id === selectedEvalId);
-  const existingFb = feedbacks.find((f) => f.evaluationId === selectedEvalId);
+  const existingFbFromState = feedbacks.find((f) => f.evaluationId === selectedEvalId);
+  const existingFbFromApi = adminBackendFeedback.find(
+    (feedback) =>
+      String(feedback.interviewId || feedback.evaluationId || '') === selectedEvalId &&
+      String(feedback.submissionSource || 'EVALUATOR') !== 'ADMIN'
+  );
+  const apiStatus = existingFbFromApi ? String(existingFbFromApi.status || '') : '';
+  const apiReviewComments = existingFbFromApi
+    ? String(
+        existingFbFromApi.reviewComments ||
+          (Array.isArray(existingFbFromApi.versions)
+            ? (existingFbFromApi.versions as Array<Record<string, unknown>>)[
+                (existingFbFromApi.versions as Array<Record<string, unknown>>).length - 1
+              ]?.reviewComments
+            : '') ||
+          ''
+      )
+    : '';
+  const existingFb = existingFbFromState
+    ? {
+        ...existingFbFromState,
+        ...(apiStatus
+          ? {
+              status: (apiStatus as typeof existingFbFromState.status),
+              isLocked: apiStatus === 'Approved' || apiStatus === 'Forwarded to Recruiter',
+            }
+          : {}),
+        versions:
+          apiReviewComments && existingFbFromState.versions.length
+            ? existingFbFromState.versions.map((version, index) =>
+                index === existingFbFromState.versions.length - 1
+                  ? { ...version, reviewComments: apiReviewComments || version.reviewComments }
+                  : version
+              )
+            : existingFbFromState.versions,
+      }
+    : existingFbFromApi
+      ? ({
+          id: String(existingFbFromApi.id || `FDB-${selectedEvalId}`),
+          evaluationId: selectedEvalId,
+          candidateId: String(existingFbFromApi.candidateId || ''),
+          candidateName: String(existingFbFromApi.candidateName || ''),
+          clientName: String(existingFbFromApi.clientName || ''),
+          appliedPosition: String(existingFbFromApi.appliedPosition || ''),
+          evaluatorId: String(existingFbFromApi.evaluatorId || ''),
+          evaluatorName: String(existingFbFromApi.evaluatorName || ''),
+          interviewDate: existingFbFromApi.interviewDate ? String(existingFbFromApi.interviewDate) : null,
+          durationMins: Number(existingFbFromApi.durationMins || 60),
+          interviewStatus: String(existingFbFromApi.interviewStatus || ''),
+          incompleteReason: null,
+          incompleteRemarks: null,
+          status: (apiStatus || 'Correction Required') as 'Correction Required',
+          currentVersion: Number(existingFbFromApi.currentVersion || 1),
+          isLocked: false,
+          versions: [
+            {
+              version: 1,
+              submittedAt: String(existingFbFromApi.submittedAt || new Date().toISOString()),
+              submittedBy: String(existingFbFromApi.submittedBy || existingFbFromApi.evaluatorName || 'Evaluator'),
+              ratings: {
+                technicalSkills: 0,
+                problemSolving: 0,
+                communication: 0,
+                relevantExperience: 0,
+                technicalKnowledge: 0,
+              },
+              overallRating: Number(existingFbFromApi.overallRating || 0),
+              recommendation: String(existingFbFromApi.recommendation || 'Recommended') as RecommendationOption,
+              strengths: String(existingFbFromApi.strengths || ''),
+              areasOfImprovement: String(existingFbFromApi.areasOfImprovement || ''),
+              additionalComments: String(existingFbFromApi.additionalComments || ''),
+              reviewAction: 'Returned for Correction' as const,
+              reviewerName: String(existingFbFromApi.reviewedBy || 'Technical Evaluator Admin'),
+              reviewedAt: String(existingFbFromApi.reviewedAt || ''),
+              reviewComments: apiReviewComments,
+            },
+          ],
+        } as NonNullable<typeof existingFbFromState>)
+      : undefined;
   const adminOwnFeedback = adminBackendFeedback.find(
     (feedback) =>
       feedback.interviewId === selectedEvalId &&
@@ -397,6 +526,11 @@ export const FeedbackSubmitPage: React.FC = () => {
     if (!requireCompleteRatings()) return;
     setSubmitting(true);
     try {
+      const wasCorrection =
+        String(existingFb?.status || '') === 'Correction Required'
+        || String(existingFb?.status || '') === 'Returned for Correction'
+        || apiStatus === 'Correction Required'
+        || apiStatus === 'Returned for Correction';
       await feedbackApi.submit(selectedEval.id, {
         ...(isTechEvaluatorAdmin
           ? {
@@ -405,7 +539,7 @@ export const FeedbackSubmitPage: React.FC = () => {
               evaluatorId: currentUser?.evaluatorId || 'EV-ADMIN',
               evaluatorName: currentUser?.name || 'Technical Evaluator Admin',
             }
-          : {}),
+          : { submissionSource: 'EVALUATOR' }),
         overallRating,
         recommendation: String(recommendation),
         strengths: strengths.trim(),
@@ -420,21 +554,26 @@ export const FeedbackSubmitPage: React.FC = () => {
           { skillName: 'Technical Knowledge', rating: Number(technicalKnowledge), remarks: '' },
         ],
       });
-      if (isTechEvaluatorAdmin) {
-        const refreshed = await feedbackApi.list();
-        setAdminBackendFeedback(refreshed.feedback || []);
-      }
+      const refreshed = await feedbackApi.list();
+      setAdminBackendFeedback(refreshed.feedback || []);
       if (!adminBlankMode) {
         saveFeedback(selectedEval.id, buildPayload(), false);
       }
       setConfirmOpen(false);
+      setFormOpen(false);
       showToast(
         isTechEvaluatorAdmin
           ? `Admin feedback submitted for ${selectedEval.candidateName} — available in Evaluator Feedback`
-          : `Feedback submitted to Tech Evaluator Admin for ${selectedEval.candidateName}`,
+          : wasCorrection
+            ? `Corrected feedback resubmitted to Technical Evaluator Admin for ${selectedEval.candidateName}`
+            : `Feedback submitted to Tech Evaluator Admin for ${selectedEval.candidateName}`,
         'success'
       );
-      navigate(isTechEvaluatorAdmin ? '/feedback-review' : '/my-evaluations');
+      if (wasCorrection) {
+        setFbTab('submitted');
+      } else {
+        navigate(isTechEvaluatorAdmin ? '/feedback-review' : '/my-evaluations');
+      }
     } catch (err) {
       setConfirmOpen(false);
       showToast(err instanceof Error ? err.message : 'Failed to submit feedback', 'error');
@@ -498,31 +637,96 @@ export const FeedbackSubmitPage: React.FC = () => {
         >
           <Tab value="pending" label={`Pending (${pendingFeedbackCandidates.length})`} />
           <Tab value="submitted" label={`Submitted (${submittedFeedbackCandidates.length})`} />
+          {!isTechEvaluatorAdmin && (
+            <Tab value="needsCorrection" label={`Needs Correction (${needsCorrectionFeedbackRows.length})`} />
+          )}
         </Tabs>
       </Paper>
 
       {/* Interviewed Candidates Feedback Summary */}
       <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
-          Interviewed Candidates — {fbTab === 'submitted' ? 'Submitted' : 'Pending'} Feedbacks ({activeFeedbackCandidates.length})
+          Interviewed Candidates —{' '}
+          {fbTab === 'submitted' ? 'Submitted' : fbTab === 'needsCorrection' ? 'Needs Correction' : 'Pending'} Feedbacks (
+          {fbTab === 'needsCorrection' ? needsCorrectionFeedbackRows.length : activeFeedbackCandidates.length})
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.75 }}>
-          Click any interviewed candidate below to view or submit their feedback
+          {fbTab === 'needsCorrection'
+            ? 'Correct the returned feedback form using the admin reason, then resubmit to Technical Evaluator Admin.'
+            : 'Click any interviewed candidate below to view or submit their feedback'}
         </Typography>
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
             <TableHead>
               <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
                 <TableCell sx={{ fontWeight: 700 }}>Candidate Name</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Interview Date</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Feedback Status</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Rating &amp; Recommendation</TableCell>
+                {fbTab === 'needsCorrection' ? (
+                  <>
+                    <TableCell sx={{ fontWeight: 700 }}>Returned Document</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Correction Reason</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Return Date</TableCell>
+                  </>
+                ) : (
+                  <>
+                    <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Interview Date</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Feedback Status</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Rating &amp; Recommendation</TableCell>
+                  </>
+                )}
                 <TableCell sx={{ fontWeight: 700 }} align="right">Action</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {paginatedCandidates.length === 0 ? (
+              {fbTab === 'needsCorrection' ? (
+                needsCorrectionFeedbackRows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
+                      No feedback forms need correction right now.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  needsCorrectionFeedbackRows
+                    .slice(fbPage * fbRowsPerPage, fbPage * fbRowsPerPage + fbRowsPerPage)
+                    .map((row) => {
+                      const ev = row.evaluation;
+                      const isSelected = ev.id === selectedEvalId;
+                      return (
+                        <TableRow
+                          key={ev.id}
+                          hover
+                          selected={isSelected}
+                          onClick={() => handleSelectEvaluation(ev.id, true)}
+                          sx={{ cursor: 'pointer' }}
+                        >
+                          <TableCell>
+                            <Typography variant="body2" sx={{ fontWeight: 700 }}>{ev.candidateName}</Typography>
+                            <Typography variant="caption" color="text.secondary">{ev.appliedPosition}</Typography>
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge status="Feedback Form" />
+                          </TableCell>
+                          <TableCell>
+                            <Typography variant="body2">{row.correctionReason}</Typography>
+                          </TableCell>
+                          <TableCell className="font-mono-tabular">
+                            {row.returnedAt ? formatDateTime(row.returnedAt) : '—'}
+                          </TableCell>
+                          <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                            <Button
+                              size="small"
+                              variant="contained"
+                              color="warning"
+                              onClick={() => handleSelectEvaluation(ev.id, true)}
+                            >
+                              Correct &amp; Resubmit
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                )
+              ) : paginatedCandidates.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
                     {fbTab === 'submitted' ? 'No submitted feedbacks yet.' : 'No pending feedbacks right now.'}
@@ -530,7 +734,9 @@ export const FeedbackSubmitPage: React.FC = () => {
                 </TableRow>
               ) : (
                 paginatedCandidates.map((ev) => {
+                  const api = getFeedbackApiRecord(ev.id);
                   const fb = feedbacks.find((f) => f.evaluationId === ev.id);
+                  const status = String(api?.status || fb?.status || '');
                   const latestVer = fb && fb.versions.length > 0 ? fb.versions[fb.versions.length - 1] : null;
                   const isSelected = ev.id === selectedEvalId;
                   return (
@@ -552,9 +758,9 @@ export const FeedbackSubmitPage: React.FC = () => {
                       <TableCell>
                         <StatusBadge
                           status={
-                            fb?.status === 'Feedback Submitted'
+                            status === 'Feedback Submitted' || status === 'Submitted'
                               ? 'Submitted'
-                              : fb?.status || 'Awaiting Feedback'
+                              : status || 'Awaiting Feedback'
                           }
                         />
                       </TableCell>
@@ -578,7 +784,7 @@ export const FeedbackSubmitPage: React.FC = () => {
                           variant={isSelected ? 'contained' : 'outlined'}
                           onClick={() => handleSelectEvaluation(ev.id, true)}
                         >
-                          {fb ? 'View' : 'Fill Feedback'}
+                          {fb || api ? 'View' : 'Fill Feedback'}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -590,7 +796,7 @@ export const FeedbackSubmitPage: React.FC = () => {
         </TableContainer>
         <TablePagination
           component="div"
-          count={activeFeedbackCandidates.length}
+          count={fbTab === 'needsCorrection' ? needsCorrectionFeedbackRows.length : activeFeedbackCandidates.length}
           page={fbPage}
           onPageChange={(_, newPage) => setFbPage(newPage)}
           rowsPerPage={fbRowsPerPage}

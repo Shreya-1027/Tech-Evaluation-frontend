@@ -42,58 +42,67 @@ import { exportRows } from '../../utils/exportData';
 import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
 
 type AdminInterviewTab = 'upcoming' | 'completed';
-type CompletionStatusFilter = 'all' | 'both-pending' | 'evaluation-pending' | 'feedback-pending' | 'completed';
-type CompleteDialogStep = 'outcome' | 'completed-actions' | 'not-completed';
+type CompletionStatusFilter =
+  | 'all'
+  | 'pending-sheet'
+  | 'pending-remarks'
+  | 'ready'
+  | 'forwarded'
+  | 'completed';
+type CompleteDialogStep = 'outcome' | 'selected-actions' | 'rejected-remarks';
+type FormMode = 'sheet' | 'rejection';
 
 const JOINABLE_STATUSES = new Set(['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress']);
 
-const NOT_COMPLETED_REASONS = [
-  'Candidate did not join',
-  'Network/connectivity issue',
-  'Candidate was unavailable',
-  'Interview could not be conducted',
-  'Other',
-] as const;
+function isRejectedDecision(interview: InterviewDto): boolean {
+  return (
+    interview.candidateDecision === 'Rejected' ||
+    interview.completionOutcome === 'Incomplete'
+  );
+}
 
-function isInterviewNotCompleted(interview: InterviewDto): boolean {
-  return interview.completionOutcome === 'Incomplete';
+function isSelectedDecision(interview: InterviewDto): boolean {
+  return !isRejectedDecision(interview) && interview.candidateDecision !== 'Rejected';
 }
 
 function adminEvalSubmitted(interview: InterviewDto): boolean {
   return interview.adminEvaluationStatus === 'Submitted';
 }
 
-function adminFeedbackSubmitted(interview: InterviewDto): boolean {
-  return interview.adminFeedbackStatus === 'Submitted';
+function rejectionRemarksSubmitted(interview: InterviewDto): boolean {
+  return Boolean(
+    String(interview.rejectionRemarks || interview.incompleteReason || '').trim()
+  );
 }
 
 function requiredSubmissionsComplete(interview: InterviewDto): boolean {
-  if (isInterviewNotCompleted(interview)) return adminFeedbackSubmitted(interview);
-  return adminEvalSubmitted(interview) && adminFeedbackSubmitted(interview);
+  if (isRejectedDecision(interview)) return rejectionRemarksSubmitted(interview);
+  return adminEvalSubmitted(interview);
 }
 
-/** History bucket: Evaluation Sheet and/or Feedback already submitted. */
+/** History bucket: sheet or rejection remarks already submitted. */
 function hasSubmittedHistory(interview: InterviewDto): boolean {
-  if (isInterviewNotCompleted(interview)) return adminFeedbackSubmitted(interview);
-  return adminEvalSubmitted(interview) || adminFeedbackSubmitted(interview);
+  if (isRejectedDecision(interview)) return rejectionRemarksSubmitted(interview);
+  return adminEvalSubmitted(interview);
 }
 
 function adminEvalLabel(interview: InterviewDto): string {
-  if (isInterviewNotCompleted(interview)) return 'Not required';
+  if (isRejectedDecision(interview)) return 'Not required';
   if (interview.adminEvaluationStatus === 'Submitted') return 'Submitted';
   if (interview.adminEvaluationStatus === 'Draft') return 'Draft';
   return 'Pending';
 }
 
-function adminFeedbackLabel(interview: InterviewDto): string {
-  if (interview.adminFeedbackStatus === 'Submitted') return 'Submitted';
-  if (interview.adminFeedbackStatus === 'Draft') return 'Draft';
-  return 'Pending';
+function remarksLabel(interview: InterviewDto): string {
+  if (isSelectedDecision(interview) && interview.candidateDecision === 'Selected') return 'Not required';
+  if (!isRejectedDecision(interview)) return 'Not required';
+  return rejectionRemarksSubmitted(interview) ? 'Submitted' : 'Pending';
 }
 
 function outcomeDisplayLabel(interview: InterviewDto): string {
-  if (isInterviewNotCompleted(interview)) return 'Interview Not Completed';
-  return 'Interview Completed';
+  if (isRejectedDecision(interview)) return 'Rejected';
+  if (interview.candidateDecision === 'Selected') return 'Selected';
+  return 'Completed';
 }
 
 function isForwardedToRecruiter(interview: InterviewDto): boolean {
@@ -103,13 +112,8 @@ function isForwardedToRecruiter(interview: InterviewDto): boolean {
 function submissionStatusLabel(interview: InterviewDto): string {
   if (isForwardedToRecruiter(interview)) return 'Forwarded to Recruiter';
   if (requiredSubmissionsComplete(interview)) return 'Ready to Forward';
-  if (isInterviewNotCompleted(interview)) return 'Pending Feedback';
-  const evalDone = adminEvalSubmitted(interview);
-  const feedbackDone = adminFeedbackSubmitted(interview);
-  if (!evalDone && !feedbackDone) return 'Both Pending';
-  if (!evalDone) return 'Pending Evaluation Sheet';
-  if (!feedbackDone) return 'Pending Feedback';
-  return 'Ready to Forward';
+  if (isRejectedDecision(interview)) return 'Pending Rejection Remarks';
+  return 'Pending Evaluation Sheet';
 }
 
 function joinLink(interview: InterviewDto): string | null {
@@ -204,6 +208,18 @@ function mergeCompletedInterview(
       patch.adminForwardedToRecruiterBy !== undefined
         ? patch.adminForwardedToRecruiterBy
         : previous.adminForwardedToRecruiterBy,
+    candidateDecision:
+      patch.candidateDecision !== undefined ? patch.candidateDecision : previous.candidateDecision,
+    rejectionRemarks:
+      patch.rejectionRemarks !== undefined ? patch.rejectionRemarks : previous.rejectionRemarks,
+    rejectionRemarksSubmittedAt:
+      patch.rejectionRemarksSubmittedAt !== undefined
+        ? patch.rejectionRemarksSubmittedAt
+        : previous.rejectionRemarksSubmittedAt,
+    rejectionRemarksSubmittedBy:
+      patch.rejectionRemarksSubmittedBy !== undefined
+        ? patch.rejectionRemarksSubmittedBy
+        : previous.rejectionRemarksSubmittedBy,
   };
 }
 
@@ -222,44 +238,61 @@ async function enrichAdminSubmissionStatuses(list: InterviewDto[]): Promise<Inte
           String(sheet.evaluationId || sheet.evaluation_id || '') === interview.id &&
           String(sheet.submissionSource || 'EVALUATOR') === 'ADMIN'
       );
-      const adminFeedback = feedbackRows.find(
+      const rejectionRecord = feedbackRows.find(
         (row) =>
-          String(row.interviewId || row.evaluationId || '') === interview.id &&
-          String(row.submissionSource || 'EVALUATOR') === 'ADMIN'
+          (String(row.interviewId || row.evaluationId || '') === interview.id ||
+            String(row.id || '') === `FDB-ADMIN-REJECT-${interview.id}`) &&
+          (String(row.documentKind || '') === 'rejection_remarks' ||
+            String(row.id || '').includes('REJECT'))
       );
 
       let adminEvaluationStatus: InterviewDto['adminEvaluationStatus'] = 'Pending';
       if (adminSheet) {
-        adminEvaluationStatus = String(adminSheet.status) === 'Submitted' ? 'Submitted' : String(adminSheet.status) === 'Draft' ? 'Draft' : 'Pending';
+        adminEvaluationStatus =
+          String(adminSheet.status) === 'Submitted'
+            ? 'Submitted'
+            : String(adminSheet.status) === 'Draft'
+              ? 'Draft'
+              : 'Pending';
       }
 
-      let adminFeedbackStatus: InterviewDto['adminFeedbackStatus'] = 'Pending';
-      if (adminFeedback) {
-        const status = String(adminFeedback.status || '');
-        adminFeedbackStatus =
-          status && status !== 'Draft' && status !== 'Report Pending' ? 'Submitted' : status === 'Draft' ? 'Draft' : 'Pending';
-      }
+      const remarksFromRecord = String(
+        rejectionRecord?.rejectionRemarks || rejectionRecord?.additionalComments || ''
+      ).trim();
+      const rejectionRemarks =
+        String(interview.rejectionRemarks || interview.incompleteReason || '').trim() ||
+        remarksFromRecord ||
+        null;
 
       const forwarded =
-        Boolean(interview.adminForwardedToRecruiter)
-        || Boolean(adminSheet?.forwardedAt)
-        || Boolean(adminFeedback?.forwardedAt);
+        Boolean(interview.adminForwardedToRecruiter) ||
+        Boolean(adminSheet?.forwardedAt) ||
+        Boolean(rejectionRecord?.forwardedAt);
 
       return {
         ...interview,
         adminEvaluationStatus,
-        adminFeedbackStatus,
+        adminFeedbackStatus: 'Pending',
+        rejectionRemarks,
+        rejectionRemarksSubmittedAt:
+          interview.rejectionRemarksSubmittedAt ||
+          (rejectionRecord?.submittedAt ? String(rejectionRecord.submittedAt) : null) ||
+          (rejectionRecord?.forwardedAt ? String(rejectionRecord.forwardedAt) : null),
+        rejectionRemarksSubmittedBy:
+          interview.rejectionRemarksSubmittedBy ||
+          (rejectionRecord?.submittedBy ? String(rejectionRecord.submittedBy) : null) ||
+          (rejectionRecord?.forwardedBy ? String(rejectionRecord.forwardedBy) : null),
         adminSentToReview: Boolean(interview.adminSentToReview),
         adminSentToReviewAt: interview.adminSentToReviewAt || null,
         adminForwardedToRecruiter: forwarded,
         adminForwardedToRecruiterAt:
-          interview.adminForwardedToRecruiterAt
-          || (adminSheet?.forwardedAt ? String(adminSheet.forwardedAt) : null)
-          || (adminFeedback?.forwardedAt ? String(adminFeedback.forwardedAt) : null),
+          interview.adminForwardedToRecruiterAt ||
+          (adminSheet?.forwardedAt ? String(adminSheet.forwardedAt) : null) ||
+          (rejectionRecord?.forwardedAt ? String(rejectionRecord.forwardedAt) : null),
         adminForwardedToRecruiterBy:
-          interview.adminForwardedToRecruiterBy
-          || (adminSheet?.forwardedBy ? String(adminSheet.forwardedBy) : null)
-          || (adminFeedback?.forwardedBy ? String(adminFeedback.forwardedBy) : null),
+          interview.adminForwardedToRecruiterBy ||
+          (adminSheet?.forwardedBy ? String(adminSheet.forwardedBy) : null) ||
+          (rejectionRecord?.forwardedBy ? String(rejectionRecord.forwardedBy) : null),
       };
     });
   } catch {
@@ -284,11 +317,10 @@ export const TeAdminInterviewsView: React.FC = () => {
   const [candidateQuery, setCandidateQuery] = useState('');
   const [completionFilter, setCompletionFilter] = useState<CompletionStatusFilter>('all');
   const [formInterviewId, setFormInterviewId] = useState<string | null>(null);
-  const [formTab, setFormTab] = useState<'sheet' | 'feedback'>('sheet');
+  const [formMode, setFormMode] = useState<FormMode>('sheet');
   const [completeDialogId, setCompleteDialogId] = useState<string | null>(null);
   const [completeStep, setCompleteStep] = useState<CompleteDialogStep>('outcome');
-  const [notCompletedReason, setNotCompletedReason] = useState<string>(NOT_COMPLETED_REASONS[0]);
-  const [customNotCompletedReason, setCustomNotCompletedReason] = useState('');
+  const [rejectionRemarksDraft, setRejectionRemarksDraft] = useState('');
   const [busy, setBusy] = useState(false);
 
   const timezone = currentUser?.timezone || 'Asia/Kolkata';
@@ -370,15 +402,14 @@ export const TeAdminInterviewsView: React.FC = () => {
   const completedVisible = useMemo(() => {
     return completed.filter((interview) => {
       const evalDone = adminEvalSubmitted(interview);
-      const feedbackDone = adminFeedbackSubmitted(interview);
-      const notCompleted = isInterviewNotCompleted(interview);
-      if (completionFilter === 'both-pending') {
-        if (notCompleted) return !feedbackDone;
-        return !evalDone && !feedbackDone;
-      }
-      if (completionFilter === 'evaluation-pending') return !notCompleted && !evalDone;
-      if (completionFilter === 'feedback-pending') return !feedbackDone;
-      if (completionFilter === 'completed') return hasSubmittedHistory(interview);
+      const remarksDone = rejectionRemarksSubmitted(interview);
+      const rejected = isRejectedDecision(interview);
+      const forwarded = isForwardedToRecruiter(interview);
+      if (completionFilter === 'pending-sheet') return !rejected && !evalDone && !forwarded;
+      if (completionFilter === 'pending-remarks') return rejected && !remarksDone && !forwarded;
+      if (completionFilter === 'ready') return requiredSubmissionsComplete(interview) && !forwarded;
+      if (completionFilter === 'forwarded') return forwarded;
+      if (completionFilter === 'completed') return hasSubmittedHistory(interview) || forwarded;
       return true;
     });
   }, [completed, completionFilter]);
@@ -397,11 +428,12 @@ export const TeAdminInterviewsView: React.FC = () => {
     if (match.status === 'Completed') {
       setActiveTab('completed');
       setFormInterviewId(match.id);
-      setFormTab(
-        isInterviewNotCompleted(match) || (adminEvalSubmitted(match) && !adminFeedbackSubmitted(match))
-          ? 'feedback'
-          : 'sheet'
-      );
+      setFormMode(isRejectedDecision(match) ? 'rejection' : 'sheet');
+      if (isRejectedDecision(match)) {
+        setRejectionRemarksDraft(
+          String(match.rejectionRemarks || match.incompleteReason || '')
+        );
+      }
     } else {
       setActiveTab('upcoming');
     }
@@ -417,12 +449,12 @@ export const TeAdminInterviewsView: React.FC = () => {
     [interviews, completeDialogId]
   );
 
-  const openForms = (interviewId: string, tab: 'sheet' | 'feedback') => {
+  const openForms = (interviewId: string, mode: FormMode = 'sheet') => {
     const match = interviews.find((item) => item.id === interviewId);
-    if (match && isInterviewNotCompleted(match)) {
-      setFormTab('feedback');
-    } else {
-      setFormTab(tab);
+    const nextMode = match && isRejectedDecision(match) ? 'rejection' : mode;
+    setFormMode(nextMode);
+    if (nextMode === 'rejection' && match) {
+      setRejectionRemarksDraft(String(match.rejectionRemarks || match.incompleteReason || ''));
     }
     setFormInterviewId(interviewId);
   };
@@ -430,8 +462,7 @@ export const TeAdminInterviewsView: React.FC = () => {
   const resetCompleteDialog = () => {
     setCompleteDialogId(null);
     setCompleteStep('outcome');
-    setCustomNotCompletedReason('');
-    setNotCompletedReason(NOT_COMPLETED_REASONS[0]);
+    setRejectionRemarksDraft('');
   };
 
   const applyLocalCompletion = useCallback(
@@ -440,8 +471,9 @@ export const TeAdminInterviewsView: React.FC = () => {
       saved: Partial<InterviewDto> | null | undefined,
       options: {
         completionOutcome: 'Completed Successfully' | 'Incomplete';
-        incompleteReason?: string | null;
-        openForm?: 'sheet' | 'feedback' | null;
+        candidateDecision: 'Selected' | 'Rejected';
+        rejectionRemarks?: string | null;
+        openForm?: FormMode | null;
         toast: string;
       }
     ) => {
@@ -449,15 +481,20 @@ export const TeAdminInterviewsView: React.FC = () => {
         status: 'Completed',
         completedAt: saved?.completedAt || new Date().toISOString(),
         completionOutcome: options.completionOutcome,
-        incompleteReason:
-          options.completionOutcome === 'Incomplete' ? options.incompleteReason || null : null,
+        candidateDecision: options.candidateDecision,
+        rejectionRemarks:
+          options.candidateDecision === 'Rejected' ? options.rejectionRemarks || null : null,
+        incompleteReason: null,
       });
       setInterviews((prev) => prev.map((item) => (item.id === previous.id ? merged : item)));
       syncBackendInterviews([merged]);
       resetCompleteDialog();
       setActiveTab('completed');
       if (options.openForm) {
-        setFormTab(options.openForm);
+        setFormMode(options.openForm);
+        if (options.openForm === 'rejection') {
+          setRejectionRemarksDraft(String(options.rejectionRemarks || ''));
+        }
         setFormInterviewId(previous.id);
       } else {
         setFormInterviewId(null);
@@ -472,8 +509,9 @@ export const TeAdminInterviewsView: React.FC = () => {
       interview: InterviewDto,
       options: {
         completionOutcome: 'Completed Successfully' | 'Incomplete';
-        incompleteReason?: string;
-        openForm?: 'sheet' | 'feedback' | null;
+        candidateDecision: 'Selected' | 'Rejected';
+        rejectionRemarks?: string;
+        openForm?: FormMode | null;
         toast: string;
       }
     ) => {
@@ -482,7 +520,8 @@ export const TeAdminInterviewsView: React.FC = () => {
       try {
         const res = await interviewsApi.complete(interview.id, {
           completionOutcome: options.completionOutcome,
-          ...(options.incompleteReason ? { incompleteReason: options.incompleteReason } : {}),
+          candidateDecision: options.candidateDecision,
+          ...(options.rejectionRemarks ? { rejectionRemarks: options.rejectionRemarks } : {}),
         });
         saved = res?.interview || null;
       } catch {
@@ -495,21 +534,22 @@ export const TeAdminInterviewsView: React.FC = () => {
     [applyLocalCompletion]
   );
 
-  const handleOpenEvaluation = async () => {
+  const handleOpenSelected = async () => {
     if (!completeDialogInterview) return;
     await markCompleted(completeDialogInterview, {
       completionOutcome: 'Completed Successfully',
+      candidateDecision: 'Selected',
       openForm: 'sheet',
-      toast: 'Interview Completed — submit the Evaluation Sheet first. Feedback will follow.',
+      toast: 'Candidate marked Selected — submit the Technical Evaluation Sheet, then Forward to Recruiter.',
     });
   };
 
   const handleForwardToRecruiter = async (interview: InterviewDto) => {
     if (!requiredSubmissionsComplete(interview)) {
       showToast(
-        isInterviewNotCompleted(interview)
-          ? 'Submit Feedback before forwarding to the Recruiter.'
-          : 'Submit both the Evaluation Sheet and Feedback before forwarding to the Recruiter.',
+        isRejectedDecision(interview)
+          ? 'Submit Rejection Remarks before forwarding to the Recruiter.'
+          : 'Submit the Technical Evaluation Sheet before forwarding to the Recruiter.',
         'error'
       );
       return;
@@ -522,16 +562,26 @@ export const TeAdminInterviewsView: React.FC = () => {
     try {
       const res = await interviewsApi.forwardAdminToRecruiter(interview.id);
       if (!res.interview?.adminForwardedToRecruiter) {
-        throw new Error('Forwarding failed. Confirm both forms are submitted, then try again.');
+        throw new Error('Forwarding failed. Confirm required details are submitted, then try again.');
       }
       const updated = mergeCompletedInterview(interview, res.interview, {
         adminForwardedToRecruiter: true,
-        adminForwardedToRecruiterAt: res.forwardedAt || res.interview.adminForwardedToRecruiterAt || new Date().toISOString(),
-        adminForwardedToRecruiterBy: res.forwardedBy || res.interview.adminForwardedToRecruiterBy || null,
+        adminForwardedToRecruiterAt:
+          res.forwardedAt || res.interview.adminForwardedToRecruiterAt || new Date().toISOString(),
+        adminForwardedToRecruiterBy:
+          res.forwardedBy || res.interview.adminForwardedToRecruiterBy || null,
+        candidateDecision: res.interview.candidateDecision || interview.candidateDecision,
+        rejectionRemarks: res.interview.rejectionRemarks || interview.rejectionRemarks,
       });
       setInterviews((prev) => prev.map((item) => (item.id === interview.id ? updated : item)));
       syncBackendInterviews([updated]);
-      showToast('Evaluation Sheet and Feedback forwarded to the Recruiter.', 'success');
+      showToast(
+        isRejectedDecision(updated)
+          ? 'Rejection remarks forwarded to the Recruiter.'
+          : 'Technical Evaluation Sheet forwarded to the Recruiter.',
+        'success'
+      );
+      setFormInterviewId(null);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to forward to the Recruiter.', 'error');
     } finally {
@@ -539,24 +589,61 @@ export const TeAdminInterviewsView: React.FC = () => {
     }
   };
 
-  const handleConfirmNotCompleted = async () => {
-    if (!completeDialogInterview) return;
-    const trimmed = customNotCompletedReason.trim();
-    const finalReason =
-      notCompletedReason === 'Other'
-        ? trimmed
-        : trimmed
-          ? `${notCompletedReason}. ${trimmed}`
-          : notCompletedReason;
-    if (!finalReason) {
-      showToast('Please record why the interview was not completed.', 'error');
+  const handleSubmitRejectionRemarks = async (interview: InterviewDto) => {
+    const remarks = rejectionRemarksDraft.trim();
+    if (!remarks) {
+      showToast('Enter why the candidate was rejected or considered unsuitable.', 'error');
       return;
     }
+    if (isForwardedToRecruiter(interview)) {
+      showToast('Already forwarded — remarks are read-only.', 'info');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await interviewsApi.submitRejectionRemarks(interview.id, remarks);
+      const updated = mergeCompletedInterview(interview, res.interview, {
+        candidateDecision: 'Rejected',
+        rejectionRemarks: remarks,
+        rejectionRemarksSubmittedAt:
+          res.interview?.rejectionRemarksSubmittedAt || new Date().toISOString(),
+        rejectionRemarksSubmittedBy:
+          res.interview?.rejectionRemarksSubmittedBy || currentUser?.name || null,
+        status: 'Completed',
+        completionOutcome: 'Completed Successfully',
+      });
+      setInterviews((prev) => prev.map((item) => (item.id === interview.id ? updated : item)));
+      syncBackendInterviews([updated]);
+      setFormInterviewId(null);
+      setActiveTab('completed');
+      showToast('Rejection remarks saved. You can now Forward to Recruiter.', 'success');
+    } catch (err) {
+      // Local-first fallback
+      const updated = mergeCompletedInterview(interview, null, {
+        candidateDecision: 'Rejected',
+        rejectionRemarks: remarks,
+        rejectionRemarksSubmittedAt: new Date().toISOString(),
+        rejectionRemarksSubmittedBy: currentUser?.name || null,
+        status: 'Completed',
+        completionOutcome: 'Completed Successfully',
+      });
+      setInterviews((prev) => prev.map((item) => (item.id === interview.id ? updated : item)));
+      syncBackendInterviews([updated]);
+      setFormInterviewId(null);
+      showToast('Rejection remarks saved. You can now Forward to Recruiter.', 'success');
+      void err;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmRejected = async () => {
+    if (!completeDialogInterview) return;
     await markCompleted(completeDialogInterview, {
-      completionOutcome: 'Incomplete',
-      incompleteReason: finalReason,
-      openForm: 'feedback',
-      toast: 'Interview Not Completed — submit Feedback with the reason',
+      completionOutcome: 'Completed Successfully',
+      candidateDecision: 'Rejected',
+      openForm: 'rejection',
+      toast: 'Candidate marked Rejected — enter Rejection Remarks, then Forward to Recruiter.',
     });
   };
 
@@ -595,9 +682,10 @@ export const TeAdminInterviewsView: React.FC = () => {
           'Start / End': formatTimeRange(interview, timezone),
           Status: interview.status,
           'Submission Status': submissionStatusLabel(interview),
-          'Incomplete Reason': interview.incompleteReason || '',
+          Decision: outcomeDisplayLabel(interview),
+          'Rejection Remarks': interview.rejectionRemarks || interview.incompleteReason || '',
           'Evaluation Status': adminEvalLabel(interview),
-          'Feedback Status': adminFeedbackLabel(interview),
+          'Remarks Status': remarksLabel(interview),
           Link: joinLink(interview) || '',
         })),
         format
@@ -610,8 +698,8 @@ export const TeAdminInterviewsView: React.FC = () => {
 
   const completedActionButtons = (interview: InterviewDto) => {
     const evalDone = adminEvalSubmitted(interview);
-    const feedbackDone = adminFeedbackSubmitted(interview);
-    const notCompleted = isInterviewNotCompleted(interview);
+    const remarksDone = rejectionRemarksSubmitted(interview);
+    const rejected = isRejectedDecision(interview);
     const readyToForward = requiredSubmissionsComplete(interview);
     const forwarded = isForwardedToRecruiter(interview);
 
@@ -623,9 +711,7 @@ export const TeAdminInterviewsView: React.FC = () => {
             size="small"
             variant="outlined"
             startIcon={<VisibilityOutlinedIcon fontSize="small" />}
-            onClick={() =>
-              openForms(interview.id, notCompleted || !evalDone ? 'feedback' : 'sheet')
-            }
+            onClick={() => openForms(interview.id, rejected ? 'rejection' : 'sheet')}
           >
             View Submission
           </Button>
@@ -640,9 +726,7 @@ export const TeAdminInterviewsView: React.FC = () => {
             size="small"
             variant="outlined"
             startIcon={<VisibilityOutlinedIcon fontSize="small" />}
-            onClick={() =>
-              openForms(interview.id, notCompleted || !evalDone ? 'feedback' : 'sheet')
-            }
+            onClick={() => openForms(interview.id, rejected ? 'rejection' : 'sheet')}
           >
             View Submission
           </Button>
@@ -660,20 +744,19 @@ export const TeAdminInterviewsView: React.FC = () => {
       );
     }
 
-    if (notCompleted) {
+    if (rejected) {
       return (
         <Button
           size="small"
           variant="contained"
           startIcon={<RateReviewOutlinedIcon fontSize="small" />}
-          onClick={() => openForms(interview.id, 'feedback')}
+          onClick={() => openForms(interview.id, 'rejection')}
         >
-          Complete Feedback
+          {remarksDone ? 'View Rejection Remarks' : 'Enter Rejection Remarks'}
         </Button>
       );
     }
 
-    // Interview Completed — action buttons only (status lives in Evaluation / Feedback columns).
     return (
       <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.75 }}>
         {!evalDone ? (
@@ -693,25 +776,6 @@ export const TeAdminInterviewsView: React.FC = () => {
             onClick={() => openForms(interview.id, 'sheet')}
           >
             View Evaluation Sheet
-          </Button>
-        )}
-        {!feedbackDone ? (
-          <Button
-            size="small"
-            variant={evalDone ? 'contained' : 'outlined'}
-            startIcon={<RateReviewOutlinedIcon fontSize="small" />}
-            onClick={() => openForms(interview.id, 'feedback')}
-          >
-            Complete Feedback
-          </Button>
-        ) : (
-          <Button
-            size="small"
-            variant="outlined"
-            startIcon={<VisibilityOutlinedIcon fontSize="small" />}
-            onClick={() => openForms(interview.id, 'feedback')}
-          >
-            View Feedback
           </Button>
         )}
       </Box>
@@ -875,24 +939,38 @@ export const TeAdminInterviewsView: React.FC = () => {
               [
                 ['all', 'All', completed.length],
                 [
-                  'both-pending',
-                  'Both Pending',
-                  completed.filter((i) => {
-                    if (isInterviewNotCompleted(i)) return !adminFeedbackSubmitted(i);
-                    return !adminEvalSubmitted(i) && !adminFeedbackSubmitted(i);
-                  }).length,
+                  'pending-sheet',
+                  'Pending Sheet',
+                  completed.filter(
+                    (i) =>
+                      !isRejectedDecision(i) &&
+                      !adminEvalSubmitted(i) &&
+                      !isForwardedToRecruiter(i)
+                  ).length,
                 ],
                 [
-                  'evaluation-pending',
-                  'Pending Evaluation Sheet',
-                  completed.filter((i) => !isInterviewNotCompleted(i) && !adminEvalSubmitted(i)).length,
+                  'pending-remarks',
+                  'Pending Remarks',
+                  completed.filter(
+                    (i) =>
+                      isRejectedDecision(i) &&
+                      !rejectionRemarksSubmitted(i) &&
+                      !isForwardedToRecruiter(i)
+                  ).length,
                 ],
                 [
-                  'feedback-pending',
-                  'Pending Feedback',
-                  completed.filter((i) => !adminFeedbackSubmitted(i)).length,
+                  'ready',
+                  'Ready to Forward',
+                  completed.filter(
+                    (i) => requiredSubmissionsComplete(i) && !isForwardedToRecruiter(i)
+                  ).length,
                 ],
-                ['completed', 'Completed', completed.filter((i) => hasSubmittedHistory(i)).length],
+                [
+                  'forwarded',
+                  'Forwarded',
+                  completed.filter((i) => isForwardedToRecruiter(i)).length,
+                ],
+                ['completed', 'Submitted', completed.filter((i) => hasSubmittedHistory(i)).length],
               ] as Array<[CompletionStatusFilter, string, number]>
             ).map(([id, label, count]) => {
               const selected = completionFilter === id;
@@ -969,9 +1047,9 @@ export const TeAdminInterviewsView: React.FC = () => {
                     </>
                   ) : (
                     <>
-                      <th>Outcome</th>
-                      <th>Evaluation</th>
-                      <th>Feedback</th>
+                      <th>Decision</th>
+                      <th>Evaluation Sheet</th>
+                      <th>Remarks</th>
                       <th style={{ textAlign: 'right' }}>Actions</th>
                     </>
                   )}
@@ -1086,8 +1164,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                                   startIcon={<CheckCircleOutlineIcon fontSize="small" />}
                                   onClick={() => {
                                     setCompleteStep('outcome');
-                                    setCustomNotCompletedReason('');
-                                    setNotCompletedReason(NOT_COMPLETED_REASONS[0]);
+                                    setRejectionRemarksDraft('');
                                     setCompleteDialogId(interview.id);
                                   }}
                                   sx={{ textTransform: 'none', fontWeight: 700 }}
@@ -1107,11 +1184,11 @@ export const TeAdminInterviewsView: React.FC = () => {
                                   sx={{
                                     fontWeight: 700,
                                     mb: 0.5,
-                                    bgcolor: isInterviewNotCompleted(interview)
-                                      ? 'color-mix(in srgb, #F59E0B 16%, #fff)'
+                                    bgcolor: isRejectedDecision(interview)
+                                      ? 'color-mix(in srgb, var(--color-error) 14%, #fff)'
                                       : 'color-mix(in srgb, var(--color-success) 14%, #fff)',
-                                    color: isInterviewNotCompleted(interview)
-                                      ? '#B45309'
+                                    color: isRejectedDecision(interview)
+                                      ? 'var(--color-error-text)'
                                       : 'var(--color-success-text)',
                                     border: '1px solid var(--color-border-subtle)',
                                   }}
@@ -1122,20 +1199,22 @@ export const TeAdminInterviewsView: React.FC = () => {
                                     display: 'block',
                                     fontWeight: 700,
                                     color:
-                                      submission === 'Completed'
+                                      submission === 'Forwarded to Recruiter' ||
+                                      submission === 'Ready to Forward'
                                         ? 'var(--color-success-text)'
                                         : 'var(--color-text-secondary)',
                                   }}
                                 >
                                   {submission}
                                 </Typography>
-                                {isInterviewNotCompleted(interview) && interview.incompleteReason ? (
+                                {isRejectedDecision(interview) &&
+                                (interview.rejectionRemarks || interview.incompleteReason) ? (
                                   <Typography
                                     variant="caption"
                                     color="text.secondary"
                                     sx={{ display: 'block', mt: 0.25, maxWidth: 200 }}
                                   >
-                                    {interview.incompleteReason}
+                                    {interview.rejectionRemarks || interview.incompleteReason}
                                   </Typography>
                                 ) : null}
                               </Box>
@@ -1144,7 +1223,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                               <StatusBadge status={adminEvalLabel(interview)} />
                             </td>
                             <td>
-                              <StatusBadge status={adminFeedbackLabel(interview)} />
+                              <StatusBadge status={remarksLabel(interview)} />
                             </td>
                             <td style={{ textAlign: 'right' }}>{completedActionButtons(interview)}</td>
                           </>
@@ -1191,9 +1270,9 @@ export const TeAdminInterviewsView: React.FC = () => {
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   {formInterview.appliedPosition} · {formInterview.evaluatorName || 'Unassigned'} ·{' '}
-                  {isInterviewNotCompleted(formInterview)
-                    ? 'Feedback (Interview Not Completed)'
-                    : 'Evaluation & Feedback'}
+                  {formMode === 'rejection' || isRejectedDecision(formInterview)
+                    ? 'Rejection Remarks'
+                    : 'Technical Evaluation Sheet'}
                 </Typography>
               </Box>
               <IconButton size="small" onClick={() => setFormInterviewId(null)} aria-label="Close">
@@ -1204,45 +1283,107 @@ export const TeAdminInterviewsView: React.FC = () => {
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1.5 }}>
                 <Chip size="small" label={outcomeDisplayLabel(formInterview)} sx={{ fontWeight: 700 }} />
                 <Chip size="small" label={submissionStatusLabel(formInterview)} sx={{ fontWeight: 700 }} />
-                {!isInterviewNotCompleted(formInterview) && (
-                  <Chip size="small" label={`Evaluation · ${adminEvalLabel(formInterview)}`} sx={{ fontWeight: 700 }} />
+                {!isRejectedDecision(formInterview) && (
+                  <Chip
+                    size="small"
+                    label={`Evaluation · ${adminEvalLabel(formInterview)}`}
+                    sx={{ fontWeight: 700 }}
+                  />
                 )}
-                <Chip size="small" label={`Feedback · ${adminFeedbackLabel(formInterview)}`} sx={{ fontWeight: 700 }} />
+                {isRejectedDecision(formInterview) && (
+                  <Chip
+                    size="small"
+                    label={`Remarks · ${remarksLabel(formInterview)}`}
+                    sx={{ fontWeight: 700 }}
+                  />
+                )}
               </Box>
-              <AdminInterviewEvaluationPanel
-                interview={{
-                  interviewId: formInterview.id,
-                  candidateName: formInterview.candidateName,
-                  clientName: formInterview.clientName,
-                  appliedPosition: formInterview.appliedPosition,
-                  requiredSkills: formInterview.requiredSkills || [],
-                  scheduledStart: formInterview.scheduledStart,
-                  requestedAt: formInterview.requestedAt,
-                }}
-                initialTab={formTab}
-                feedbackOnly={isInterviewNotCompleted(formInterview)}
-                incompleteReason={formInterview.incompleteReason}
-                onSubmitted={(kind) => {
-                  void loadInterviews().then(() => {
-                    if (kind === 'sheet' && !isInterviewNotCompleted(formInterview)) {
-                      setFormTab('feedback');
-                      showToast(
-                        'Evaluation Sheet saved. Complete Feedback next — both are required before Forward to Recruiter.',
-                        'info'
-                      );
-                      return;
-                    }
-                    setFormInterviewId(null);
-                    setActiveTab('completed');
-                    if (kind === 'feedback') {
-                      showToast(
-                        'Forms ready. Use Forward to Recruiter in Completed.',
-                        'success'
-                      );
-                    }
-                  });
-                }}
-              />
+
+              {formMode === 'rejection' || isRejectedDecision(formInterview) ? (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                  <Alert severity="warning" sx={{ borderRadius: '10px' }}>
+                    Candidate Rejected — Evaluation Sheet and Feedback Form are not required. Enter mandatory
+                    rejection remarks explaining why the candidate was unsuitable.
+                  </Alert>
+                  <TextField
+                    label="Rejection Remarks"
+                    placeholder="Explain why the candidate was rejected or considered unsuitable"
+                    value={rejectionRemarksDraft}
+                    onChange={(event) => setRejectionRemarksDraft(event.target.value)}
+                    required
+                    multiline
+                    minRows={4}
+                    disabled={isForwardedToRecruiter(formInterview)}
+                    fullWidth
+                  />
+                  {rejectionRemarksSubmitted(formInterview) && (
+                    <Alert severity="success" sx={{ borderRadius: '10px' }}>
+                      Remarks submitted
+                      {formInterview.rejectionRemarksSubmittedBy
+                        ? ` by ${formInterview.rejectionRemarksSubmittedBy}`
+                        : ''}
+                      {formInterview.rejectionRemarksSubmittedAt
+                        ? ` on ${formatDateTime(formInterview.rejectionRemarksSubmittedAt)}`
+                        : ''}
+                      {isForwardedToRecruiter(formInterview) ? ' · Forwarded to Recruiter (read-only)' : ''}.
+                    </Alert>
+                  )}
+                  <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+                    <Button onClick={() => setFormInterviewId(null)}>Close</Button>
+                    {!isForwardedToRecruiter(formInterview) && (
+                      <Button
+                        variant="contained"
+                        disabled={busy || !rejectionRemarksDraft.trim()}
+                        onClick={() => void handleSubmitRejectionRemarks(formInterview)}
+                      >
+                        {busy
+                          ? 'Saving...'
+                          : rejectionRemarksSubmitted(formInterview)
+                            ? 'Update Remarks'
+                            : 'Submit Remarks'}
+                      </Button>
+                    )}
+                    {!isForwardedToRecruiter(formInterview) &&
+                      rejectionRemarksSubmitted(formInterview) && (
+                        <Button
+                          variant="contained"
+                          color="success"
+                          disabled={busy}
+                          startIcon={<SendOutlinedIcon fontSize="small" />}
+                          onClick={() => void handleForwardToRecruiter(formInterview)}
+                        >
+                          Forward to Recruiter
+                        </Button>
+                      )}
+                  </Box>
+                </Box>
+              ) : (
+                <AdminInterviewEvaluationPanel
+                  interview={{
+                    interviewId: formInterview.id,
+                    candidateName: formInterview.candidateName,
+                    clientName: formInterview.clientName,
+                    appliedPosition: formInterview.appliedPosition,
+                    requiredSkills: formInterview.requiredSkills || [],
+                    scheduledStart: formInterview.scheduledStart,
+                    requestedAt: formInterview.requestedAt,
+                  }}
+                  initialTab="sheet"
+                  sheetOnly
+                  onSubmitted={(kind) => {
+                    void loadInterviews().then(() => {
+                      if (kind === 'sheet') {
+                        setFormInterviewId(null);
+                        setActiveTab('completed');
+                        showToast(
+                          'Evaluation Sheet submitted. Use Forward to Recruiter in Completed.',
+                          'success'
+                        );
+                      }
+                    });
+                  }}
+                />
+              )}
             </DialogContent>
           </>
         )}
@@ -1268,29 +1409,30 @@ export const TeAdminInterviewsView: React.FC = () => {
             <DialogTitle sx={{ fontWeight: 800 }}>Complete Interview</DialogTitle>
             <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '12px !important' }}>
               <Alert severity="info" sx={{ borderRadius: '10px' }}>
-                Select the interview outcome for <strong>{completeDialogInterview.candidateName}</strong>. The interview
-                moves to Completed only after an outcome is chosen.
+                Choose the final decision for <strong>{completeDialogInterview.candidateName}</strong>. Selected
+                requires the Technical Evaluation Sheet only. Rejected requires Rejection Remarks only.
               </Alert>
               <Button
                 fullWidth
                 variant="contained"
+                color="success"
                 disabled={busy}
                 startIcon={<CheckCircleOutlineIcon />}
-                onClick={() => setCompleteStep('completed-actions')}
+                onClick={() => setCompleteStep('selected-actions')}
                 sx={{ justifyContent: 'flex-start', textTransform: 'none', fontWeight: 700, py: 1.1 }}
               >
-                Interview Completed
+                Selected
               </Button>
               <Button
                 fullWidth
                 variant="outlined"
-                color="warning"
+                color="error"
                 disabled={busy}
                 startIcon={<RateReviewOutlinedIcon />}
-                onClick={() => setCompleteStep('not-completed')}
+                onClick={() => setCompleteStep('rejected-remarks')}
                 sx={{ justifyContent: 'flex-start', textTransform: 'none', fontWeight: 700, py: 1.1 }}
               >
-                Interview Not Completed
+                Rejected
               </Button>
             </DialogContent>
             <DialogActions sx={{ px: 3, pb: 2.5 }}>
@@ -1301,21 +1443,21 @@ export const TeAdminInterviewsView: React.FC = () => {
           </>
         )}
 
-        {completeDialogInterview && completeStep === 'completed-actions' && (
+        {completeDialogInterview && completeStep === 'selected-actions' && (
           <>
-            <DialogTitle sx={{ fontWeight: 800 }}>Interview Completed</DialogTitle>
+            <DialogTitle sx={{ fontWeight: 800 }}>Candidate Selected</DialogTitle>
             <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '12px !important' }}>
               <Alert severity="info" sx={{ borderRadius: '10px' }}>
-                Start with the Technical Evaluation Sheet for{' '}
-                <strong>{completeDialogInterview.candidateName}</strong>. After it is submitted, Feedback will open
-                next — both are required before Forward to Recruiter.
+                Submit the Technical Evaluation Sheet for{' '}
+                <strong>{completeDialogInterview.candidateName}</strong>. Feedback Form is not required. Forward to
+                Recruiter unlocks after the sheet is submitted.
               </Alert>
               <Button
                 fullWidth
                 variant="contained"
                 disabled={busy}
                 startIcon={<TableChartOutlinedIcon />}
-                onClick={() => void handleOpenEvaluation()}
+                onClick={() => void handleOpenSelected()}
                 sx={{ justifyContent: 'flex-start', textTransform: 'none', fontWeight: 700, py: 1.1 }}
               >
                 Complete Evaluation Sheet
@@ -1329,43 +1471,21 @@ export const TeAdminInterviewsView: React.FC = () => {
           </>
         )}
 
-        {completeDialogInterview && completeStep === 'not-completed' && (
+        {completeDialogInterview && completeStep === 'rejected-remarks' && (
           <>
-            <DialogTitle sx={{ fontWeight: 800 }}>Interview Not Completed</DialogTitle>
+            <DialogTitle sx={{ fontWeight: 800 }}>Candidate Rejected</DialogTitle>
             <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
               <Alert severity="warning" sx={{ borderRadius: '10px' }}>
-                Evaluation Sheet is not required. Submit Feedback with the reason for{' '}
+                Evaluation Sheet and Feedback Form are not shown. Continue to enter mandatory Rejection Remarks for{' '}
                 <strong>{completeDialogInterview.candidateName}</strong>.
               </Alert>
-              <TextField
-                select
-                label="Reason"
-                value={notCompletedReason}
-                onChange={(event) => setNotCompletedReason(event.target.value)}
-                required
-              >
-                {NOT_COMPLETED_REASONS.map((reason) => (
-                  <MenuItem key={reason} value={reason}>
-                    {reason}
-                  </MenuItem>
-                ))}
-              </TextField>
-              <TextField
-                label={notCompletedReason === 'Other' ? 'Custom remarks' : 'Additional remarks (optional)'}
-                placeholder="Record detailed remarks"
-                value={customNotCompletedReason}
-                onChange={(event) => setCustomNotCompletedReason(event.target.value)}
-                required={notCompletedReason === 'Other'}
-                multiline
-                minRows={2}
-              />
             </DialogContent>
             <DialogActions sx={{ px: 3, pb: 2.5 }}>
               <Button onClick={() => setCompleteStep('outcome')} disabled={busy}>
                 Back
               </Button>
-              <Button variant="contained" disabled={busy} onClick={() => void handleConfirmNotCompleted()}>
-                {busy ? 'Saving...' : 'Continue to Feedback'}
+              <Button variant="contained" color="error" disabled={busy} onClick={() => void handleConfirmRejected()}>
+                {busy ? 'Saving...' : 'Continue to Rejection Remarks'}
               </Button>
             </DialogActions>
           </>

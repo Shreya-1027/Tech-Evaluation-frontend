@@ -1343,27 +1343,71 @@
         "workingShift": "Day Shift (IST Standard)",
         "highestQualification": "M.Tech Computer Science",
         "specialization": "Full-stack systems & evaluation leadership",
-        "certifications": ["AWS Solutions Architect", "CKA"],
+        "certifications": [
+          "AWS Solutions Architect",
+          "CKA"
+        ],
         "maxInterviewsPerDay": 3,
         "profileStatus": "Active",
         "timezone": "Asia/Kolkata",
         "overallExperienceYears": 14,
         "relevantExperienceYears": 12,
         "expertiseLevel": "Expert",
-        "workingDays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+        "workingDays": [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday"
+        ],
         "workingHoursStart": "09:30",
         "workingHoursEnd": "18:30",
         "shiftId": "SHF-DAY",
         "shiftCode": "DAY-IST",
         "shiftName": "Day Shift (IST Standard)",
         "dayTimings": {
-          "Monday": { "enabled": true, "start": "09:30", "end": "18:30", "type": "Full Day" },
-          "Tuesday": { "enabled": true, "start": "09:30", "end": "18:30", "type": "Full Day" },
-          "Wednesday": { "enabled": true, "start": "09:30", "end": "18:30", "type": "Full Day" },
-          "Thursday": { "enabled": true, "start": "09:30", "end": "18:30", "type": "Full Day" },
-          "Friday": { "enabled": true, "start": "09:30", "end": "18:30", "type": "Full Day" },
-          "Saturday": { "enabled": false, "start": "09:30", "end": "18:30", "type": "Full Day" },
-          "Sunday": { "enabled": false, "start": "09:30", "end": "18:30", "type": "Full Day" }
+          "Monday": {
+            "enabled": true,
+            "start": "09:30",
+            "end": "18:30",
+            "type": "Full Day"
+          },
+          "Tuesday": {
+            "enabled": true,
+            "start": "09:30",
+            "end": "18:30",
+            "type": "Full Day"
+          },
+          "Wednesday": {
+            "enabled": true,
+            "start": "09:30",
+            "end": "18:30",
+            "type": "Full Day"
+          },
+          "Thursday": {
+            "enabled": true,
+            "start": "09:30",
+            "end": "18:30",
+            "type": "Full Day"
+          },
+          "Friday": {
+            "enabled": true,
+            "start": "09:30",
+            "end": "18:30",
+            "type": "Full Day"
+          },
+          "Saturday": {
+            "enabled": false,
+            "start": "09:30",
+            "end": "18:30",
+            "type": "Full Day"
+          },
+          "Sunday": {
+            "enabled": false,
+            "start": "09:30",
+            "end": "18:30",
+            "type": "Full Day"
+          }
         },
         "breakTimes": [
           {
@@ -1373,7 +1417,13 @@
             "startTime": "13:30",
             "endTime": "14:15",
             "type": "Lunch",
-            "days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+            "days": [
+              "Monday",
+              "Tuesday",
+              "Wednesday",
+              "Thursday",
+              "Friday"
+            ]
           }
         ],
         "availabilityStatus": "Available",
@@ -1389,23 +1439,144 @@
         "bio": "Technical Evaluator Admin with deep coverage across backend, cloud, and frontend panels. Can personally conduct interviews when team capacity is constrained.",
         "timesheetAccess": "write",
         "skillsets": [
-          { "id": "ES-ADMIN-01", "evaluatorId": "EV-ADMIN", "skillName": "Python", "category": "Backend", "experienceYears": 12, "expertiseLevel": "Expert", "isPrimary": true, "preferenceRank": 1 },
-          { "id": "ES-ADMIN-02", "evaluatorId": "EV-ADMIN", "skillName": "Django", "category": "Backend", "experienceYears": 10, "expertiseLevel": "Expert", "isPrimary": true, "preferenceRank": 2 },
-          { "id": "ES-ADMIN-03", "evaluatorId": "EV-ADMIN", "skillName": "Java", "category": "Backend", "experienceYears": 11, "expertiseLevel": "Expert", "isPrimary": true, "preferenceRank": 3 },
-          { "id": "ES-ADMIN-04", "evaluatorId": "EV-ADMIN", "skillName": "Spring Boot", "category": "Backend", "experienceYears": 9, "expertiseLevel": "Expert", "isPrimary": false, "preferenceRank": 4 },
-          { "id": "ES-ADMIN-05", "evaluatorId": "EV-ADMIN", "skillName": "AWS", "category": "Cloud", "experienceYears": 10, "expertiseLevel": "Expert", "isPrimary": true, "preferenceRank": 5 },
-          { "id": "ES-ADMIN-06", "evaluatorId": "EV-ADMIN", "skillName": "React", "category": "Frontend", "experienceYears": 8, "expertiseLevel": "Advanced", "isPrimary": false, "preferenceRank": 6 },
-          { "id": "ES-ADMIN-07", "evaluatorId": "EV-ADMIN", "skillName": "System Design", "category": "Architecture", "experienceYears": 11, "expertiseLevel": "Expert", "isPrimary": true, "preferenceRank": 7 },
-          { "id": "ES-ADMIN-08", "evaluatorId": "EV-ADMIN", "skillName": "PostgreSQL", "category": "Data", "experienceYears": 9, "expertiseLevel": "Advanced", "isPrimary": false, "preferenceRank": 8 }
+          {
+            "id": "ES-ADMIN-01",
+            "evaluatorId": "EV-ADMIN",
+            "skillName": "Python",
+            "category": "Backend",
+            "experienceYears": 12,
+            "expertiseLevel": "Expert",
+            "isPrimary": true,
+            "preferenceRank": 1
+          },
+          {
+            "id": "ES-ADMIN-02",
+            "evaluatorId": "EV-ADMIN",
+            "skillName": "Django",
+            "category": "Backend",
+            "experienceYears": 10,
+            "expertiseLevel": "Expert",
+            "isPrimary": true,
+            "preferenceRank": 2
+          },
+          {
+            "id": "ES-ADMIN-03",
+            "evaluatorId": "EV-ADMIN",
+            "skillName": "Java",
+            "category": "Backend",
+            "experienceYears": 11,
+            "expertiseLevel": "Expert",
+            "isPrimary": true,
+            "preferenceRank": 3
+          },
+          {
+            "id": "ES-ADMIN-04",
+            "evaluatorId": "EV-ADMIN",
+            "skillName": "Spring Boot",
+            "category": "Backend",
+            "experienceYears": 9,
+            "expertiseLevel": "Expert",
+            "isPrimary": false,
+            "preferenceRank": 4
+          },
+          {
+            "id": "ES-ADMIN-05",
+            "evaluatorId": "EV-ADMIN",
+            "skillName": "AWS",
+            "category": "Cloud",
+            "experienceYears": 10,
+            "expertiseLevel": "Expert",
+            "isPrimary": true,
+            "preferenceRank": 5
+          },
+          {
+            "id": "ES-ADMIN-06",
+            "evaluatorId": "EV-ADMIN",
+            "skillName": "React",
+            "category": "Frontend",
+            "experienceYears": 8,
+            "expertiseLevel": "Advanced",
+            "isPrimary": false,
+            "preferenceRank": 6
+          },
+          {
+            "id": "ES-ADMIN-07",
+            "evaluatorId": "EV-ADMIN",
+            "skillName": "System Design",
+            "category": "Architecture",
+            "experienceYears": 11,
+            "expertiseLevel": "Expert",
+            "isPrimary": true,
+            "preferenceRank": 7
+          },
+          {
+            "id": "ES-ADMIN-08",
+            "evaluatorId": "EV-ADMIN",
+            "skillName": "PostgreSQL",
+            "category": "Data",
+            "experienceYears": 9,
+            "expertiseLevel": "Advanced",
+            "isPrimary": false,
+            "preferenceRank": 8
+          }
         ],
         "weeklyAvailability": [
-          { "id": "WKD-EV-ADMIN-MON", "dayOfWeek": "Monday", "startTime": "09:30", "endTime": "18:30", "isAvailable": true, "timezone": "Asia/Kolkata" },
-          { "id": "WKD-EV-ADMIN-TUE", "dayOfWeek": "Tuesday", "startTime": "09:30", "endTime": "18:30", "isAvailable": true, "timezone": "Asia/Kolkata" },
-          { "id": "WKD-EV-ADMIN-WED", "dayOfWeek": "Wednesday", "startTime": "09:30", "endTime": "18:30", "isAvailable": true, "timezone": "Asia/Kolkata" },
-          { "id": "WKD-EV-ADMIN-THU", "dayOfWeek": "Thursday", "startTime": "09:30", "endTime": "18:30", "isAvailable": true, "timezone": "Asia/Kolkata" },
-          { "id": "WKD-EV-ADMIN-FRI", "dayOfWeek": "Friday", "startTime": "09:30", "endTime": "18:30", "isAvailable": true, "timezone": "Asia/Kolkata" },
-          { "id": "WKD-EV-ADMIN-SAT", "dayOfWeek": "Saturday", "startTime": "09:30", "endTime": "18:30", "isAvailable": false, "timezone": "Asia/Kolkata" },
-          { "id": "WKD-EV-ADMIN-SUN", "dayOfWeek": "Sunday", "startTime": "09:30", "endTime": "18:30", "isAvailable": false, "timezone": "Asia/Kolkata" }
+          {
+            "id": "WKD-EV-ADMIN-MON",
+            "dayOfWeek": "Monday",
+            "startTime": "09:30",
+            "endTime": "18:30",
+            "isAvailable": true,
+            "timezone": "Asia/Kolkata"
+          },
+          {
+            "id": "WKD-EV-ADMIN-TUE",
+            "dayOfWeek": "Tuesday",
+            "startTime": "09:30",
+            "endTime": "18:30",
+            "isAvailable": true,
+            "timezone": "Asia/Kolkata"
+          },
+          {
+            "id": "WKD-EV-ADMIN-WED",
+            "dayOfWeek": "Wednesday",
+            "startTime": "09:30",
+            "endTime": "18:30",
+            "isAvailable": true,
+            "timezone": "Asia/Kolkata"
+          },
+          {
+            "id": "WKD-EV-ADMIN-THU",
+            "dayOfWeek": "Thursday",
+            "startTime": "09:30",
+            "endTime": "18:30",
+            "isAvailable": true,
+            "timezone": "Asia/Kolkata"
+          },
+          {
+            "id": "WKD-EV-ADMIN-FRI",
+            "dayOfWeek": "Friday",
+            "startTime": "09:30",
+            "endTime": "18:30",
+            "isAvailable": true,
+            "timezone": "Asia/Kolkata"
+          },
+          {
+            "id": "WKD-EV-ADMIN-SAT",
+            "dayOfWeek": "Saturday",
+            "startTime": "09:30",
+            "endTime": "18:30",
+            "isAvailable": false,
+            "timezone": "Asia/Kolkata"
+          },
+          {
+            "id": "WKD-EV-ADMIN-SUN",
+            "dayOfWeek": "Sunday",
+            "startTime": "09:30",
+            "endTime": "18:30",
+            "isAvailable": false,
+            "timezone": "Asia/Kolkata"
+          }
         ],
         "slots": []
       },
@@ -5336,7 +5507,8 @@
             "remarks": "Excellent resource and method semantics."
           }
         ],
-        "versions": []
+        "versions": [],
+        "recruiterVisible": true
       }
     ]
   },
@@ -5567,7 +5739,8 @@
         "additionalComments": "",
         "reportStatus": "Approved",
         "updatedAt": "2026-12-15T15:43:57.872Z",
-        "submittedAt": "2026-12-11T05:40:00.000Z"
+        "submittedAt": "2026-12-11T05:40:00.000Z",
+        "recruiterVisible": true
       },
       {
         "id": "TES-2026-007",
@@ -5621,7 +5794,8 @@
         "additionalComments": "Resubmission addressed all reviewer correction comments.",
         "reportStatus": "Submitted",
         "updatedAt": "2026-12-15T15:43:57.872Z",
-        "submittedAt": "2026-07-27T16:20:00Z"
+        "submittedAt": "2026-07-27T16:20:00Z",
+        "recruiterVisible": false
       },
       {
         "id": "TES-2026-003",
@@ -5675,7 +5849,8 @@
         "additionalComments": "Approved after a focused Azure follow-up.",
         "reportStatus": "Approved",
         "updatedAt": "2026-12-15T15:43:57.872Z",
-        "submittedAt": "2026-07-21T14:45:00Z"
+        "submittedAt": "2026-07-21T14:45:00Z",
+        "recruiterVisible": true
       },
       {
         "id": "TES-2026-005",
@@ -5729,7 +5904,8 @@
         "additionalComments": "Candidate handled architecture discussion clearly.",
         "reportStatus": "Approved",
         "updatedAt": "2026-12-15T15:43:57.872Z",
-        "submittedAt": "2026-07-15T15:10:00Z"
+        "submittedAt": "2026-07-15T15:10:00Z",
+        "recruiterVisible": true
       }
     ]
   },

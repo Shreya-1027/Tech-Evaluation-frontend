@@ -881,19 +881,26 @@ export const interviewsApi = {
       completionOutcome?: 'Completed Successfully' | 'Incomplete';
       candidateDecision?: 'Selected' | 'Rejected';
       incompleteReason?: string;
+      rejectionRemarks?: string;
     }
   ) =>
     apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(interviewId)}/complete`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  /** TE Admin My Evaluations — submit mandatory rejection remarks (Rejected path). */
+  submitRejectionRemarks: (interviewId: string, rejectionRemarks: string) =>
+    apiFetch<{ interview: InterviewDto }>(
+      `/interviews/${encodeURIComponent(interviewId)}/rejection-remarks`,
+      { method: 'POST', body: JSON.stringify({ rejectionRemarks }) }
+    ),
   /** TE Admin — push own sheet/feedback into Evaluation Review & Approval. */
   sendAdminToReview: (interviewId: string) =>
     apiFetch<{ interview: InterviewDto; sheetIds: string[]; feedbackIds: string[] }>(
       `/interviews/${encodeURIComponent(interviewId)}/admin-send-review`,
       { method: 'POST', body: JSON.stringify({}) }
     ),
-  /** TE Admin My Evaluations — forward completed sheet + feedback to Recruiter together. */
+  /** TE Admin My Evaluations — forward Selected sheet or Rejected remarks to Recruiter. */
   forwardAdminToRecruiter: (interviewId: string) =>
     apiFetch<{
       interview: InterviewDto;
@@ -1052,8 +1059,11 @@ export const feedbackApi = {
   tracking: () => apiFetch<{ tracking: Array<Record<string, unknown>> }>('/feedback/tracking'),
   listSheets: () => apiFetch<{ sheets: Array<Record<string, unknown>> }>('/feedback/sheets/list'),
   sheetHistory: (sheetId: string) => apiFetch<{ versions: Array<Record<string, unknown>>; actions: Array<Record<string, unknown>> }>(`/feedback/sheets/${encodeURIComponent(sheetId)}/history`),
-  reviewSheet: (sheetId: string, action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested', comments?: string) =>
-    apiFetch<{ ok: boolean }>(`/feedback/sheets/${encodeURIComponent(sheetId)}/review`, { method: 'POST', body: JSON.stringify({ action, comments }) }),
+  reviewSheet: (sheetId: string, action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested', comments?: string, correctionTarget?: string) =>
+    apiFetch<{ ok: boolean }>(`/feedback/sheets/${encodeURIComponent(sheetId)}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ action, comments, correctionTarget }),
+    }),
   forwardSheet: (sheetId: string) => apiFetch<{ ok: boolean; forwardedBy: string; forwardedAt: string }>(`/feedback/sheets/${encodeURIComponent(sheetId)}/forward`, { method: 'POST' }),
   submitSheet: (evaluationId: string, payload: Record<string, unknown>) =>
     apiFetch<{ sheet: Record<string, unknown> }>(`/feedback/sheets/submit/${encodeURIComponent(evaluationId)}`, {
@@ -1065,12 +1075,30 @@ export const feedbackApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  review: (feedbackId: string, action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested', comments?: string) =>
+  review: (feedbackId: string, action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested', comments?: string, correctionTarget?: string) =>
     apiFetch<{ feedback: Record<string, unknown> }>(`/feedback/${encodeURIComponent(feedbackId)}/review`, {
       method: 'POST',
-      body: JSON.stringify({ action, comments }),
+      body: JSON.stringify({ action, comments, correctionTarget }),
     }),
   forward: (feedbackId: string) => apiFetch<{ ok: boolean; forwardedBy: string; forwardedAt: string }>(`/feedback/${encodeURIComponent(feedbackId)}/forward`, { method: 'POST' }),
+  listRechecks: () => apiFetch<{ rechecks: Array<Record<string, unknown>> }>('/feedback/rechecks'),
+  requestRecheck: (payload: {
+    candidateId: string;
+    evaluationId: string;
+    reason: string;
+    candidateName?: string;
+    clientName?: string;
+    appliedPosition?: string;
+  }) =>
+    apiFetch<{ recheck: Record<string, unknown> }>('/feedback/rechecks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  decideRecheck: (recheckId: string, decision: 'Selected' | 'Rejected', comments?: string) =>
+    apiFetch<{ recheck: Record<string, unknown> }>(`/feedback/rechecks/${encodeURIComponent(recheckId)}/decide`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, comments }),
+    }),
 };
 
 export const reportApi = {

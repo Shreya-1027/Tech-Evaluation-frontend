@@ -21,6 +21,7 @@ import { PageTransition } from '../../components/PageTransition';
 import { candidatesApi, feedbackApi, interviewsApi } from '../../services/apiClient';
 import { CandidateDto, InterviewDto } from '../../types';
 import { formatDateOnly } from '../../utils/formatters';
+import { isRecruiterDocumentVisible } from '../../services/sharedWorkflowStore';
 
 const REQUEST_GRID_COLUMNS = 'minmax(280px, 2fr) minmax(180px, 1.15fr) 170px 240px';
 const REQUEST_TABLE_MIN_WIDTH = 950;
@@ -139,13 +140,8 @@ export const RecruiterDashboard: React.FC = () => {
   const feedbackReceived = useMemo(() => {
     const candidateIds = new Set(recruiterCandidates.map((candidate) => candidate.id));
     return feedbackRecords.filter((record) => {
-      const status = String(record.status || '');
-      const visible =
-        status === 'Approved'
-        || status === 'Forwarded to Recruiter'
-        || Boolean(record.forwardedAt);
       return (
-        visible &&
+        isRecruiterDocumentVisible(record) &&
         typeof record.submittedAt === 'string' &&
         Number.isFinite(Date.parse(record.submittedAt)) &&
         typeof record.candidateId === 'string' &&

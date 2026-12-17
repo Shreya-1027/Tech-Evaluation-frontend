@@ -29,7 +29,6 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
-import EditNoteOutlinedIcon from '@mui/icons-material/EditNoteOutlined';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
@@ -39,7 +38,6 @@ import { ColumnDef, DataTable } from '../../components/DataTable';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
 import {
-  TechEvaluationProblemStatement,
   TechEvaluationSheetCriterion,
   TechEvaluationSheetImage,
   TechEvaluationSheetRecord,
@@ -55,15 +53,6 @@ import {
 import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
-import { ProblemStatementsTable, createDefaultProblemStatements } from './ProblemStatementsTable';
-import {
-  CrossAccountSheetReview,
-  SheetCorrectionBanner,
-  SheetCorrectionRequestDialog,
-  normalizeBackendSheetRecord,
-  readCrossAccountSheetReviews,
-  resolveEvaluatorSheetState,
-} from './sheetCorrectionUtils';
 import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { feedbackApi } from '../../services/apiClient';
 import { ExportMenu } from '../../components/ExportMenu';
@@ -75,13 +64,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
     evaluators,
     techEvaluationSheets,
     saveTechEvaluationSheet,
-    requestTechSheetCorrection,
     syncBackendInterviews,
   } = useAppState();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const isEvaluator = currentUser?.role === UserRole.EVALUATOR;
   const isTechAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const adminBlankMode = isTechAdmin && searchParams.get('mode') === 'admin-blank';
@@ -101,14 +88,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
       .list()
       .then((res) => syncBackendInterviews(res.interviews))
       .catch(() => {});
-    if (isEvaluator) {
-      feedbackApi
-        .listSheets()
-        .then((res) => setEvaluatorBackendSheets((res.sheets || []).map((s) => normalizeBackendSheetRecord(s))))
-        .catch(() => {});
-      setCrossAccountReviews(readCrossAccountSheetReviews());
-    }
-  }, [currentUser?.role, isEvaluator, syncBackendInterviews]);
+  }, [currentUser?.role, syncBackendInterviews]);
 
   const myEvaluations = useMemo(
     () =>
@@ -125,31 +105,27 @@ export const TechEvaluationSheetPage: React.FC = () => {
     createDefaultEvaluationSheetRows()
   );
   const [images, setImages] = useState<TechEvaluationSheetImage[]>([]);
-  const [problemStatements, setProblemStatements] = useState<TechEvaluationProblemStatement[]>(() =>
-    createDefaultProblemStatements()
-  );
   const [selectedSheet, setSelectedSheet] = useState<TechEvaluationSheetRecord | null>(null);
   const [submittedSheetsFromBackend, setSubmittedSheetsFromBackend] = useState<TechEvaluationSheetRecord[]>([]);
-  const [evaluatorBackendSheets, setEvaluatorBackendSheets] = useState<TechEvaluationSheetRecord[]>([]);
-  const [crossAccountReviews, setCrossAccountReviews] = useState<CrossAccountSheetReview[]>(() =>
-    readCrossAccountSheetReviews()
-  );
-  const [correctionRequestOpen, setCorrectionRequestOpen] = useState(false);
   const [conclusion, setConclusion] = useState<'Fit' | 'Borderline Fit' | 'Not Fit'>('Fit');
   const [strengths, setStrengths] = useState('');
   const [areasOfImprovement, setAreasOfImprovement] = useState('');
   const [additionalComments, setAdditionalComments] = useState('');
   const sheetEditorRef = useRef<HTMLDivElement | null>(null);
   const appliedParamRef = useRef<string | null>(null);
-  const [sheetTab, setSheetTab] = useState<'pending' | 'submitted'>('pending');
+  const [sheetTab, setSheetTab] = useState<'pending' | 'submitted' | 'needsCorrection'>('pending');
   const [sheetPage, setSheetPage] = useState(0);
   const [sheetRowsPerPage, setSheetRowsPerPage] = useState(10);
 
   const refreshSubmittedSheets = useCallback(async () => {
-    if (!isTechAdmin && !isRecruiter) return;
     const res = await feedbackApi.listSheets();
     const mapped = (res.sheets || [])
-      .filter((sheet) => String(sheet.status) === 'Submitted' || (isTechAdmin && String(sheet.status) === 'Draft'))
+      .filter((sheet) => {
+        const status = String(sheet.status || '');
+        const reportStatus = String(sheet.reportStatus || '');
+        if (isTechAdmin) return status === 'Submitted' || status === 'Draft';
+        return status === 'Submitted' || reportStatus === 'Correction Required';
+      })
       .map((sheet): TechEvaluationSheetRecord => ({
         id: String(sheet.id || sheet.evaluation_id || ''),
         evaluationId: String(sheet.evaluation_id || sheet.evaluationId || ''),
@@ -167,8 +143,10 @@ export const TechEvaluationSheetPage: React.FC = () => {
         overallRating: Number(sheet.overall_rating || sheet.overallRating || 0),
         status: String(sheet.status) === 'Draft' ? 'Draft' : 'Submitted',
         reportStatus: String(sheet.reportStatus || sheet.status || 'Submitted'),
+        reviewComments: sheet.reviewComments ? String(sheet.reviewComments) : undefined,
+        reviewedAt: sheet.reviewedAt ? String(sheet.reviewedAt) : undefined,
         updatedAt: String(sheet.updated_at || sheet.updatedAt || ''),
-        submittedAt: sheet.submitted_at ? String(sheet.submitted_at) : undefined,
+        submittedAt: sheet.submitted_at ? String(sheet.submitted_at) : sheet.submittedAt ? String(sheet.submittedAt) : undefined,
         submittedBy: sheet.submitted_by ? String(sheet.submitted_by) : undefined,
         finalRecommendation: String(sheet.finalRecommendation || ''),
         strengths: String(sheet.strengths || ''),
@@ -176,30 +154,25 @@ export const TechEvaluationSheetPage: React.FC = () => {
         additionalComments: String(sheet.additionalComments || ''),
       }));
     setSubmittedSheetsFromBackend(mapped);
-  }, [isTechAdmin, isRecruiter]);
+  }, [isTechAdmin]);
 
   useEffect(() => {
-    if (!isTechAdmin && !isRecruiter) return;
     void refreshSubmittedSheets().catch(() => {});
-  }, [isTechAdmin, isRecruiter, refreshSubmittedSheets]);
-
-  const getEvaluatorSheetState = useCallback(
-    (evaluationId: string) =>
-      resolveEvaluatorSheetState({
-        evaluationId,
-        localSheets: techEvaluationSheets,
-        backendSheets: evaluatorBackendSheets,
-        crossAccountReviews,
-      }),
-    [crossAccountReviews, evaluatorBackendSheets, techEvaluationSheets]
-  );
+    const onShared = () => {
+      void refreshSubmittedSheets().catch(() => {});
+    };
+    window.addEventListener('sylvaeval:shared-workflow-changed', onShared);
+    window.addEventListener('sylvaeval:account-data-changed', onShared);
+    return () => {
+      window.removeEventListener('sylvaeval:shared-workflow-changed', onShared);
+      window.removeEventListener('sylvaeval:account-data-changed', onShared);
+    };
+  }, [refreshSubmittedSheets]);
 
   const interviewedEvaluations = useMemo(
     () =>
       myEvaluations.filter((ev) => {
-        const hasSheet = isEvaluator
-          ? Boolean(getEvaluatorSheetState(ev.id).sheet)
-          : techEvaluationSheets.some((s) => s.evaluationId === ev.id);
+        const hasSheet = techEvaluationSheets.some((s) => s.evaluationId === ev.id);
         return (
           hasSheet ||
           [
@@ -213,35 +186,71 @@ export const TechEvaluationSheetPage: React.FC = () => {
           ].includes(ev.status)
         );
       }),
-    [getEvaluatorSheetState, isEvaluator, myEvaluations, techEvaluationSheets]
+    [myEvaluations, techEvaluationSheets]
   );
+
+  const getSheetReportStatus = useCallback(
+    (evaluationId: string) => {
+      const backend = submittedSheetsFromBackend.find((sheet) => sheet.evaluationId === evaluationId);
+      const state = techEvaluationSheets.find((sheet) => sheet.evaluationId === evaluationId);
+      return String(backend?.reportStatus || state?.reportStatus || state?.status || '');
+    },
+    [submittedSheetsFromBackend, techEvaluationSheets]
+  );
+
+  const needsCorrectionSheetRows = useMemo(() => {
+    return interviewedEvaluations
+      .map((ev) => {
+        const backend = submittedSheetsFromBackend.find((sheet) => sheet.evaluationId === ev.id);
+        const state = techEvaluationSheets.find((sheet) => sheet.evaluationId === ev.id);
+        const sheet = backend || state;
+        const reportStatus = String(sheet?.reportStatus || '');
+        if (reportStatus !== 'Correction Required' && reportStatus !== 'Returned for Correction') return null;
+        return {
+          evaluation: ev,
+          sheet,
+          documentType: 'Evaluation Sheet',
+          correctionReason: String(
+            (sheet as (TechEvaluationSheetRecord & { reviewComments?: string }) | undefined)?.reviewComments || 'Correction required'
+          ),
+          returnedAt: String(
+            (sheet as (TechEvaluationSheetRecord & { reviewedAt?: string }) | undefined)?.reviewedAt
+            || sheet?.updatedAt
+            || ''
+          ),
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => Boolean(row));
+  }, [interviewedEvaluations, submittedSheetsFromBackend, techEvaluationSheets]);
 
   const submittedSheetEvaluations = useMemo(
     () =>
       interviewedEvaluations.filter((ev) => {
-        if (isEvaluator) {
-          const st = getEvaluatorSheetState(ev.id);
-          return st.isSubmitted && !st.isReturned;
-        }
-        return techEvaluationSheets.some((s) => s.evaluationId === ev.id && s.status === 'Submitted');
+        const hasSubmitted = techEvaluationSheets.some((s) => s.evaluationId === ev.id && s.status === 'Submitted')
+          || submittedSheetsFromBackend.some((s) => s.evaluationId === ev.id && s.status === 'Submitted');
+        if (!hasSubmitted) return false;
+        const reportStatus = getSheetReportStatus(ev.id);
+        return reportStatus !== 'Correction Required' && reportStatus !== 'Returned for Correction';
       }),
-    [getEvaluatorSheetState, interviewedEvaluations, isEvaluator, techEvaluationSheets]
+    [interviewedEvaluations, techEvaluationSheets, submittedSheetsFromBackend, getSheetReportStatus]
   );
 
   const pendingSheetEvaluations = useMemo(
     () =>
       interviewedEvaluations.filter((ev) => {
-        if (isEvaluator) {
-          const st = getEvaluatorSheetState(ev.id);
-          return !st.isSubmitted || st.isReturned;
-        }
-        return !techEvaluationSheets.some((s) => s.evaluationId === ev.id && s.status === 'Submitted');
+        const hasSubmitted = techEvaluationSheets.some((s) => s.evaluationId === ev.id && s.status === 'Submitted')
+          || submittedSheetsFromBackend.some((s) => s.evaluationId === ev.id && s.status === 'Submitted');
+        return !hasSubmitted;
       }),
-    [getEvaluatorSheetState, interviewedEvaluations, isEvaluator, techEvaluationSheets]
+    [interviewedEvaluations, techEvaluationSheets, submittedSheetsFromBackend]
   );
 
   const activeSheetEvaluations =
-    sheetTab === 'submitted' ? submittedSheetEvaluations : pendingSheetEvaluations;
+    sheetTab === 'submitted'
+      ? submittedSheetEvaluations
+      : sheetTab === 'needsCorrection'
+        ? needsCorrectionSheetRows.map((row) => row.evaluation)
+        : pendingSheetEvaluations;
 
   const paginatedEvaluations = useMemo(
     () =>
@@ -281,13 +290,9 @@ export const TechEvaluationSheetPage: React.FC = () => {
 
   const handleOpenNewSheet = () => {
     const firstPending =
-      myEvaluations.find((ev) => {
-        if (isEvaluator) {
-          const st = getEvaluatorSheetState(ev.id);
-          return !st.isSubmitted || st.isReturned;
-        }
-        return !techEvaluationSheets.some((s) => s.evaluationId === ev.id && s.status === 'Submitted');
-      }) || myEvaluations[0];
+      myEvaluations.find(
+        (ev) => !techEvaluationSheets.some((s) => s.evaluationId === ev.id && s.status === 'Submitted')
+      ) || myEvaluations[0];
     if (firstPending) {
       setSelectedEvalId(firstPending.id);
     }
@@ -295,46 +300,36 @@ export const TechEvaluationSheetPage: React.FC = () => {
   };
 
   const selectedEvaluation = myEvaluations.find((evaluation) => evaluation.id === selectedEvalId);
-  const selectedSheetState = useMemo(
-    () =>
-      selectedEvalId
-        ? getEvaluatorSheetState(selectedEvalId)
-        : {
-            sheet: null,
-            isSubmitted: false,
-            isReturned: false,
-            returnComments: '',
-            isCorrectionPending: false,
-            displayStatus: 'Pending',
-          },
-    [getEvaluatorSheetState, selectedEvalId]
+  const savedSheetFromState = techEvaluationSheets.find((sheet) => sheet.evaluationId === selectedEvalId);
+  const savedSheetFromBackend = submittedSheetsFromBackend.find((sheet) => sheet.evaluationId === selectedEvalId);
+  const savedSheet = savedSheetFromBackend
+    ? { ...savedSheetFromState, ...savedSheetFromBackend }
+    : savedSheetFromState;
+  const sheetReportStatus = String(
+    (savedSheet as (TechEvaluationSheetRecord & { reportStatus?: string; reviewComments?: string }) | undefined)?.reportStatus
+    || savedSheet?.status
+    || ''
   );
-  const savedSheet = isEvaluator
-    ? selectedSheetState.sheet
-    : techEvaluationSheets.find((sheet) => sheet.evaluationId === selectedEvalId) || null;
-  const isSheetReadOnly = isEvaluator
-    ? Boolean(selectedSheetState.isSubmitted && !selectedSheetState.isReturned)
-    : savedSheet?.status === 'Submitted';
+  const needsSheetCorrection =
+    sheetReportStatus === 'Correction Required' || sheetReportStatus === 'Returned for Correction';
+  const isSheetLocked = Boolean(savedSheet?.status === 'Submitted' && !needsSheetCorrection);
+  const sheetCorrectionComments = String(
+    (savedSheet as (TechEvaluationSheetRecord & { reviewComments?: string }) | undefined)?.reviewComments || ''
+  );
 
   useEffect(() => {
     if (adminBlankMode) {
       // Admin blank form: template criteria only — never copy another evaluator's submitted sheet.
       setCriteria(createDefaultEvaluationSheetRows());
       setImages([]);
-      setProblemStatements(createDefaultProblemStatements());
       setConclusion('Fit');
       setStrengths('');
       setAreasOfImprovement('');
       setAdditionalComments('');
       return;
     }
-    setCriteria(savedSheet?.criteria && savedSheet.criteria.length > 0 ? savedSheet.criteria : createDefaultEvaluationSheetRows());
+    setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
     setImages(savedSheet?.images || []);
-    setProblemStatements(
-      savedSheet?.problemStatements && savedSheet.problemStatements.length > 0
-        ? savedSheet.problemStatements
-        : createDefaultProblemStatements()
-    );
     setConclusion((savedSheet?.finalRecommendation as 'Fit' | 'Borderline Fit' | 'Not Fit') || 'Fit');
     setStrengths(savedSheet?.strengths || '');
     setAreasOfImprovement(savedSheet?.areasOfImprovement || '');
@@ -613,53 +608,59 @@ export const TechEvaluationSheetPage: React.FC = () => {
         status: asDraft ? 'Draft' : 'Submitted',
         criteria,
         images: images.map((image) => ({ name: image.name, type: image.type })),
+        overallRating,
+        finalRecommendation: conclusion,
+        strengths,
+        areasOfImprovement,
+        additionalComments,
+        candidateId: selectedEvaluation.candidateId,
+        candidateName: selectedEvaluation.candidateName,
+        clientName: selectedEvaluation.clientName,
+        evaluatorId: selectedEvaluation.evaluatorId,
+        evaluatorName: selectedEvaluation.evaluatorName,
+        evaluationDate: selectedEvaluation.scheduledStart || selectedEvaluation.requestedAt,
+        skills: selectedEvaluation.requiredSkills,
+        submissionSource: isTechAdmin ? 'ADMIN' : 'EVALUATOR',
       });
-      // Evaluators still co-submit feedback from the sheet. Admin sheet submissions stay separate.
-      if (!asDraft && !isTechAdmin) {
-        await feedbackApi
-          .submit(selectedEvaluation.id, {
-            overallRating,
-            recommendation: conclusion,
-            strengths,
-            areasOfImprovement,
-            additionalComments,
-            conclusion,
-            ratings: ratedCriteria.map((criterion) => ({
-              skillName: criterion.criterion,
-              rating: Number(criterion.rating),
-              remarks: criterion.remarks,
-            })),
-          })
-          .catch(() => null);
+      // Initial evaluator submit co-creates feedback. Correction resubmits only the returned sheet.
+      if (!asDraft && !isTechAdmin && !needsSheetCorrection) {
+        await feedbackApi.submit(selectedEvaluation.id, {
+          overallRating,
+          recommendation: conclusion,
+          strengths,
+          areasOfImprovement,
+          additionalComments,
+          conclusion,
+          ratings: ratedCriteria.map((criterion) => ({
+            skillName: criterion.criterion,
+            rating: Number(criterion.rating),
+            remarks: criterion.remarks,
+          })),
+          submissionSource: 'EVALUATOR',
+        });
       }
-      if (isTechAdmin) await refreshSubmittedSheets();
-      if (isEvaluator && !asDraft) {
-        const refreshedSheets = await feedbackApi.listSheets().catch(() => ({ sheets: [] }));
-        setEvaluatorBackendSheets((refreshedSheets.sheets || []).map((s) => normalizeBackendSheetRecord(s)));
-      }
+      await refreshSubmittedSheets();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to submit evaluation data', 'error');
       return;
     }
     if (!adminBlankMode) {
-      saveTechEvaluationSheet(selectedEvaluation.id, criteria, images, asDraft, {
-        problemStatements: problemStatements.filter((p) => p.topic.trim() || p.question.trim()),
-        finalRecommendation: conclusion,
-        strengths,
-        areasOfImprovement,
-        additionalComments,
-      });
+      saveTechEvaluationSheet(selectedEvaluation.id, criteria, images, asDraft);
     }
     showToast(
       asDraft
         ? 'Tech evaluation sheet saved as draft (not shared until completed & submitted)'
         : adminBlankMode
           ? 'Admin evaluation sheet submitted — available in Evaluation Sheet Review & Approval'
-          : selectedSheetState.isReturned
-            ? 'Corrected Tech Evaluation Sheet resubmitted to Technical Evaluator Admin and Recruiter'
+          : needsSheetCorrection
+            ? 'Corrected evaluation sheet resubmitted to Technical Evaluator Admin'
             : 'Tech evaluation sheet submitted to Technical Evaluator Admin and Recruiter',
       asDraft ? 'info' : 'success'
     );
+    if (!asDraft && needsSheetCorrection) {
+      setSheetTab('submitted');
+      setSheetDialogOpen(false);
+    }
     if (!asDraft && adminBlankMode) {
       navigate('/feedback-review');
     } else if (!asDraft) {
@@ -726,18 +727,12 @@ export const TechEvaluationSheetPage: React.FC = () => {
     if (adminBlankMode) {
       setCriteria(createDefaultEvaluationSheetRows());
       setImages([]);
-      setProblemStatements(createDefaultProblemStatements());
       setStrengths('');
       setAreasOfImprovement('');
       setAdditionalComments('');
     } else {
       setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
       setImages(savedSheet?.images || []);
-      setProblemStatements(
-        savedSheet?.problemStatements && savedSheet.problemStatements.length > 0
-          ? savedSheet.problemStatements
-          : createDefaultProblemStatements()
-      );
     }
     setSheetDialogOpen(false);
     showToast('Cancelled — unsaved changes discarded', 'info');
@@ -786,31 +781,100 @@ export const TechEvaluationSheetPage: React.FC = () => {
         >
           <Tab value="pending" label={`Pending (${pendingSheetEvaluations.length})`} />
           <Tab value="submitted" label={`Submitted (${submittedSheetEvaluations.length})`} />
+          {!isTechAdmin && !isRecruiter && (
+            <Tab value="needsCorrection" label={`Needs Correction (${needsCorrectionSheetRows.length})`} />
+          )}
         </Tabs>
       </Paper>
 
       {/* Interviewed Candidates Tech Evaluation Sheets Overview */}
       <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
-          Interviewed Candidates — {sheetTab === 'submitted' ? 'Submitted' : 'Pending'} Tech Evaluation Sheets ({activeSheetEvaluations.length})
+          Interviewed Candidates —{' '}
+          {sheetTab === 'submitted'
+            ? 'Submitted'
+            : sheetTab === 'needsCorrection'
+              ? 'Needs Correction'
+              : 'Pending'}{' '}
+          Tech Evaluation Sheets ({sheetTab === 'needsCorrection' ? needsCorrectionSheetRows.length : activeSheetEvaluations.length})
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.75 }}>
-          Click any interviewed candidate below to fill, review, export Excel, or download PDF
+          {sheetTab === 'needsCorrection'
+            ? 'Correct the returned evaluation sheet using the admin reason, then resubmit to Technical Evaluator Admin.'
+            : 'Click any interviewed candidate below to fill, review, export Excel, or download PDF'}
         </Typography>
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
             <TableHead>
               <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
                 <TableCell sx={{ fontWeight: 700 }}>Candidate Name</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Evaluation Date</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Sheet Status</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Overall Rating</TableCell>
+                {sheetTab === 'needsCorrection' ? (
+                  <>
+                    <TableCell sx={{ fontWeight: 700 }}>Returned Document</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Correction Reason</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Return Date</TableCell>
+                  </>
+                ) : (
+                  <>
+                    <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Evaluation Date</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Sheet Status</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Overall Rating</TableCell>
+                  </>
+                )}
                 <TableCell sx={{ fontWeight: 700 }} align="right">Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {paginatedEvaluations.length === 0 ? (
+              {sheetTab === 'needsCorrection' ? (
+                needsCorrectionSheetRows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
+                      No evaluation sheets need correction right now.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  needsCorrectionSheetRows
+                    .slice(sheetPage * sheetRowsPerPage, sheetPage * sheetRowsPerPage + sheetRowsPerPage)
+                    .map((row) => {
+                      const ev = row.evaluation;
+                      const isSelected = ev.id === selectedEvalId;
+                      return (
+                        <TableRow
+                          key={ev.id}
+                          hover
+                          selected={isSelected}
+                          onClick={() => handleSelectEvaluation(ev.id, true)}
+                          sx={{ cursor: 'pointer' }}
+                        >
+                          <TableCell>
+                            <Typography variant="body2" sx={{ fontWeight: 700 }}>{ev.candidateName}</Typography>
+                            <Typography variant="caption" color="text.secondary">{ev.appliedPosition}</Typography>
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge status="Evaluation Sheet" />
+                          </TableCell>
+                          <TableCell>
+                            <Typography variant="body2">{row.correctionReason}</Typography>
+                          </TableCell>
+                          <TableCell className="font-mono-tabular">
+                            {row.returnedAt ? formatDateTime(row.returnedAt) : '—'}
+                          </TableCell>
+                          <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                            <Button
+                              size="small"
+                              variant="contained"
+                              color="warning"
+                              onClick={() => handleSelectEvaluation(ev.id, true)}
+                            >
+                              Correct &amp; Resubmit
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                )
+              ) : paginatedEvaluations.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
                     {sheetTab === 'submitted'
@@ -820,12 +884,9 @@ export const TechEvaluationSheetPage: React.FC = () => {
                 </TableRow>
               ) : (
                 paginatedEvaluations.map((ev) => {
-                  const rowSheetState = isEvaluator ? getEvaluatorSheetState(ev.id) : null;
-                  const sheet = rowSheetState
-                    ? rowSheetState.sheet
-                    : techEvaluationSheets.find((s) => s.evaluationId === ev.id);
+                  const sheet = techEvaluationSheets.find((s) => s.evaluationId === ev.id)
+                    || submittedSheetsFromBackend.find((s) => s.evaluationId === ev.id);
                   const isSelected = ev.id === selectedEvalId;
-                  const rowBadgeStatus = rowSheetState ? rowSheetState.displayStatus : sheet?.status || 'Pending';
                   return (
                     <TableRow
                       key={ev.id}
@@ -843,7 +904,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
                         {formatDateOnly(ev.scheduledStart || ev.requestedAt)}
                       </TableCell>
                       <TableCell>
-                        <StatusBadge status={rowBadgeStatus} />
+                        <StatusBadge status={sheet?.reportStatus || sheet?.status || 'Pending'} />
                       </TableCell>
                       <TableCell>
                         <Typography variant="caption" sx={{ fontWeight: 700 }}>
@@ -889,11 +950,10 @@ export const TechEvaluationSheetPage: React.FC = () => {
                           )}
                           <Button
                             size="small"
-                            variant={isSelected ? 'contained' : rowSheetState?.isReturned ? 'contained' : 'outlined'}
-                            color={rowSheetState?.isReturned ? 'warning' : 'primary'}
+                            variant={isSelected ? 'contained' : 'outlined'}
                             onClick={() => handleSelectEvaluation(ev.id, true)}
                           >
-                            {rowSheetState?.isReturned ? 'Edit & Resubmit' : sheet ? 'View' : 'Fill Sheet'}
+                            {sheet ? 'View' : 'Fill Sheet'}
                           </Button>
                         </Box>
                       </TableCell>
@@ -906,7 +966,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
         </TableContainer>
         <TablePagination
           component="div"
-          count={activeSheetEvaluations.length}
+          count={sheetTab === 'needsCorrection' ? needsCorrectionSheetRows.length : activeSheetEvaluations.length}
           page={sheetPage}
           onPageChange={(_, newPage) => setSheetPage(newPage)}
           rowsPerPage={sheetRowsPerPage}
@@ -922,7 +982,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
         <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
           <span>
             {selectedEvaluation
-              ? `${isSheetReadOnly ? 'View Tech Evaluation Sheet' : 'Tech Evaluation Sheet'} — ${selectedEvaluation.candidateName}`
+              ? `${isSheetLocked ? 'View Tech Evaluation Sheet' : needsSheetCorrection ? 'Correct Tech Evaluation Sheet' : 'Tech Evaluation Sheet'} — ${selectedEvaluation.candidateName}`
               : 'Add New Tech Evaluation Sheet'}
           </span>
           <IconButton size="small" aria-label="Close" onClick={() => setSheetDialogOpen(false)}>
@@ -963,19 +1023,19 @@ export const TechEvaluationSheetPage: React.FC = () => {
               <TextField {...params} label="Search / Select Candidate Evaluation" placeholder="Type candidate name or ID..." />
             )}
           />
-          {savedSheet && (
-            <StatusBadge status={isEvaluator ? selectedSheetState.displayStatus : savedSheet.status} size="md" />
-          )}
+          {savedSheet && <StatusBadge status={needsSheetCorrection ? sheetReportStatus : savedSheet.status} size="md" />}
         </Box>
 
         {selectedEvaluation ? (
           <>
-            {isEvaluator && (
-              <SheetCorrectionBanner sheetState={selectedSheetState} timezone={currentUser?.timezone} />
-            )}
-            {isSheetReadOnly && !(isEvaluator && selectedSheetState.isCorrectionPending) && (
+            {isSheetLocked && (
               <Alert severity="info" sx={{ mb: 2 }}>
-                This technical evaluation sheet has been submitted (view only). You can export Excel, PDF, or Word{isEvaluator ? ', or request a correction from Technical Evaluator Admin' : ''} below.
+                This technical evaluation sheet has been submitted (view only). You can export Excel, PDF, or Word below.
+              </Alert>
+            )}
+            {needsSheetCorrection && (
+              <Alert severity="warning" sx={{ mb: 2 }}>
+                Returned for correction{sheetCorrectionComments ? `: ${sheetCorrectionComments}` : '.'} Update the sheet and resubmit to Technical Evaluator Admin.
               </Alert>
             )}
             <Box sx={{ mb: 2, p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
@@ -993,7 +1053,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
               Rating (1–5): 1 Unsatisfactory · 2 Needs Improvement · 3 Meets Expectations · 4 Exceeds Expectations · 5 Outstanding
             </Typography>
 
-            {savedSheet?.status !== 'Submitted' && (
+            {!isSheetLocked && (
               <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
                 <Button size="small" variant="outlined" startIcon={<AddIcon fontSize="small" />} onClick={addCriterion}>
                   Add Criterion
@@ -1004,22 +1064,14 @@ export const TechEvaluationSheetPage: React.FC = () => {
             <SheetTable
               criteria={criteria}
               overallRating={overallRating}
-              readOnly={isSheetReadOnly}
+              readOnly={isSheetLocked}
               onChange={updateCriterion}
               onRemove={(id) => setCriteria((current) => current.filter((criterion) => criterion.id !== id))}
             />
 
-            {currentUser?.role === UserRole.EVALUATOR && (
-              <ProblemStatementsTable
-                statements={problemStatements}
-                readOnly={isSheetReadOnly}
-                onChange={setProblemStatements}
-              />
-            )}
-
             <TechEvaluationSheetImageAttachments
               images={images}
-              readOnly={isSheetReadOnly}
+              readOnly={isSheetLocked}
               onImagesChange={setImages}
             />
 
@@ -1028,7 +1080,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
                 select
                 label="Final Conclusion"
                 value={conclusion}
-                slotProps={{ select: { readOnly: isSheetReadOnly } }}
+                slotProps={{ select: { readOnly: isSheetLocked } }}
                 sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
                 onChange={(e) => setConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
               >
@@ -1036,13 +1088,13 @@ export const TechEvaluationSheetPage: React.FC = () => {
                 <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
                 <MenuItem value="Not Fit">Not Fit</MenuItem>
               </TextField>
-              <TextField label="Strengths" slotProps={{ input: { readOnly: isSheetReadOnly } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
-              <TextField label="Areas of Improvement" slotProps={{ input: { readOnly: isSheetReadOnly } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
-              <TextField label="Additional Comments" slotProps={{ input: { readOnly: isSheetReadOnly } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
+              <TextField label="Strengths" slotProps={{ input: { readOnly: isSheetLocked } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
+              <TextField label="Areas of Improvement" slotProps={{ input: { readOnly: isSheetLocked } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
+              <TextField label="Additional Comments" slotProps={{ input: { readOnly: isSheetLocked } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
             </Box>
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
-              {!isSheetReadOnly && (
+              {!isSheetLocked && (
                 <Button variant="text" onClick={handleCancelSheet}>
                   Cancel
                 </Button>
@@ -1056,29 +1108,17 @@ export const TechEvaluationSheetPage: React.FC = () => {
               <Button variant="outlined" onClick={handleEvaluatorDownloadDocx} disabled={!completenessCheck.complete}>
                 Download Word
               </Button>
-              {!isSheetReadOnly ? (
+              {!isSheetLocked ? (
                 <>
                   <Button variant="outlined" onClick={() => handleSave(true)}>Save as Draft</Button>
                   <Button variant="contained" onClick={() => handleSave(false)} disabled={!completenessCheck.complete}>
-                    {isEvaluator && selectedSheetState.isReturned ? 'Resubmit Sheet' : 'Submit Sheet'}
+                    {needsSheetCorrection ? 'Resubmit Sheet' : 'Submit Sheet'}
                   </Button>
                 </>
               ) : (
-                <>
-                  {isEvaluator && !selectedSheetState.isCorrectionPending && (
-                    <Button
-                      variant="outlined"
-                      color="warning"
-                      startIcon={<EditNoteOutlinedIcon fontSize="small" />}
-                      onClick={() => setCorrectionRequestOpen(true)}
-                    >
-                      Request Correction
-                    </Button>
-                  )}
-                  <Button variant="outlined" onClick={() => setSheetDialogOpen(false)}>
-                    Close
-                  </Button>
-                </>
+                <Button variant="outlined" onClick={() => setSheetDialogOpen(false)}>
+                  Close
+                </Button>
               )}
             </Box>
           </>
@@ -1091,42 +1131,6 @@ export const TechEvaluationSheetPage: React.FC = () => {
         )}
         </DialogContent>
       </Dialog>
-
-      {isEvaluator && selectedEvaluation && (
-        <SheetCorrectionRequestDialog
-          open={correctionRequestOpen}
-          candidateName={selectedEvaluation.candidateName}
-          onClose={() => setCorrectionRequestOpen(false)}
-          onSubmit={(reason) => {
-            requestTechSheetCorrection(selectedEvaluation.id, reason, {
-              sheetId: savedSheet?.id,
-              candidateId: selectedEvaluation.candidateId,
-              candidateName: selectedEvaluation.candidateName,
-              clientName: selectedEvaluation.clientName,
-              evaluatorId: selectedEvaluation.evaluatorId,
-              evaluatorName: selectedEvaluation.evaluatorName,
-              department: selectedEvaluation.department,
-              market: selectedEvaluation.market,
-              skills: selectedEvaluation.requiredSkills,
-              evaluationDate: selectedEvaluation.scheduledStart || selectedEvaluation.requestedAt,
-              criteria: savedSheet?.criteria,
-              overallRating: savedSheet?.overallRating,
-              submittedAt: savedSheet?.submittedAt,
-              submittedBy: savedSheet?.submittedBy,
-              finalRecommendation: savedSheet?.finalRecommendation,
-              strengths: savedSheet?.strengths,
-              areasOfImprovement: savedSheet?.areasOfImprovement,
-              additionalComments: savedSheet?.additionalComments,
-              problemStatements: savedSheet?.problemStatements,
-            });
-            showToast(
-              `Correction request sent to Technical Evaluator Admin for ${selectedEvaluation.candidateName}`,
-              'info'
-            );
-            setCorrectionRequestOpen(false);
-          }}
-        />
-      )}
     </PageTransition>
   );
 };

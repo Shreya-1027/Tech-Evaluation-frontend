@@ -51,8 +51,10 @@ interface InterviewContext {
 interface AdminInterviewEvaluationPanelProps {
   interview: InterviewContext;
   initialTab?: FormTab;
-  /** When true, only the Feedback Form is shown (Interview Not Completed path). */
+  /** When true, only the Feedback Form is shown (legacy Incomplete path). */
   feedbackOnly?: boolean;
+  /** When true, only the Technical Evaluation Sheet is shown (Selected path — no Feedback Form). */
+  sheetOnly?: boolean;
   incompleteReason?: string | null;
   /** Called after a non-draft submit. Parent can chain sheet → feedback. */
   onSubmitted?: (kind: 'sheet' | 'feedback') => void;
@@ -71,6 +73,7 @@ interface AdminSheetRecord {
   submittedAt?: string;
   submittedBy?: string;
   reportStatus?: string;
+  forwardedAt?: string | null;
 }
 
 interface AdminFeedbackRecord {
@@ -85,6 +88,7 @@ interface AdminFeedbackRecord {
   additionalComments?: string;
   submittedAt?: string | null;
   submittedBy?: string | null;
+  forwardedAt?: string | null;
   ratings?: Array<{ skillName: string; rating: number; remarks?: string }>;
 }
 
@@ -92,16 +96,19 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
   interview,
   initialTab = 'sheet',
   feedbackOnly = false,
+  sheetOnly = false,
   incompleteReason = null,
   onSubmitted,
 }) => {
   const { currentUser } = useAuth();
   const { showToast } = useToast();
-  const [formTab, setFormTab] = useState<FormTab>(feedbackOnly ? 'feedback' : initialTab);
+  const [formTab, setFormTab] = useState<FormTab>(
+    sheetOnly ? 'sheet' : feedbackOnly ? 'feedback' : initialTab
+  );
 
   useEffect(() => {
-    setFormTab(feedbackOnly ? 'feedback' : initialTab);
-  }, [initialTab, interview.interviewId, feedbackOnly]);
+    setFormTab(sheetOnly ? 'sheet' : feedbackOnly ? 'feedback' : initialTab);
+  }, [initialTab, interview.interviewId, feedbackOnly, sheetOnly]);
 
   // —— Evaluation sheet state ——
   const [sheetRecord, setSheetRecord] = useState<AdminSheetRecord | null>(null);
@@ -259,6 +266,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
             submittedAt: adminSheet.submittedAt ? String(adminSheet.submittedAt) : adminSheet.submitted_at ? String(adminSheet.submitted_at) : undefined,
             submittedBy: adminSheet.submittedBy ? String(adminSheet.submittedBy) : adminSheet.submitted_by ? String(adminSheet.submitted_by) : undefined,
             reportStatus: String(adminSheet.reportStatus || adminSheet.status || ''),
+            forwardedAt: adminSheet.forwardedAt ? String(adminSheet.forwardedAt) : null,
           }
         : null;
       setSheetRecord(mappedSheet);
@@ -446,25 +454,33 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
     >
       <Box sx={{ p: 2, borderBottom: '1px solid var(--color-border)', background: 'var(--color-bg-subtle)' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
-          Admin Evaluation Forms
+          {sheetOnly ? 'Technical Evaluation Sheet' : feedbackOnly ? 'Feedback Form' : 'Admin Evaluation Forms'}
         </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.25 }}>
-          <StatusBadge status={sheetSubmitted ? sheetRecord?.reportStatus || 'Submitted' : sheetRecord?.status === 'Draft' ? 'Draft' : 'Pending'} />
-          <Typography variant="caption" color="text.secondary">
-            Sheet{sheetRecord?.submittedBy ? ` · ${sheetRecord.submittedBy}` : ''}
-            {sheetRecord?.submittedAt ? ` · ${formatDateTime(sheetRecord.submittedAt)}` : ''}
-          </Typography>
-          <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
-          <StatusBadge status={feedbackSubmitted ? String(feedbackRecord?.status) : feedbackRecord?.status === 'Draft' ? 'Draft' : 'Pending'} />
-          <Typography variant="caption" color="text.secondary">
-            Feedback{feedbackRecord?.submittedBy ? ` · ${feedbackRecord.submittedBy}` : currentUser?.name ? ` · ${currentUser.name}` : ''}
-            {feedbackRecord?.submittedAt ? ` · ${formatDateTime(String(feedbackRecord.submittedAt))}` : ''}
-            {feedbackRecord?.currentVersion ? ` · v${feedbackRecord.currentVersion}` : ''}
-          </Typography>
+          {!feedbackOnly && (
+            <>
+              <StatusBadge status={sheetSubmitted ? sheetRecord?.reportStatus || 'Submitted' : sheetRecord?.status === 'Draft' ? 'Draft' : 'Pending'} />
+              <Typography variant="caption" color="text.secondary">
+                Sheet{sheetRecord?.submittedBy ? ` · ${sheetRecord.submittedBy}` : ''}
+                {sheetRecord?.submittedAt ? ` · ${formatDateTime(sheetRecord.submittedAt)}` : ''}
+              </Typography>
+            </>
+          )}
+          {!sheetOnly && (
+            <>
+              {!feedbackOnly && <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />}
+              <StatusBadge status={feedbackSubmitted ? String(feedbackRecord?.status) : feedbackRecord?.status === 'Draft' ? 'Draft' : 'Pending'} />
+              <Typography variant="caption" color="text.secondary">
+                Feedback{feedbackRecord?.submittedBy ? ` · ${feedbackRecord.submittedBy}` : currentUser?.name ? ` · ${currentUser.name}` : ''}
+                {feedbackRecord?.submittedAt ? ` · ${formatDateTime(String(feedbackRecord.submittedAt))}` : ''}
+                {feedbackRecord?.currentVersion ? ` · v${feedbackRecord.currentVersion}` : ''}
+              </Typography>
+            </>
+          )}
         </Box>
       </Box>
 
-      {!feedbackOnly && (
+      {!feedbackOnly && !sheetOnly && (
         <Box sx={{ px: 1.25, pt: 1.25 }}>
           <Tabs
             value={formTab}
@@ -505,6 +521,11 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
             ) : null}
           </Alert>
         )}
+        {sheetOnly && (
+          <Alert severity="info" sx={{ mb: 1.5, borderRadius: '10px' }}>
+            Candidate Selected — complete and submit the Technical Evaluation Sheet only. Feedback Form is not required.
+          </Alert>
+        )}
         <Box sx={{ mb: 2, p: 1.75, borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-success-soft)' }}>
           <Typography variant="body2"><strong>Candidate:</strong> {interview.candidateName}</Typography>
           <Typography variant="body2"><strong>Position:</strong> {interview.appliedPosition}</Typography>
@@ -520,7 +541,9 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
               <Alert severity="success" sx={{ mb: 2 }}>
                 Submitted by {sheetRecord?.submittedBy || currentUser?.name}
                 {sheetRecord?.submittedAt ? ` on ${formatDateTime(sheetRecord.submittedAt)}` : ''}.
-                Review and approval continue in Evaluation Review &amp; Approval.
+                {sheetOnly
+                  ? ' Forward to Recruiter is now available in Completed.'
+                  : ' Review and approval continue in Evaluation Review & Approval.'}
               </Alert>
             )}
 
@@ -660,7 +683,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
           </Box>
         )}
 
-        {formTab === 'feedback' && (
+        {formTab === 'feedback' && !sheetOnly && (
           <Box>
             {feedbackSubmitted && (
               <Alert severity="success" sx={{ mb: 2 }}>

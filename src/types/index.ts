@@ -46,6 +46,8 @@ export type EvaluationStatus =
   | 'Report Generated'
   | 'Completed'
   | 'Forwarded to Recruiter'
+  | 'Selected'
+  | 'Rejected'
   | 'Cancelled';
 
 export type RecommendationOption =
@@ -193,6 +195,8 @@ export interface Candidate {
   recruiterId: string;
   recruiterName: string;
   evaluationStatus: EvaluationStatus;
+  candidateDecision?: 'Selected' | 'Rejected' | string | null;
+  rejectionRemarks?: string | null;
   createdDate: string;
   currentCompany: string;
   noticePeriod: string;
@@ -303,6 +307,9 @@ export interface TechEvaluationSheetRecord {
   additionalComments?: string;
   problemStatements?: TechEvaluationProblemStatement[];
   reportStatus?: string;
+  reviewComments?: string;
+  reviewedAt?: string;
+  recruiterVisible?: boolean;
   correctionComments?: string;
   returnedBy?: string;
   returnedAt?: string;
@@ -888,6 +895,10 @@ export interface InterviewDto {
   completionOutcome?: 'Completed Successfully' | 'Incomplete' | string | null;
   candidateDecision?: 'Selected' | 'Rejected' | string | null;
   incompleteReason?: string | null;
+  /** TE Admin My Evaluations — mandatory remarks when candidate is Rejected. */
+  rejectionRemarks?: string | null;
+  rejectionRemarksSubmittedAt?: string | null;
+  rejectionRemarksSubmittedBy?: string | null;
   transcriptId: string | null;
   transcriptStatus: string | null;
   /** Admin Technical Evaluation Sheet status (independent of interview completion). */
@@ -897,7 +908,7 @@ export interface InterviewDto {
   /** TE Admin only — true after Send to Evaluation Review & Approval. */
   adminSentToReview?: boolean;
   adminSentToReviewAt?: string | null;
-  /** TE Admin My Evaluations — both forms forwarded together to Recruiter. */
+  /** TE Admin My Evaluations — Selected sheet or Rejected remarks forwarded to Recruiter. */
   adminForwardedToRecruiter?: boolean;
   adminForwardedToRecruiterAt?: string | null;
   adminForwardedToRecruiterBy?: string | null;

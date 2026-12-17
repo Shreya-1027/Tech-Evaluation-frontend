@@ -40,6 +40,8 @@ import { exportEvaluationSheetToExcel, isEvaluationSheetComplete } from '../util
 import { buildEvaluationSheetPdfBytes, buildSimplePdfBytes, triggerPdfDownload } from '../utils/pdfExport';
 import * as XLSX from 'xlsx';
 import { recruiterDemoFeedback, recruiterDemoSheets } from '../mocks/recruiterEvaluationMocks';
+import { isRecruiterDocumentVisible, listSharedCandidates } from '../services/sharedWorkflowStore';
+import { useSharedWorkflowSync } from '../hooks/useSharedWorkflowSync';
 
 interface SharedFeedbackItem {
   id: string;
@@ -71,7 +73,19 @@ interface SubmittedEvaluationOutputsProps {
   recruiterTabbedView?: boolean;
 }
 
-type SharedTechSheet = TechEvaluationSheetRecord & { appliedPosition?: string; isDemo?: boolean };
+type SharedTechSheet = TechEvaluationSheetRecord & {
+  appliedPosition?: string;
+  isDemo?: boolean;
+  recruiterVisible?: boolean;
+  reviewComments?: string;
+  correctionInProgress?: boolean;
+  candidateDecision?: string | null;
+};
+type SharedFeedbackRow = SharedFeedbackItem & {
+  recruiterVisible?: boolean;
+  correctionInProgress?: boolean;
+  candidateDecision?: string | null;
+};
 type RecruiterDownloadTarget =
   | { type: 'sheet'; record: SharedTechSheet }
   | { type: 'feedback'; record: SharedFeedbackItem };
@@ -86,7 +100,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
 }) => {
   const { showToast } = useToast();
   const [sheets, setSheets] = useState<SharedTechSheet[]>([]);
-  const [feedbacks, setFeedbacks] = useState<SharedFeedbackItem[]>([]);
+  const [feedbacks, setFeedbacks] = useState<SharedFeedbackRow[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<SharedTechSheet | null>(null);
   const [selectedFeedback, setSelectedFeedback] = useState<SharedFeedbackItem | null>(null);
   const [sheetStatusFilter, setSheetStatusFilter] = useState('All');
@@ -94,40 +108,53 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState('All');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [recheckTarget, setRecheckTarget] = useState<SharedTechSheet | SharedFeedbackRow | null>(null);
+  const [recheckReason, setRecheckReason] = useState('');
+  const [recheckSubmitting, setRecheckSubmitting] = useState(false);
+  const [candidateDecisions, setCandidateDecisions] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    let active = true;
+  const reloadOutputs = React.useCallback(() => {
     feedbackApi
       .listSheets()
       .then((res) => {
-        if (!active) return;
         const mapped = (res.sheets || [])
-          .filter((s) => String(s.status) === 'Submitted')
-          .map((s): SharedTechSheet => ({
-            id: String(s.id || s.evaluation_id || ''),
-            evaluationId: String(s.evaluation_id || s.evaluationId || ''),
-            candidateId: String(s.candidate_id || s.candidateId || ''),
-            candidateName: String(s.candidate_name || s.candidateName || ''),
-            evaluatorId: String(s.evaluator_id || s.evaluatorId || ''),
-            evaluatorName: String(s.evaluator_name || s.evaluatorName || ''),
-            department: String(s.department || 'Backend Engineering'),
-            market: (s.market as TechEvaluationSheetRecord['market']) || 'Domestic',
-            clientName: String(s.client_name || s.clientName || ''),
-            appliedPosition: String(s.applied_position || s.appliedPosition || ''),
-            skills: Array.isArray(s.skills) ? (s.skills as string[]) : [],
-            evaluationDate: String(s.evaluation_date || s.evaluationDate || s.scheduled_start || s.updated_at || ''),
-            criteria: Array.isArray(s.criteria) ? (s.criteria as TechEvaluationSheetCriterion[]) : [],
-            images: Array.isArray(s.images) ? (s.images as TechEvaluationSheetImage[]) : [],
-            overallRating: Number(s.overall_rating ?? s.overallRating ?? 0),
-            status: 'Submitted',
-            updatedAt: String(s.updated_at || s.updatedAt || ''),
-            submittedAt: s.submitted_at
-              ? String(s.submitted_at)
-              : s.submittedAt
-              ? String(s.submittedAt)
-              : undefined,
-            reportStatus: s.reportStatus ? String(s.reportStatus) : 'Submitted',
-          } as TechEvaluationSheetRecord & { reportStatus?: string }));
+          .filter((s) => String(s.status) === 'Submitted' || String(s.reportStatus || '') === 'Correction Required')
+          .map((s): SharedTechSheet => {
+            const reportStatus = String(s.reportStatus || s.status || 'Submitted');
+            const visible = isRecruiterDocumentVisible(s);
+            return {
+              id: String(s.id || s.evaluation_id || ''),
+              evaluationId: String(s.evaluation_id || s.evaluationId || ''),
+              candidateId: String(s.candidate_id || s.candidateId || ''),
+              candidateName: String(s.candidate_name || s.candidateName || ''),
+              evaluatorId: String(s.evaluator_id || s.evaluatorId || ''),
+              evaluatorName: String(s.evaluator_name || s.evaluatorName || ''),
+              department: String(s.department || 'Backend Engineering'),
+              market: (s.market as TechEvaluationSheetRecord['market']) || 'Domestic',
+              clientName: String(s.client_name || s.clientName || ''),
+              appliedPosition: String(s.applied_position || s.appliedPosition || ''),
+              skills: Array.isArray(s.skills) ? (s.skills as string[]) : [],
+              evaluationDate: String(s.evaluation_date || s.evaluationDate || s.scheduled_start || s.updated_at || ''),
+              criteria: Array.isArray(s.criteria) ? (s.criteria as TechEvaluationSheetCriterion[]) : [],
+              images: Array.isArray(s.images) ? (s.images as TechEvaluationSheetImage[]) : [],
+              overallRating: Number(s.overall_rating ?? s.overallRating ?? 0),
+              status: 'Submitted',
+              updatedAt: String(s.updated_at || s.updatedAt || ''),
+              submittedAt: s.submitted_at
+                ? String(s.submitted_at)
+                : s.submittedAt
+                  ? String(s.submittedAt)
+                  : undefined,
+              reportStatus,
+              recruiterVisible: s.recruiterVisible !== false && visible,
+              reviewComments: s.reviewComments ? String(s.reviewComments) : '',
+              correctionInProgress: !visible && (reportStatus === 'Correction Required' || s.recruiterVisible === false),
+              finalRecommendation: s.finalRecommendation ? String(s.finalRecommendation) : undefined,
+              strengths: s.strengths ? String(s.strengths) : undefined,
+              areasOfImprovement: s.areasOfImprovement ? String(s.areasOfImprovement) : undefined,
+              additionalComments: s.additionalComments ? String(s.additionalComments) : undefined,
+            };
+          });
         setSheets(mapped);
       })
       .catch(() => {});
@@ -135,21 +162,68 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
     feedbackApi
       .list()
       .then((res) => {
-        if (!active) return;
-        setFeedbacks((res.feedback || []) as unknown as SharedFeedbackItem[]);
+        const mapped = (res.feedback || []).map((f) => {
+          const visible = isRecruiterDocumentVisible(f);
+          const status = String(f.status || 'Submitted');
+          return {
+            ...(f as unknown as SharedFeedbackItem),
+            recruiterVisible: f.recruiterVisible !== false && visible,
+            correctionInProgress: !visible && (status === 'Correction Required' || f.recruiterVisible === false),
+          } as SharedFeedbackRow;
+        });
+        setFeedbacks(mapped);
       })
       .catch(() => {});
 
-    return () => {
-      active = false;
-    };
+    feedbackApi
+      .listRechecks()
+      .then((res) => {
+        const map: Record<string, string> = {};
+        listSharedCandidates().forEach((candidate) => {
+          const cid = String(candidate.id || '');
+          const decision = String(candidate.candidateDecision || candidate.evaluationStatus || '');
+          if (cid && (decision === 'Selected' || decision === 'Rejected')) {
+            map[cid] = decision;
+          }
+        });
+        (res.rechecks || []).forEach((row) => {
+          const cid = String(row.candidateId || '');
+          const decision = String(row.decision || row.status || '');
+          if (cid && (decision === 'Selected' || decision === 'Rejected')) {
+            map[cid] = decision;
+          }
+        });
+        setCandidateDecisions(map);
+      })
+      .catch(() => {
+        const map: Record<string, string> = {};
+        listSharedCandidates().forEach((candidate) => {
+          const cid = String(candidate.id || '');
+          const decision = String(candidate.candidateDecision || candidate.evaluationStatus || '');
+          if (cid && (decision === 'Selected' || decision === 'Rejected')) {
+            map[cid] = decision;
+          }
+        });
+        setCandidateDecisions(map);
+      });
   }, []);
+
+  useEffect(() => {
+    reloadOutputs();
+  }, [reloadOutputs]);
+  useSharedWorkflowSync(reloadOutputs, recruiterTabbedView || recruiterReadOnlyFilters);
 
   const scopedSheets = useMemo(
     () => sheets.filter((s) => {
       if (candidateId && s.candidateId !== candidateId) return false;
       const reportStatus = String((s as TechEvaluationSheetRecord & { reportStatus?: string }).reportStatus || s.status);
-      if (recruiterTabbedView && reportStatus !== 'Approved') return false;
+      if (recruiterTabbedView) {
+        return Boolean(s.correctionInProgress) || isRecruiterDocumentVisible({
+          ...s,
+          reportStatus,
+          recruiterVisible: s.recruiterVisible,
+        } as unknown as Record<string, unknown>);
+      }
       const date = (s.submittedAt || s.updatedAt || '').slice(0, 10);
       if (recruiterReadOnlyFilters && sheetStatusFilter !== 'All' && reportStatus !== sheetStatusFilter) return false;
       if (recruiterReadOnlyFilters && sheetMarketFilter !== 'All' && s.market !== sheetMarketFilter) return false;
@@ -163,7 +237,9 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
   const scopedFeedbacks = useMemo(
     () => feedbacks.filter((f) => {
       if (candidateId && f.candidateId !== candidateId) return false;
-      if (recruiterTabbedView && f.status !== 'Approved') return false;
+      if (recruiterTabbedView) {
+        return Boolean(f.correctionInProgress) || isRecruiterDocumentVisible(f as unknown as Record<string, unknown>);
+      }
       if (recruiterReadOnlyFilters && feedbackStatusFilter !== 'All' && f.status !== feedbackStatusFilter) return false;
       const date = (f.submittedAt || '').slice(0, 10);
       if (recruiterReadOnlyFilters && dateFrom && date && date < dateFrom) return false;
@@ -513,6 +589,37 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
     },
   ];
 
+  const submitRecheckRequest = async () => {
+    if (!recheckTarget || !recheckReason.trim()) {
+      showToast('Enter a reason before sending for recheck.', 'error');
+      return;
+    }
+    setRecheckSubmitting(true);
+    try {
+      const evaluationId = 'evaluationId' in recheckTarget
+        ? String(recheckTarget.evaluationId || '')
+        : String((recheckTarget as SharedFeedbackRow).interviewId || '');
+      await feedbackApi.requestRecheck({
+        candidateId: recheckTarget.candidateId,
+        evaluationId,
+        reason: recheckReason.trim(),
+        candidateName: recheckTarget.candidateName,
+        clientName: recheckTarget.clientName,
+        appliedPosition: recheckTarget.appliedPosition,
+      });
+      showToast(`Recheck requested for ${recheckTarget.candidateName}`, 'success');
+      setRecheckTarget(null);
+      setRecheckReason('');
+      setSelectedSheet(null);
+      setSelectedFeedback(null);
+      reloadOutputs();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to request recheck.', 'error');
+    } finally {
+      setRecheckSubmitting(false);
+    }
+  };
+
   const recruiterSheetColumns: ColumnDef<SharedTechSheet>[] = [
     { id: 'candidate', label: 'Candidate Name', sortable: true, sortValue: (sheet) => sheet.candidateName, render: (sheet) => <Box><Typography variant="body2" sx={{ fontWeight: 600 }}>{sheet.candidateName}</Typography></Box> },
     { id: 'role', label: 'Job Role', render: (sheet) => <Typography variant="body2">{sheet.appliedPosition || '—'}</Typography> },
@@ -520,52 +627,112 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
     { id: 'evaluator', label: 'Evaluator Name', render: (sheet) => <Typography variant="body2">{sheet.evaluatorName}</Typography> },
     { id: 'evaluationDate', label: 'Evaluation Date', sortable: true, sortValue: (sheet) => sheet.evaluationDate, render: (sheet) => <Typography variant="body2">{formatDateOnly(sheet.evaluationDate)}</Typography> },
     { id: 'submitted', label: 'Submitted Date', sortable: true, sortValue: (sheet) => sheet.submittedAt || sheet.updatedAt, render: (sheet) => <Typography variant="body2">{formatDateTime(sheet.submittedAt || sheet.updatedAt)}</Typography> },
-    { id: 'rating', label: 'Overall Rating', render: (sheet) => <Typography variant="body2" sx={{ fontWeight: 700 }}>{sheet.overallRating} / 5</Typography> },
-    { id: 'recommendation', label: 'Final Recommendation', render: (sheet) => <Typography variant="body2">{sheet.finalRecommendation || '—'}</Typography> },
-    { id: 'status', label: 'Status', render: () => <Box><StatusBadge status="Approved" /></Box> },
-    { id: 'actions', label: 'Actions', align: 'right', render: (sheet) => <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-      <Button size="small" variant="outlined" startIcon={<VisibilityOutlinedIcon fontSize="small" />} onClick={() => setSelectedSheet(sheet)}>View</Button>
-      <Button
-        size="small"
-        variant="contained"
-        startIcon={<DownloadOutlinedIcon fontSize="small" />}
-        endIcon={<KeyboardArrowDownIcon fontSize="small" />}
-        aria-haspopup="menu"
-        aria-expanded={recruiterDownloadTarget?.record.id === sheet.id ? 'true' : undefined}
-        aria-controls={recruiterDownloadTarget?.record.id === sheet.id ? 'recruiter-download-menu' : undefined}
-        onClick={(event) => openRecruiterDownloadMenu(event, { type: 'sheet', record: sheet })}
-      >
-        Download
-      </Button>
-    </Box> },
+    { id: 'rating', label: 'Overall Rating', render: (sheet) => <Typography variant="body2" sx={{ fontWeight: 700 }}>{sheet.correctionInProgress ? '—' : `${sheet.overallRating} / 5`}</Typography> },
+    { id: 'recommendation', label: 'Final Recommendation', render: (sheet) => <Typography variant="body2">{sheet.correctionInProgress ? '—' : (sheet.finalRecommendation || '—')}</Typography> },
+    {
+      id: 'status',
+      label: 'Status',
+      render: (sheet) => (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          <StatusBadge
+            status={
+              sheet.correctionInProgress
+                ? 'Correction in Progress'
+                : String(sheet.reportStatus || sheet.status || 'Submitted')
+            }
+          />
+          {candidateDecisions[sheet.candidateId] && (
+            <StatusBadge status={candidateDecisions[sheet.candidateId]} />
+          )}
+        </Box>
+      ),
+    },
+    {
+      id: 'actions',
+      label: 'Actions',
+      align: 'right',
+      render: (sheet) => (
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap' }}>
+          {sheet.correctionInProgress ? (
+            <Tooltip title="Documents are hidden while the evaluator corrects the submission.">
+              <span>
+                <Button size="small" variant="outlined" disabled>
+                  Correction in Progress
+                </Button>
+              </span>
+            </Tooltip>
+          ) : (
+            <>
+              <Button size="small" variant="outlined" startIcon={<VisibilityOutlinedIcon fontSize="small" />} onClick={() => setSelectedSheet(sheet)}>View</Button>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<DownloadOutlinedIcon fontSize="small" />}
+                endIcon={<KeyboardArrowDownIcon fontSize="small" />}
+                aria-haspopup="menu"
+                aria-expanded={recruiterDownloadTarget?.record.id === sheet.id ? 'true' : undefined}
+                aria-controls={recruiterDownloadTarget?.record.id === sheet.id ? 'recruiter-download-menu' : undefined}
+                onClick={(event) => openRecruiterDownloadMenu(event, { type: 'sheet', record: sheet })}
+              >
+                Download
+              </Button>
+            </>
+          )}
+        </Box>
+      ),
+    },
   ];
 
-  const recruiterFeedbackColumns: ColumnDef<SharedFeedbackItem>[] = [
+  const recruiterFeedbackColumns: ColumnDef<SharedFeedbackRow>[] = [
     { id: 'candidate', label: 'Candidate Name', sortable: true, sortValue: (feedback) => feedback.candidateName, render: (feedback) => <Box><Typography variant="body2" sx={{ fontWeight: 600 }}>{feedback.candidateName}</Typography></Box> },
     { id: 'role', label: 'Job Role', render: (feedback) => <Typography variant="body2">{feedback.appliedPosition || '—'}</Typography> },
     { id: 'client', label: 'Client Name', render: (feedback) => <Typography variant="body2">{feedback.clientName}</Typography> },
     { id: 'evaluator', label: 'Evaluator Name', render: (feedback) => <Typography variant="body2">{feedback.evaluatorName}</Typography> },
     { id: 'evaluationDate', label: 'Evaluation Date', sortable: true, sortValue: (feedback) => feedback.interviewDate || '', render: (feedback) => <Typography variant="body2">{feedback.interviewDate ? formatDateOnly(feedback.interviewDate) : '—'}</Typography> },
     { id: 'submitted', label: 'Submitted Date', sortable: true, sortValue: (feedback) => feedback.submittedAt || '', render: (feedback) => <Typography variant="body2">{feedback.submittedAt ? formatDateTime(feedback.submittedAt) : '—'}</Typography> },
-    { id: 'competencies', label: 'Competency Ratings', render: (feedback) => <Typography variant="body2">{feedback.ratings.length} competencies</Typography> },
-    { id: 'rating', label: 'Overall Rating', render: (feedback) => <Typography variant="body2" sx={{ fontWeight: 700 }}>{feedback.overallRating} / 5</Typography> },
-    { id: 'recommendation', label: 'Final Recommendation', render: (feedback) => <Typography variant="body2">{feedback.recommendation}</Typography> },
-    { id: 'status', label: 'Feedback Status', render: (feedback) => <Box><StatusBadge status={feedback.status} /></Box> },
-    { id: 'actions', label: 'Actions', align: 'right', render: (feedback) => <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-      <Button size="small" variant="outlined" startIcon={<VisibilityOutlinedIcon fontSize="small" />} onClick={() => setSelectedFeedback(feedback)}>View</Button>
-      <Button
-        size="small"
-        variant="contained"
-        startIcon={<DownloadOutlinedIcon fontSize="small" />}
-        endIcon={<KeyboardArrowDownIcon fontSize="small" />}
-        aria-haspopup="menu"
-        aria-expanded={recruiterDownloadTarget?.record.id === feedback.id ? 'true' : undefined}
-        aria-controls={recruiterDownloadTarget?.record.id === feedback.id ? 'recruiter-download-menu' : undefined}
-        onClick={(event) => openRecruiterDownloadMenu(event, { type: 'feedback', record: feedback })}
-      >
-        Download
-      </Button>
-    </Box> },
+    { id: 'competencies', label: 'Competency Ratings', render: (feedback) => <Typography variant="body2">{feedback.correctionInProgress ? '—' : `${feedback.ratings?.length || 0} competencies`}</Typography> },
+    { id: 'rating', label: 'Overall Rating', render: (feedback) => <Typography variant="body2" sx={{ fontWeight: 700 }}>{feedback.correctionInProgress ? '—' : `${feedback.overallRating} / 5`}</Typography> },
+    { id: 'recommendation', label: 'Final Recommendation', render: (feedback) => <Typography variant="body2">{feedback.correctionInProgress ? '—' : feedback.recommendation}</Typography> },
+    {
+      id: 'status',
+      label: 'Feedback Status',
+      render: (feedback) => (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          <StatusBadge status={feedback.correctionInProgress ? 'Correction in Progress' : feedback.status} />
+          {candidateDecisions[feedback.candidateId] && (
+            <StatusBadge status={candidateDecisions[feedback.candidateId]} />
+          )}
+        </Box>
+      ),
+    },
+    {
+      id: 'actions',
+      label: 'Actions',
+      align: 'right',
+      render: (feedback) => (
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap' }}>
+          {feedback.correctionInProgress ? (
+            <Button size="small" variant="outlined" disabled>Correction in Progress</Button>
+          ) : (
+            <>
+              <Button size="small" variant="outlined" startIcon={<VisibilityOutlinedIcon fontSize="small" />} onClick={() => setSelectedFeedback(feedback)}>View</Button>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<DownloadOutlinedIcon fontSize="small" />}
+                endIcon={<KeyboardArrowDownIcon fontSize="small" />}
+                aria-haspopup="menu"
+                aria-expanded={recruiterDownloadTarget?.record.id === feedback.id ? 'true' : undefined}
+                aria-controls={recruiterDownloadTarget?.record.id === feedback.id ? 'recruiter-download-menu' : undefined}
+                onClick={(event) => openRecruiterDownloadMenu(event, { type: 'feedback', record: feedback })}
+              >
+                Download
+              </Button>
+            </>
+          )}
+        </Box>
+      ),
+    },
   ];
 
   if (recruiterTabbedView) {
@@ -589,14 +756,14 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
           />
         ) : (
           <DataTable
-            rows={visibleRecruiterFeedback}
+            rows={visibleRecruiterFeedback as SharedFeedbackRow[]}
             columns={recruiterFeedbackColumns}
             getRowId={(feedback) => feedback.id}
             searchResetKey={recruiterSearchResetKey}
             searchPlaceholder="Search by candidate name or job role..."
             toolbarExtras={recruiterToolbarFilters}
-            emptyTitle="No approved evaluation feedback"
-            emptyDescription="Approved feedback forwarded to you will appear here."
+            emptyTitle="No evaluation feedback available"
+            emptyDescription="Submitted and approved feedback will appear here. Returned items show as Correction in Progress."
             searchFilter={(feedback, query) => [feedback.candidateName, feedback.appliedPosition, feedback.clientName, feedback.evaluatorName, feedback.recommendation].some((value) => value.toLowerCase().includes(query))}
           />
         )}
@@ -626,7 +793,23 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
               <Typography variant="body2" sx={{ mt: 1 }}><strong>Additional comments:</strong> {selectedSheet.additionalComments || '—'}</Typography>
               <Typography variant="body2" sx={{ mt: 1 }}><strong>Skills assessed:</strong> {selectedSheet.skills.join(', ')}</Typography>
             </DialogContent>
-            <DialogActions><Button onClick={() => setSelectedSheet(null)}>Close</Button><Button variant="contained" onClick={() => downloadSheetPdf(selectedSheet)}>Download PDF</Button></DialogActions>
+            <DialogActions sx={{ px: 3, pb: 2, gap: 1, flexWrap: 'wrap' }}>
+              <Button onClick={() => setSelectedSheet(null)}>Close</Button>
+              {!candidateDecisions[selectedSheet.candidateId] && (
+                <Button
+                  variant="outlined"
+                  color="warning"
+                  startIcon={<AutorenewIcon fontSize="small" />}
+                  onClick={() => {
+                    setRecheckTarget(selectedSheet);
+                    setRecheckReason('');
+                  }}
+                >
+                  Send for Recheck
+                </Button>
+              )}
+              <Button variant="contained" onClick={() => downloadSheetPdf(selectedSheet)}>Download PDF</Button>
+            </DialogActions>
           </>}
         </Dialog>
         <Dialog open={Boolean(selectedFeedback)} onClose={() => setSelectedFeedback(null)} maxWidth="md" fullWidth>
@@ -644,8 +827,70 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
                 {selectedFeedback.ratings.map((rating, index) => <TableRow key={`${rating.skillName}-${index}`}><TableCell>{rating.skillName}</TableCell><TableCell>{rating.rating} / 5</TableCell><TableCell>{rating.remarks || '—'}</TableCell></TableRow>)}
               </TableBody></Table></TableContainer>
             </DialogContent>
-            <DialogActions><Button onClick={() => setSelectedFeedback(null)}>Close</Button><Button variant="contained" onClick={() => downloadFeedbackPdf(selectedFeedback)}>Download PDF</Button></DialogActions>
+            <DialogActions sx={{ px: 3, pb: 2, gap: 1, flexWrap: 'wrap' }}>
+              <Button onClick={() => setSelectedFeedback(null)}>Close</Button>
+              {!candidateDecisions[selectedFeedback.candidateId] && (
+                <Button
+                  variant="outlined"
+                  color="warning"
+                  startIcon={<AutorenewIcon fontSize="small" />}
+                  onClick={() => {
+                    setRecheckTarget(selectedFeedback as SharedFeedbackRow);
+                    setRecheckReason('');
+                  }}
+                >
+                  Send for Recheck
+                </Button>
+              )}
+              <Button variant="contained" onClick={() => downloadFeedbackPdf(selectedFeedback)}>Download PDF</Button>
+            </DialogActions>
           </>}
+        </Dialog>
+        <Dialog
+          open={Boolean(recheckTarget)}
+          onClose={() => {
+            if (!recheckSubmitting) {
+              setRecheckTarget(null);
+              setRecheckReason('');
+            }
+          }}
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle sx={{ fontWeight: 800 }}>Send for Recheck</DialogTitle>
+          <DialogContent>
+            <Alert severity="info" sx={{ mb: 1.5 }}>
+              This sends {recheckTarget?.candidateName || 'the candidate'} back to Technical Evaluator Admin for Selected / Rejected review.
+            </Alert>
+            <TextField
+              label="Recheck reason"
+              value={recheckReason}
+              onChange={(event) => setRecheckReason(event.target.value)}
+              multiline
+              minRows={3}
+              fullWidth
+              required
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button
+              onClick={() => {
+                setRecheckTarget(null);
+                setRecheckReason('');
+              }}
+              disabled={recheckSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="contained"
+              color="warning"
+              disabled={recheckSubmitting || !recheckReason.trim()}
+              onClick={() => void submitRecheckRequest()}
+            >
+              {recheckSubmitting ? 'Sending…' : 'Send for Recheck'}
+            </Button>
+          </DialogActions>
         </Dialog>
       </>
     );
