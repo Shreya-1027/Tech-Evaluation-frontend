@@ -1065,6 +1065,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
               criteria={criteria}
               overallRating={overallRating}
               readOnly={isSheetLocked}
+              manualRatingInput={currentUser?.role === UserRole.EVALUATOR}
               onChange={updateCriterion}
               onRemove={(id) => setCriteria((current) => current.filter((criterion) => criterion.id !== id))}
             />
@@ -1139,9 +1140,10 @@ const SheetTable: React.FC<{
   criteria: TechEvaluationSheetCriterion[];
   overallRating: number;
   readOnly?: boolean;
+  manualRatingInput?: boolean;
   onChange?: (id: string, patch: Partial<TechEvaluationSheetCriterion>) => void;
   onRemove?: (id: string) => void;
-}> = ({ criteria, overallRating, readOnly = false, onChange, onRemove }) => (
+}> = ({ criteria, overallRating, readOnly = false, manualRatingInput = false, onChange, onRemove }) => (
   <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto' }}>
     <Table size="small" sx={{ minWidth: readOnly ? 650 : 780 }}>
       <TableHead>
@@ -1169,7 +1171,36 @@ const SheetTable: React.FC<{
               )}
             </TableCell>
             <TableCell>
-              {readOnly ? `${criterion.rating ?? '—'}${criterion.rating !== null ? ' / 5' : ''}` : (
+              {readOnly ? `${criterion.rating ?? '—'}${criterion.rating !== null ? ' / 5' : ''}` : manualRatingInput ? (
+                <TextField
+                  type="number"
+                  size="small"
+                  fullWidth
+                  label="Rating (1–5)"
+                  placeholder="1 - 5"
+                  value={criterion.rating ?? ''}
+                  error={criterion.rating !== null && (criterion.rating < 1 || criterion.rating > 5)}
+                  helperText={
+                    criterion.rating !== null && (criterion.rating < 1 || criterion.rating > 5)
+                      ? 'Enter 1–5'
+                      : undefined
+                  }
+                  slotProps={{
+                    htmlInput: { min: 1, max: 5, step: '0.1', inputMode: 'decimal' },
+                  }}
+                  onChange={(event) => {
+                    const raw = event.target.value;
+                    if (raw === '') {
+                      onChange?.(criterion.id, { rating: null });
+                      return;
+                    }
+                    const parsed = Number(raw);
+                    if (!Number.isNaN(parsed)) {
+                      onChange?.(criterion.id, { rating: parsed });
+                    }
+                  }}
+                />
+              ) : (
                 <TextField
                   select
                   size="small"

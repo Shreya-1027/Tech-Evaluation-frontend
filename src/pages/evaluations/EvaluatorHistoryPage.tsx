@@ -479,61 +479,6 @@ export const EvaluatorHistoryPage: React.FC = () => {
         <StatCard label="Average Rating" value={totals.avgRating} icon={<StarOutlineOutlinedIcon fontSize="small" />} />
       </Box>
 
-      {/* Monthly Summary Breakdown */}
-      <Paper sx={{ p: 2.5, mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
-          Appraisal Summary ({periodTitle}{clientFilter !== 'All' ? ` · ${clientFilter}` : ''}{outcomeFilter !== 'All' ? ` · ${outcomeFilter}` : ''})
-        </Typography>
-        <TableContainer component={Paper} variant="outlined">
-          <Table size="small">
-            <TableHead>
-              <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
-                <TableCell sx={{ fontWeight: 700 }}>Month</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Total Interviews</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Completed</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Selected</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Rejected</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Incompleted</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Avg Rating</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {periodBreakdown.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} align="center" sx={{ py: 3, color: 'var(--color-text-secondary)' }}>
-                    No summary data matches the selected filters.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                periodBreakdown.map((row) => (
-                  <TableRow key={row.periodLabel}>
-                    <TableCell className="font-mono-tabular" sx={{ fontWeight: 700 }}>{row.periodLabel}</TableCell>
-                    <TableCell>{row.total}</TableCell>
-                    <TableCell>{row.completed}</TableCell>
-                    <TableCell>{row.selected}</TableCell>
-                    <TableCell>{row.rejected}</TableCell>
-                    <TableCell>{row.incomplete}</TableCell>
-                    <TableCell className="font-mono-tabular">{row.avgRating}</TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
-        <TablePagination
-          component="div"
-          count={filteredHistory.length}
-          page={historyPage}
-          onPageChange={(_, newPage) => setHistoryPage(newPage)}
-          rowsPerPage={historyRowsPerPage}
-          onRowsPerPageChange={(e) => {
-            setHistoryRowsPerPage(parseInt(e.target.value, 10));
-            setHistoryPage(0);
-          }}
-          rowsPerPageOptions={[10, 25, 50]}
-        />
-      </Paper>
-
       {/* Evaluation History Records */}
       <Paper sx={{ p: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>

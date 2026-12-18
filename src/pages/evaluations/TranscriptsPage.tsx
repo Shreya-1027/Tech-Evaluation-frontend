@@ -35,6 +35,7 @@ import MicNoneOutlinedIcon from '@mui/icons-material/MicNoneOutlined';
 import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import SubdirectoryArrowRightIcon from '@mui/icons-material/SubdirectoryArrowRight';
+import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../types';
@@ -342,6 +343,9 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
       {!embeddedInterviewId && (
         <Box sx={{ mb: 2 }}>
           <DateRangeFilter
+            autoApply={isEvaluator}
+            clearIcon={isEvaluator ? <SyncOutlinedIcon fontSize="small" /> : undefined}
+            clearTooltip="Reset Date Filter"
             label={isEvaluator ? 'Evaluator / Transcript Date' : 'Interview / Transcript Date'}
             appliedFrom={appliedFromDate}
             appliedTo={appliedToDate}

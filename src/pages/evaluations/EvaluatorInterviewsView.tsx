@@ -2021,22 +2021,33 @@ export const EvaluatorInterviewsView: React.FC = () => {
                               <TableCell>
                                 {isSheetReadOnly ? `${criterion.rating ?? '—'}${criterion.rating !== null ? ' / 5' : ''}` : (
                                   <TextField
-                                    select
+                                    type="number"
                                     size="small"
                                     fullWidth
-                                    label="Rating"
+                                    label="Rating (1–5)"
+                                    placeholder="1 - 5"
                                     value={criterion.rating ?? ''}
-                                    onChange={(e) =>
-                                      updateSheetCriterion(criterion.id, {
-                                        rating: e.target.value ? Number(e.target.value) : null,
-                                      })
+                                    error={criterion.rating !== null && (criterion.rating < 1 || criterion.rating > 5)}
+                                    helperText={
+                                      criterion.rating !== null && (criterion.rating < 1 || criterion.rating > 5)
+                                        ? 'Enter 1–5'
+                                        : undefined
                                     }
-                                  >
-                                    <MenuItem value="">Not rated</MenuItem>
-                                    {[1, 2, 3, 4, 5].map((rating) => (
-                                      <MenuItem key={rating} value={rating}>{rating}</MenuItem>
-                                    ))}
-                                  </TextField>
+                                    slotProps={{
+                                      htmlInput: { min: 1, max: 5, step: '0.1', inputMode: 'decimal' },
+                                    }}
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      if (raw === '') {
+                                        updateSheetCriterion(criterion.id, { rating: null });
+                                        return;
+                                      }
+                                      const parsed = Number(raw);
+                                      if (!Number.isNaN(parsed)) {
+                                        updateSheetCriterion(criterion.id, { rating: parsed });
+                                      }
+                                    }}
+                                  />
                                 )}
                               </TableCell>
                               <TableCell>

@@ -25,7 +25,13 @@ export function isEvaluationSheetComplete(criteria: TechEvaluationSheetCriterion
     };
   }
   const hasIncomplete = startedRows.some(
-    (c) => !c.criterion.trim() || c.rating === null || !c.remarks.trim()
+    (c) =>
+      !c.criterion.trim() ||
+      c.rating === null ||
+      Number.isNaN(c.rating) ||
+      c.rating < 1 ||
+      c.rating > 5 ||
+      !c.remarks.trim()
   );
   if (hasIncomplete) {
     return {
