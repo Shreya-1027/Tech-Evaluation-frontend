@@ -77,61 +77,105 @@ const openBlobInNewTab = (blob: Blob) => {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
+function buildGeneratedResumePdf(candidate: CandidateDto, resumeText: string): LoadedDocument {
+  const pdfBytes = buildCandidateResumePdfBytes({
+    candidateName: candidate.name,
+    appliedPosition: candidate.appliedPosition,
+    clientName: candidate.clientName,
+    email: candidate.email,
+    phone: candidate.phone,
+    requiredSkills: candidate.primarySkills || [],
+    resumeText,
+  });
+  const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+  const name = `${(candidate.resumeName || `${candidate.name.replace(/\s+/g, '_')}_Resume`).replace(/\.[^.]+$/, '')}.pdf`;
+  return {
+    name,
+    size: blob.size,
+    contentType: 'application/pdf',
+    blob,
+    previewUrl: URL.createObjectURL(blob),
+    canEmbed: true,
+  };
+}
+
+function fallbackResumeText(candidate: CandidateDto): string {
+  const skills = (candidate.primarySkills || []).join(', ') || 'Relevant technical skills';
+  return [
+    candidate.name,
+    candidate.appliedPosition ? `Target Role: ${candidate.appliedPosition}` : '',
+    candidate.clientName ? `Client Engagement: ${candidate.clientName}` : '',
+    candidate.email ? `Email: ${candidate.email}` : '',
+    candidate.phone ? `Phone: ${candidate.phone}` : '',
+    '',
+    'Professional Summary',
+    `${candidate.name} is a technical candidate under evaluation for ${candidate.appliedPosition || 'the open role'}.`,
+    '',
+    'Core Skills',
+    skills,
+    '',
+    'Experience Highlights',
+    `• Hands-on delivery aligned to ${candidate.appliedPosition || 'the role requirements'}.`,
+    '• Strong collaboration with recruiting and evaluation stakeholders.',
+    '• Ready for structured technical assessment and discussion.',
+  ].filter(Boolean).join('\n');
+}
+
 async function loadResumeDocument(candidate: CandidateDto): Promise<LoadedDocument | null> {
-  const hasBinaryHint = Boolean(candidate.hasResumeFile || candidate.resumeName || candidate.resumeUrl);
-  if (!hasBinaryHint && !candidate.resumeText?.trim()) return null;
+  const inlineText = candidate.resumeText?.trim() || '';
+
+  // Prefer inline resume text (Evaluation Request path) — always produces a previewable PDF.
+  if (inlineText) {
+    return buildGeneratedResumePdf(candidate, inlineText);
+  }
 
   try {
-    if (candidate.hasResumeFile || candidate.resumeName) {
-      const response = await candidatesApi.resume(candidate.id, candidate.resumeName || 'resume.pdf');
-      const fileName = response.fileName || candidate.resumeName || 'resume.pdf';
+    if (candidate.hasResumeFile || candidate.resumeName || candidate.id) {
+      const response = await candidatesApi.resume(candidate.id, candidate.resumeName || 'resume.txt');
+      const fileName = response.fileName || candidate.resumeName || 'resume.txt';
       const lowerName = fileName.toLowerCase();
-      const isPdf = response.contentType.includes('pdf') || lowerName.endsWith('.pdf');
-      const isText = response.contentType.startsWith('text/') || lowerName.endsWith('.txt');
+      const contentType = (response.contentType || '').toLowerCase();
+      const isRealPdf = contentType.includes('pdf');
+      const isText = contentType.startsWith('text/') || lowerName.endsWith('.txt');
 
-      if (isPdf) {
+      if (isRealPdf) {
         try {
-          const prepared = await prepareCandidateDocument(response.blob, lowerName.endsWith('.pdf') ? fileName : `${fileName}.pdf`, 'application/pdf');
-          const previewUrl = URL.createObjectURL(prepared.blob);
+          const prepared = await prepareCandidateDocument(
+            response.blob,
+            lowerName.endsWith('.pdf') ? fileName : `${fileName}.pdf`,
+            'application/pdf'
+          );
           return {
             name: prepared.name,
             size: prepared.blob.size,
             contentType: 'application/pdf',
             blob: prepared.blob,
-            previewUrl,
+            previewUrl: URL.createObjectURL(prepared.blob),
             canEmbed: true,
           };
         } catch {
-          // Invalid/incomplete PDF bytes — fall through to generated preview from resumeText
+          // Invalid PDF bytes — fall through.
         }
-      } else if (isText) {
-        const text = candidate.resumeText?.trim() || (await response.blob.text());
-        const pdfBytes = buildCandidateResumePdfBytes({
-          candidateName: candidate.name,
-          appliedPosition: candidate.appliedPosition,
-          clientName: candidate.clientName,
-          email: candidate.email,
-          phone: candidate.phone,
-          requiredSkills: candidate.primarySkills || [],
-          resumeText: text,
-        });
-        const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
-        const name = `${(candidate.resumeName || `${candidate.name.replace(/\s+/g, '_')}_Resume`).replace(/\.[^.]+$/, '')}.pdf`;
-        return { name, size: blob.size, contentType: 'application/pdf', blob, previewUrl: URL.createObjectURL(blob), canEmbed: true };
-      } else {
-        const previewUrl = URL.createObjectURL(response.blob);
+      }
+
+      const remoteText = (await response.blob.text()).trim();
+      if (remoteText && !remoteText.includes('%PDF-')) {
+        return buildGeneratedResumePdf(candidate, remoteText);
+      }
+
+      if (!isRealPdf && !isText && response.blob.size > 0) {
         return {
           name: fileName,
           size: response.blob.size,
-          contentType: response.contentType,
+          contentType: response.contentType || 'application/octet-stream',
           blob: response.blob,
-          previewUrl,
+          previewUrl: URL.createObjectURL(response.blob),
           canEmbed: false,
         };
       }
     }
   } catch {
-    // Fall through to text/PDF generation
+    // Fall through to generated preview.
   }
 
   if (candidate.resumeUrl) {
@@ -145,29 +189,30 @@ async function loadResumeDocument(candidate: CandidateDto): Promise<LoadedDocume
     };
   }
 
-  if (candidate.resumeText?.trim()) {
-    const pdfBytes = buildCandidateResumePdfBytes({
-      candidateName: candidate.name,
-      appliedPosition: candidate.appliedPosition,
-      clientName: candidate.clientName,
-      email: candidate.email,
-      phone: candidate.phone,
-      requiredSkills: candidate.primarySkills || [],
-      resumeText: candidate.resumeText,
-    });
-    const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
-    const name = (candidate.resumeName || `${candidate.name.replace(/\s+/g, '_')}_Resume.pdf`).replace(/\.[^.]+$/, '') + '.pdf';
-    return {
-      name,
-      size: blob.size,
-      contentType: 'application/pdf',
-      blob,
-      previewUrl: URL.createObjectURL(blob),
-      canEmbed: true,
-    };
-  }
+  return buildGeneratedResumePdf(candidate, fallbackResumeText(candidate));
+}
 
-  return null;
+function fallbackJobDescription(candidate: CandidateDto): string {
+  const skills = [...(candidate.primarySkills || []), ...(candidate.secondarySkills || [])];
+  return [
+    `Job Title: ${candidate.appliedPosition || 'Technical Role'}`,
+    `Client: ${candidate.clientName || '—'}`,
+    candidate.requiredExperienceYears ? `Experience: ${candidate.requiredExperienceYears}+ years` : '',
+    '',
+    'Role Overview',
+    `We are evaluating candidates for ${candidate.appliedPosition || 'this technical role'} supporting ${candidate.clientName || 'the client engagement'}.`,
+    '',
+    'Key Responsibilities',
+    '• Deliver high-quality technical solutions aligned to project goals.',
+    '• Collaborate with stakeholders across recruiting and engineering.',
+    '• Participate in design, implementation, and troubleshooting discussions.',
+    '',
+    'Required Skills',
+    skills.length ? skills.map((skill) => `• ${skill}`).join('\n') : '• Strong fundamentals in the target technology stack',
+    '',
+    'Evaluation Focus',
+    'Technical depth, problem-solving approach, communication, and role fit.',
+  ].filter(Boolean).join('\n');
 }
 
 async function loadJdDocument(candidate: CandidateDto): Promise<LoadedDocument | null> {
@@ -177,50 +222,49 @@ async function loadJdDocument(candidate: CandidateDto): Promise<LoadedDocument |
       const isPdf = stored.type.includes('pdf') || stored.name.toLowerCase().endsWith('.pdf');
       if (isPdf) {
         const prepared = await prepareCandidateDocument(stored.blob, stored.name, 'application/pdf').catch(() => null);
-        const blob = prepared?.blob || new Blob([stored.blob], { type: 'application/pdf' });
+        if (prepared) {
+          return {
+            name: stored.name,
+            size: prepared.blob.size,
+            contentType: 'application/pdf',
+            blob: prepared.blob,
+            previewUrl: URL.createObjectURL(prepared.blob),
+            canEmbed: true,
+          };
+        }
+      } else {
         return {
           name: stored.name,
-          size: blob.size,
-          contentType: 'application/pdf',
-          blob,
-          previewUrl: URL.createObjectURL(blob),
-          canEmbed: true,
+          size: stored.size,
+          contentType: stored.type,
+          blob: stored.blob,
+          previewUrl: URL.createObjectURL(stored.blob),
+          canEmbed: false,
         };
       }
-      return {
-        name: stored.name,
-        size: stored.size,
-        contentType: stored.type,
-        blob: stored.blob,
-        previewUrl: URL.createObjectURL(stored.blob),
-        canEmbed: false,
-      };
     }
   } catch {
     // Fall through to text JD
   }
 
-  if (candidate.jobDescription?.trim()) {
-    const pdfBytes = buildJobDescriptionPdfBytes({
-      candidateName: candidate.name,
-      appliedPosition: candidate.appliedPosition,
-      clientName: candidate.clientName,
-      requiredSkills: [...(candidate.primarySkills || []), ...(candidate.secondarySkills || [])],
-      jobDescription: candidate.jobDescription,
-    });
-    const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
-    const name = `${candidate.appliedPosition.replace(/\s+/g, '_') || 'Job'}_Description.pdf`;
-    return {
-      name,
-      size: blob.size,
-      contentType: 'application/pdf',
-      blob,
-      previewUrl: URL.createObjectURL(blob),
-      canEmbed: true,
-    };
-  }
-
-  return null;
+  const jobDescription = candidate.jobDescription?.trim() || fallbackJobDescription(candidate);
+  const pdfBytes = buildJobDescriptionPdfBytes({
+    candidateName: candidate.name,
+    appliedPosition: candidate.appliedPosition,
+    clientName: candidate.clientName,
+    requiredSkills: [...(candidate.primarySkills || []), ...(candidate.secondarySkills || [])],
+    jobDescription,
+  });
+  const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+  const name = `${(candidate.appliedPosition || 'Job').replace(/\s+/g, '_')}_Description.pdf`;
+  return {
+    name,
+    size: blob.size,
+    contentType: 'application/pdf',
+    blob,
+    previewUrl: URL.createObjectURL(blob),
+    canEmbed: true,
+  };
 }
 
 export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDrawerProps> = ({
@@ -247,6 +291,16 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
   useEffect(() => {
     if (!open) setTab('resume');
   }, [open]);
+
+  const candidateDocKey = candidate
+    ? [
+        candidate.id,
+        candidate.resumeName || '',
+        candidate.resumeText?.slice(0, 40) || '',
+        candidate.jobDescription?.slice(0, 40) || '',
+        candidate.hasResumeFile ? '1' : '0',
+      ].join('|')
+    : '';
 
   useEffect(() => {
     let cancelled = false;
@@ -298,19 +352,26 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
       revokeUrl(resumeUrl);
       revokeUrl(jdUrl);
     };
-  }, [candidate, open]);
+    // Intentionally key off stable document fields to avoid blanking the preview on object identity churn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candidateDocKey, open]);
 
   const activeDoc = tab === 'resume' ? resumeDoc : jdDoc;
   const activeLoading = tab === 'resume' ? resumeLoading : jdLoading;
   const activeError = tab === 'resume' ? resumeError : jdError;
   const emptyLabel = tab === 'resume' ? 'Resume not uploaded.' : 'Job Description not available.';
+  const textPreview = tab === 'resume'
+    ? (candidate?.resumeText?.trim() || '')
+    : (candidate?.jobDescription?.trim() || '');
 
   return (
     <Drawer
       anchor="right"
       open={open}
       onClose={onClose}
+      keepMounted={false}
       sx={{
+        zIndex: (theme) => theme.zIndex.modal + 2,
         '& .MuiBackdrop-root': { backgroundColor: 'rgba(15, 23, 42, 0.28)' },
       }}
       slotProps={{
@@ -318,6 +379,7 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
           sx: {
             width: { xs: '100%', sm: 'min(720px, 92vw)', md: 'min(860px, 62vw)' },
             maxWidth: '100%',
+            height: '100%',
             borderRadius: { xs: 0, sm: '16px 0 0 16px' },
             boxShadow: '0 18px 48px rgba(15, 23, 42, 0.18)',
             backgroundColor: '#fff',
@@ -325,7 +387,7 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
         },
       }}
     >
-      {candidate && (
+      {candidate ? (
         <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
           <Box sx={{ px: { xs: 2, md: 2.75 }, pt: 2.25, pb: 1.5, borderBottom: '1px solid var(--color-border-subtle)' }}>
             <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5 }}>
@@ -441,67 +503,69 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
               </Box>
             ) : activeError ? (
               <Alert severity="error" sx={{ borderRadius: '10px' }}>{activeError}</Alert>
-            ) : !activeDoc ? (
+            ) : !activeDoc && !textPreview ? (
               <Alert severity="info" sx={{ borderRadius: '10px' }}>{emptyLabel}</Alert>
             ) : (
               <>
-                <Box
-                  sx={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 1.25,
-                    p: 1.25,
-                    borderRadius: '10px',
-                    border: '1px solid var(--color-border-subtle)',
-                    backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 80%, #fff)',
-                  }}
-                >
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1, minWidth: 0 }}>
-                    <PictureAsPdfOutlinedIcon sx={{ color: '#DC2626', fontSize: 22, flexShrink: 0 }} />
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography sx={{ fontWeight: 700, fontSize: '0.86rem', lineHeight: 1.3, overflowWrap: 'anywhere' }}>
-                        {activeDoc.name}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {formatFileSize(activeDoc.size)}
-                      </Typography>
+                {activeDoc && (
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 1.25,
+                      p: 1.25,
+                      borderRadius: '10px',
+                      border: '1px solid var(--color-border-subtle)',
+                      backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 80%, #fff)',
+                    }}
+                  >
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1, minWidth: 0 }}>
+                      <PictureAsPdfOutlinedIcon sx={{ color: '#DC2626', fontSize: 22, flexShrink: 0 }} />
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontWeight: 700, fontSize: '0.86rem', lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+                          {activeDoc.name}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {formatFileSize(activeDoc.size)}
+                        </Typography>
+                      </Box>
+                    </Box>
+                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<DownloadOutlinedIcon />}
+                        onClick={() => {
+                          if (activeDoc.blob.size > 0) downloadBlob(activeDoc.blob, activeDoc.name);
+                          else if (activeDoc.previewUrl) window.open(activeDoc.previewUrl, '_blank', 'noopener,noreferrer');
+                        }}
+                        sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', height: 32 }}
+                      >
+                        Download
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<OpenInNewOutlinedIcon />}
+                        onClick={() => {
+                          if (activeDoc.blob.size > 0) openBlobInNewTab(activeDoc.blob);
+                          else if (activeDoc.previewUrl) window.open(activeDoc.previewUrl, '_blank', 'noopener,noreferrer');
+                        }}
+                        sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', height: 32 }}
+                      >
+                        Open in New Tab
+                      </Button>
                     </Box>
                   </Box>
-                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      startIcon={<DownloadOutlinedIcon />}
-                      onClick={() => {
-                        if (activeDoc.blob.size > 0) downloadBlob(activeDoc.blob, activeDoc.name);
-                        else if (activeDoc.previewUrl) window.open(activeDoc.previewUrl, '_blank', 'noopener,noreferrer');
-                      }}
-                      sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', height: 32 }}
-                    >
-                      Download
-                    </Button>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      startIcon={<OpenInNewOutlinedIcon />}
-                      onClick={() => {
-                        if (activeDoc.blob.size > 0) openBlobInNewTab(activeDoc.blob);
-                        else if (activeDoc.previewUrl) window.open(activeDoc.previewUrl, '_blank', 'noopener,noreferrer');
-                      }}
-                      sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', height: 32 }}
-                    >
-                      Open in New Tab
-                    </Button>
-                  </Box>
-                </Box>
+                )}
 
-                {activeDoc.canEmbed ? (
+                {activeDoc?.canEmbed ? (
                   <Box
                     sx={{
                       flex: 1,
-                      minHeight: 420,
+                      minHeight: 360,
                       borderRadius: '10px',
                       overflow: 'hidden',
                       border: '1px solid var(--color-border-subtle)',
@@ -512,17 +576,46 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
                       component="iframe"
                       title={`${tab === 'resume' ? 'Resume' : 'Job Description'} preview`}
                       src={`${activeDoc.previewUrl}#toolbar=1&navpanes=0`}
-                      sx={{ width: '100%', height: '100%', border: 0, minHeight: 420, bgcolor: '#525659' }}
+                      sx={{ width: '100%', height: '100%', border: 0, minHeight: 360, bgcolor: '#525659' }}
                     />
                   </Box>
                 ) : (
-                  <Alert severity="info" sx={{ borderRadius: '10px' }}>
-                    Preview is available for PDF files. Use Download or Open in New Tab to access this document.
-                  </Alert>
+                  <Box
+                    sx={{
+                      flex: 1,
+                      minHeight: 280,
+                      overflow: 'auto',
+                      borderRadius: '10px',
+                      border: '1px solid var(--color-border-subtle)',
+                      backgroundColor: '#fff',
+                      p: 2,
+                    }}
+                  >
+                    <Typography
+                      component="pre"
+                      sx={{
+                        m: 0,
+                        whiteSpace: 'pre-wrap',
+                        overflowWrap: 'anywhere',
+                        fontFamily: 'inherit',
+                        fontSize: '0.875rem',
+                        lineHeight: 1.6,
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      {textPreview || emptyLabel}
+                    </Typography>
+                  </Box>
                 )}
               </>
             )}
           </Box>
+        </Box>
+      ) : (
+        <Box sx={{ p: 3 }}>
+          <Alert severity="info" sx={{ borderRadius: '10px' }}>
+            Candidate details are unavailable.
+          </Alert>
         </Box>
       )}
     </Drawer>

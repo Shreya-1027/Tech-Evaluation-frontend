@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ClientName } from '../../components/ClientName';
 import {
   Alert,
@@ -10,6 +10,7 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  IconButton,
   MenuItem,
   Paper,
   Tab,
@@ -31,6 +32,7 @@ import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
 import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
 import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
+import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -43,11 +45,12 @@ import { formatDateOnly } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { buildEvaluationSheetDocxBytes, downloadEvaluationSheetDocx, exportEvaluationSheetToExcel, isEvaluationSheetComplete } from '../../utils/evaluationSheet';
 import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
-import { feedbackApi, interviewsApi } from '../../services/apiClient';
+import { candidatesApi, feedbackApi, interviewsApi } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
 import { ExportMenu } from '../../components/ExportMenu';
 import { exportRows } from '../../utils/exportData';
+import { useSearchParams } from 'react-router-dom';
 
 interface FeedbackReviewPageProps {
   approvalsOnly?: boolean;
@@ -56,10 +59,12 @@ interface FeedbackReviewPageProps {
 export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approvalsOnly = false }) => {
   const { currentUser } = useAuth();
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
 
   const [statusFilter, setStatusFilter] = useState(approvalsOnly ? 'Pending Review' : 'All');
   const [submittedSheets, setSubmittedSheets] = useState<TechEvaluationSheetRecord[]>([]);
+  const [recruiterNamesByCandidateId, setRecruiterNamesByCandidateId] = useState<Map<string, string>>(() => new Map());
   const [submittedFeedback, setSubmittedFeedback] = useState<Array<Record<string, unknown>>>([]);
   const [selectedFeedback, setSelectedFeedback] = useState<Record<string, unknown> | null>(null);
   const [feedbackReviewComment, setFeedbackReviewComment] = useState('');
@@ -67,6 +72,10 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   const [sheetHistory, setSheetHistory] = useState<{versions:Array<Record<string,unknown>>;actions:Array<Record<string,unknown>>}>({versions:[],actions:[]});
   const [sheetVersion, setSheetVersion] = useState(0);
   const [sheetReviewComment, setSheetReviewComment] = useState('');
+  const sheetReviewCommentRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const feedbackReviewCommentRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const [sheetReturnBusy, setSheetReturnBusy] = useState(false);
+  const [feedbackReturnBusy, setFeedbackReturnBusy] = useState(false);
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
   const [sectionTab, setSectionTab] = useState<'sheets' | 'feedback'>('sheets');
@@ -97,6 +106,11 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       .then((res) => setRecheckRecords(Array.isArray(res.rechecks) ? res.rechecks : []))
       .catch(() => setRecheckRecords([]));
     if (isEvaluatorAdmin) {
+      void candidatesApi.list()
+        .then((res) => setRecruiterNamesByCandidateId(new Map(
+          (res.candidates || []).map((candidate) => [String(candidate.id), String(candidate.recruiterName || '')])
+        )))
+        .catch(() => setRecruiterNamesByCandidateId(new Map()));
       void interviewsApi
         .list()
         .then((res) => {
@@ -117,6 +131,102 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
 
   useTeAdminAccountSync(reloadReviewQueues, isEvaluatorAdmin);
   useSharedWorkflowSync(reloadReviewQueues, true);
+
+  // Deep-link from TE Admin Dashboard (Recheck / Pending Submission View actions).
+  const deepLinkRef = useRef<{
+    focus: string | null;
+    status: string | null;
+    id: string | null;
+    evaluationId: string | null;
+    filterApplied: boolean;
+    detailApplied: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isEvaluatorAdmin || deepLinkRef.current) return;
+    const focus = searchParams.get('focus');
+    const status = searchParams.get('status');
+    const id = searchParams.get('id');
+    const evaluationId = searchParams.get('evaluationId');
+    if (!focus && !status) return;
+    deepLinkRef.current = {
+      focus,
+      status,
+      id,
+      evaluationId,
+      filterApplied: false,
+      detailApplied: false,
+    };
+    const next = new URLSearchParams(searchParams);
+    next.delete('focus');
+    next.delete('id');
+    next.delete('evaluationId');
+    next.delete('status');
+    setSearchParams(next, { replace: true });
+  }, [isEvaluatorAdmin, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    const link = deepLinkRef.current;
+    if (!link || !isEvaluatorAdmin) return;
+
+    if (!link.filterApplied) {
+      if (link.status === 'Recheck' || link.focus === 'recheck') setStatusFilter('Recheck');
+      else if (link.status === 'Returned for Correction' || link.status === 'Pending Review' || link.status === 'All') {
+        setStatusFilter(link.status);
+      }
+      link.filterApplied = true;
+    }
+
+    if (link.detailApplied) return;
+
+    if (link.focus === 'recheck') {
+      if (!link.id) {
+        link.detailApplied = true;
+        return;
+      }
+      const row = recheckRecords.find((record) => String(record.id) === String(link.id));
+      if (!row) return;
+      setSelectedRecheck(row);
+      setRecheckDecision(null);
+      setRecheckDecisionComment('');
+      link.detailApplied = true;
+      return;
+    }
+
+    if (link.focus === 'sheet') {
+      setSectionTab('sheets');
+      if (!link.id && !link.evaluationId) {
+        link.detailApplied = true;
+        return;
+      }
+      const sheet =
+        submittedSheets.find((row) => String(row.id) === String(link.id || ''))
+        || submittedSheets.find((row) => String(row.evaluationId) === String(link.evaluationId || ''));
+      if (!sheet) return;
+      setSelectedSheet(sheet);
+      link.detailApplied = true;
+      return;
+    }
+
+    if (link.focus === 'feedback') {
+      setSectionTab('feedback');
+      if (!link.id && !link.evaluationId) {
+        link.detailApplied = true;
+        return;
+      }
+      const feedback =
+        submittedFeedback.find((row) => String(row.id) === String(link.id || ''))
+        || submittedFeedback.find(
+          (row) => String(row.interviewId || row.evaluationId || '') === String(link.evaluationId || '')
+        );
+      if (!feedback) return;
+      setSelectedFeedback(feedback);
+      link.detailApplied = true;
+      return;
+    }
+
+    link.detailApplied = true;
+  }, [isEvaluatorAdmin, recheckRecords, submittedFeedback, submittedSheets]);
 
   const isMySubmission = (record: { submissionSource?: unknown } | Record<string, unknown> | null | undefined) =>
     isEvaluatorAdmin && String(record?.submissionSource || '') === 'ADMIN';
@@ -189,6 +299,32 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       return String(record.status || '') === 'Recheck Pending';
     });
   }, [appliedFromDate, appliedToDate, recheckRecords, statusFilter]);
+
+  const sheetTableRows = useMemo(() => {
+    if (!isEvaluatorAdmin) return filteredSubmittedSheets;
+    return filteredSubmittedSheets.map((sheet) => ({
+      ...sheet,
+      recruiterName:
+        recruiterNamesByCandidateId.get(String(sheet.candidateId)) ||
+        String((sheet as unknown as Record<string, unknown>).recruiterName || ''),
+    }));
+  }, [filteredSubmittedSheets, isEvaluatorAdmin, recruiterNamesByCandidateId]);
+
+  const sheetSearchFilter = React.useCallback(
+    (sheet: TechEvaluationSheetRecord, query: string) =>
+      sheet.candidateName.toLowerCase().includes(query) ||
+      sheet.evaluatorName.toLowerCase().includes(query) ||
+      sheet.id.toLowerCase().includes(query),
+    []
+  );
+
+  const feedbackSearchFilter = React.useCallback(
+    (row: Record<string, unknown>, query: string) =>
+      [row.candidateName, row.evaluatorName, row.recommendation, row.status].some((value) =>
+        String(value || '').toLowerCase().includes(query)
+      ),
+    []
+  );
 
   const reviewSummary = useMemo(() => {
     const sheetStatus = (sheet: TechEvaluationSheetRecord) =>
@@ -263,8 +399,8 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           Client: record.clientName,
           Evaluator: record.evaluatorName,
           'Submitted By': record.submittedBy,
-          'Interview ID': record.interviewId,
-          'Interview Date': record.interviewDate,
+          [isEvaluatorAdmin ? 'Evaluation ID' : 'Interview ID']: record.interviewId,
+          [isEvaluatorAdmin ? 'Evaluation Date' : 'Interview Date']: record.interviewDate,
           'Overall Rating': record.overallRating,
           Recommendation: record.recommendation,
           Strengths: record.strengths,
@@ -323,7 +459,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           Client: record.clientName,
           Evaluator: record.evaluatorName,
           'Submitted By': record.submittedBy,
-          'Interview ID': record.interviewId,
+          [isEvaluatorAdmin ? 'Evaluation ID' : 'Interview ID']: record.interviewId,
           'Overall Rating': record.overallRating,
           Recommendation: record.recommendation,
           Status: record.status,
@@ -337,6 +473,18 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
     }
   };
 
+  const canReturnSheet = (sheet: TechEvaluationSheetRecord) => {
+    if (isMySubmission(sheet as unknown as Record<string, unknown>)) return false;
+    const status = String((sheet as unknown as Record<string, unknown>).reportStatus || sheet.status || 'Submitted');
+    return !['Draft', 'Forwarded to Recruiter'].includes(status);
+  };
+
+  const canReturnFeedback = (record: Record<string, unknown>) => {
+    if (isMySubmission(record)) return false;
+    const status = String(record.status || 'Submitted');
+    return !['Draft', 'Forwarded to Recruiter'].includes(status);
+  };
+
   const handleSheetReview = async (
     sheet: TechEvaluationSheetRecord,
     action: 'Approved' | 'Returned for Correction' | 'Additional Information Requested'
@@ -346,9 +494,12 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       return;
     }
     if (action !== 'Approved' && !sheetReviewComment.trim()) {
-      showToast('Enter reviewer comments for correction or additional information.', 'error');
+      showToast('Enter reviewer comments to return this sheet for correction.', 'error');
+      sheetReviewCommentRef.current?.focus();
+      sheetReviewCommentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
+    if (action === 'Returned for Correction') setSheetReturnBusy(true);
     try {
       await feedbackApi.reviewSheet(
         sheet.id,
@@ -358,11 +509,29 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       );
       const hist = await feedbackApi.sheetHistory(sheet.id); setSheetHistory(hist);
       const refreshed = await feedbackApi.listSheets(); setSubmittedSheets(refreshed.sheets as unknown as TechEvaluationSheetRecord[]);
-      setSelectedSheet((refreshed.sheets.find((item) => String(item.id) === sheet.id) as unknown as TechEvaluationSheetRecord | undefined) || sheet);
-      showToast(`Technical evaluation sheet ${action.toLowerCase()} for ${sheet.candidateName}`, action === 'Approved' ? 'success' : 'info');
+      const next =
+        (refreshed.sheets.find((item) => String(item.id) === sheet.id) as unknown as TechEvaluationSheetRecord | undefined) ||
+        ({
+          ...sheet,
+          reportStatus: action === 'Returned for Correction' ? 'Correction Required' : action === 'Approved' ? 'Approved' : (sheet as unknown as Record<string, unknown>).reportStatus,
+          reviewComments: sheetReviewComment.trim() || undefined,
+        } as TechEvaluationSheetRecord);
+      setSelectedSheet(next);
+      showToast(
+        action === 'Returned for Correction'
+          ? `Returned evaluation sheet for correction — ${sheet.candidateName}`
+          : `Technical evaluation sheet ${action.toLowerCase()} for ${sheet.candidateName}`,
+        action === 'Approved' ? 'success' : 'info'
+      );
       setSheetReviewComment('');
+      if (action === 'Returned for Correction') {
+        setSelectedSheet(null);
+        reloadReviewQueues();
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to update sheet review status', 'error');
+    } finally {
+      if (action === 'Returned for Correction') setSheetReturnBusy(false);
     }
   };
 
@@ -372,9 +541,12 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       return;
     }
     if (action !== 'Approved' && !feedbackReviewComment.trim()) {
-      showToast('Enter reviewer comments before returning feedback.', 'error');
+      showToast('Enter reviewer comments before returning feedback for correction.', 'error');
+      feedbackReviewCommentRef.current?.focus();
+      feedbackReviewCommentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
+    if (action === 'Returned for Correction') setFeedbackReturnBusy(true);
     try {
       await feedbackApi.review(
         String(record.id),
@@ -384,11 +556,19 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       );
       const refreshed = await feedbackApi.list();
       setSubmittedFeedback(Array.isArray(refreshed.feedback) ? refreshed.feedback : []);
-      showToast(`Evaluator feedback ${action.toLowerCase()}`, action === 'Approved' ? 'success' : 'info');
+      showToast(
+        action === 'Returned for Correction'
+          ? `Returned feedback for correction — ${String(record.candidateName || 'candidate')}`
+          : `Evaluator feedback ${action.toLowerCase()}`,
+        action === 'Approved' ? 'success' : 'info'
+      );
       setFeedbackReviewComment('');
       setSelectedFeedback(null);
+      if (action === 'Returned for Correction') reloadReviewQueues();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to update evaluator feedback.', 'error');
+    } finally {
+      if (action === 'Returned for Correction') setFeedbackReturnBusy(false);
     }
   };
 
@@ -600,19 +780,6 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         }}
       >
         <Box sx={{ minWidth: 0 }}>
-          {isEvaluatorAdmin && (
-            <Typography
-              variant="overline"
-              sx={{
-                color: 'var(--color-success-text)',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                fontSize: '0.68rem',
-              }}
-            >
-              {sectionTab === 'sheets' ? 'Evaluation Review' : 'Review & Approval'}
-            </Typography>
-          )}
           <Typography
             variant="h4"
             sx={{
@@ -777,7 +944,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               gap: 1.5,
             }}
           >
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
               <FilterAltOutlinedIcon fontSize="small" sx={{ color: 'var(--color-primary)' }} />
               {[
                 ['All', 'All'],
@@ -798,21 +965,59 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                 />
               ))}
             </Box>
-            <DateRangeFilter
-              label="Submitted"
-              autoApply
-              hideActionButtons
-              appliedFrom={appliedFromDate}
-              appliedTo={appliedToDate}
-              onApply={(from, to) => {
-                setAppliedFromDate(from);
-                setAppliedToDate(to);
+            <Box
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'flex-end',
+                justifyContent: 'flex-end',
+                gap: 1,
+                ml: 'auto',
               }}
-              onClear={() => {
-                setAppliedFromDate('');
-                setAppliedToDate('');
-              }}
-            />
+            >
+              <DateRangeFilter
+                label="Submitted"
+                autoApply
+                hideActionButtons
+                hideClearIcon
+                appliedFrom={appliedFromDate}
+                appliedTo={appliedToDate}
+                onApply={(from, to) => {
+                  setAppliedFromDate(from);
+                  setAppliedToDate(to);
+                }}
+                onClear={() => {
+                  setAppliedFromDate('');
+                  setAppliedToDate('');
+                }}
+              />
+              <Tooltip title="Reset filters">
+                <IconButton
+                  size="small"
+                  aria-label="Reset filters"
+                  onClick={() => {
+                    setStatusFilter('All');
+                    setAppliedFromDate('');
+                    setAppliedToDate('');
+                  }}
+                  sx={{
+                    border: '1px solid var(--color-border-subtle)',
+                    borderRadius: '10px',
+                    backgroundColor: 'var(--color-bg-card)',
+                    color: 'var(--color-text-secondary)',
+                    width: 34,
+                    height: 34,
+                    mb: 0.25,
+                    '&:hover': {
+                      backgroundColor: 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))',
+                      color: 'var(--color-primary)',
+                    },
+                  }}
+                >
+                  <SyncOutlinedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Box>
           </Box>
         </Paper>
       )}
@@ -850,6 +1055,42 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                       </Box>
                     ),
                   },
+                    {
+                      id: 'evaluator',
+                      label: 'Submitted By',
+                      minWidth: isEvaluatorAdmin ? 130 : 140,
+                      render: (sheet) => {
+                        const mine = isMySubmission(sheet as unknown as Record<string, unknown>);
+                        return (
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {sheet.submittedBy || sheet.evaluatorName}
+                            </Typography>
+                            {mine ? (
+                              <Chip
+                                size="small"
+                                label="My Submission"
+                                sx={{
+                                  mt: 0.35,
+                                  height: 20,
+                                  fontSize: '0.65rem',
+                                  fontWeight: 700,
+                                  bgcolor: 'color-mix(in srgb, #0EA5E9 12%, var(--color-bg-card))',
+                                  color: 'color-mix(in srgb, #0369A1 75%, var(--color-text-primary))',
+                                  border: '1px solid color-mix(in srgb, #0EA5E9 28%, transparent)',
+                                }}
+                              />
+                            ) : (
+                              <Typography variant="caption" color="text.secondary">
+                                {String((sheet as unknown as Record<string, unknown>).submissionSource || 'EVALUATOR') === 'ADMIN'
+                                  ? 'Admin'
+                                  : 'Evaluator'}
+                              </Typography>
+                            )}
+                          </Box>
+                        );
+                      },
+                    },
                   {
                     id: 'recruiter',
                     label: 'Requested By',
@@ -924,7 +1165,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               )}
               <Box sx={{ p: isEvaluatorAdmin ? 1.25 : 1, ...tableShellSx }}>
                 <DataTable
-                  rows={filteredSubmittedSheets}
+                  rows={sheetTableRows}
                   columns={[
                     {
                       id: 'sheet',
@@ -980,6 +1221,16 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                         );
                       },
                     },
+                    ...(isEvaluatorAdmin ? [{
+                      id: 'recruiter',
+                      label: 'Recruiter',
+                      minWidth: 130,
+                      render: (sheet: TechEvaluationSheetRecord & { recruiterName?: string }) => (
+                        <Typography variant="body2" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {sheet.recruiterName || '—'}
+                        </Typography>
+                      ),
+                    }] : []),
                     {
                       id: 'status',
                       label: 'Status',
@@ -1016,10 +1267,6 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                       render: (sheet) => {
                         const mine = isMySubmission(sheet as unknown as Record<string, unknown>);
                         const sheetStatus = String((sheet as unknown as Record<string, unknown>).reportStatus || 'Submitted');
-                        const canReviewActions =
-                          isEvaluatorAdmin
-                          && !mine
-                          && !['Approved', 'Draft', 'Forwarded to Recruiter'].includes(sheetStatus);
                         const canForward =
                           !isEvaluatorAdmin
                           && !mine
@@ -1052,18 +1299,6 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                                 {mine ? 'View' : 'Review'}
                               </Button>
                             </Tooltip>
-                            {canReviewActions && (
-                              <Tooltip title="Approve this evaluation sheet" arrow>
-                                <Button
-                                  size="small"
-                                  variant="contained"
-                                  startIcon={<HowToRegOutlinedIcon sx={{ fontSize: 15 }} />}
-                                  onClick={() => void handleSheetReview(sheet, 'Approved')}
-                                >
-                                  Approve
-                                </Button>
-                              </Tooltip>
-                            )}
                             <ExportMenu onExport={(format) => handleSheetExport(sheet, format)} />
                           </Box>
                         );
@@ -1072,11 +1307,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   ]}
                   getRowId={(sheet) => sheet.id}
                   searchPlaceholder="Search sheets by candidate, evaluator, or ID..."
-                  searchFilter={(sheet, query) =>
-                    sheet.candidateName.toLowerCase().includes(query) ||
-                    sheet.evaluatorName.toLowerCase().includes(query) ||
-                    sheet.id.toLowerCase().includes(query)
-                  }
+                  searchFilter={sheetSearchFilter}
                   onFilteredRowsChange={setVisibleSubmittedSheets}
                   toolbarExtras={
                     isEvaluatorAdmin ? (
@@ -1180,20 +1411,32 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   },
                   {
                     id: 'recommendation',
-                    label: 'Status',
+                    label: 'Outcome',
                     minWidth: isEvaluatorAdmin ? 130 : 120,
-                    render: (row) => (
-                      <Box>
-                        <StatusBadge status={String(row.status || 'Submitted')} />
-                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.35 }}>
-                          {String(row.recommendation || '—')}
-                        </Typography>
-                      </Box>
-                    ),
+                    render: (row) => {
+                      const decision = String(row.candidateDecision || '');
+                      const incomplete =
+                        String(row.completionOutcome || '') === 'Incomplete' ||
+                        String(row.interviewStatus || '') === 'Incomplete' ||
+                        String(row.documentKind || '') === 'incomplete_remarks';
+                      const outcome = incomplete
+                        ? 'Incomplete'
+                        : decision === 'Rejected' || String(row.documentKind || '') === 'rejection_remarks'
+                          ? 'Rejected'
+                          : String(row.status || 'Submitted');
+                      return (
+                        <Box>
+                          <StatusBadge status={outcome} />
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.35 }}>
+                            {String(row.status || 'Submitted')}
+                          </Typography>
+                        </Box>
+                      );
+                    },
                   },
                   {
                     id: 'submitted',
-                    label: 'Summary',
+                    label: 'Remark / Reason',
                     minWidth: isEvaluatorAdmin ? 160 : 140,
                     render: (row) => (
                       <Typography
@@ -1207,7 +1450,16 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                           color: 'var(--color-text-secondary)',
                         }}
                       >
-                        {String(row.conclusion || row.additionalComments || '—')}
+                        {String(
+                          row.rejectionRemarks ||
+                            row.incompleteReason ||
+                            row.remark ||
+                            row.reason ||
+                            row.additionalComments ||
+                            row.areasOfImprovement ||
+                            row.conclusion ||
+                            '—'
+                        )}
                       </Typography>
                     ),
                   },
@@ -1290,11 +1542,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                 ]}
                 getRowId={(row) => String(row.id)}
                 searchPlaceholder="Search feedback by candidate, evaluator, or status..."
-                searchFilter={(row, query) =>
-                  [row.candidateName, row.evaluatorName, row.recommendation, row.status].some((value) =>
-                    String(value || '').toLowerCase().includes(query)
-                  )
-                }
+                searchFilter={feedbackSearchFilter}
                 onFilteredRowsChange={setVisibleSubmittedFeedback}
                 toolbarExtras={
                   isEvaluatorAdmin ? (
@@ -1307,79 +1555,112 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         </Paper>
       )}
 
-      <Dialog open={Boolean(selectedFeedback)} onClose={() => setSelectedFeedback(null)} maxWidth="md" fullWidth>
+      <Dialog open={Boolean(selectedFeedback)} onClose={() => setSelectedFeedback(null)} maxWidth="sm" fullWidth>
         {selectedFeedback && (() => {
           const mine = isMySubmission(selectedFeedback);
+          const decision = String(selectedFeedback.candidateDecision || '');
+          const interviewStatus = String(selectedFeedback.interviewStatus || selectedFeedback.completionOutcome || '');
+          const isIncomplete =
+            interviewStatus === 'Incomplete' ||
+            String(selectedFeedback.completionOutcome || '') === 'Incomplete' ||
+            String(selectedFeedback.documentKind || '') === 'incomplete_remarks';
+          const isRejected =
+            decision === 'Rejected' ||
+            String(selectedFeedback.documentKind || '') === 'rejection_remarks' ||
+            String(selectedFeedback.id || '').includes('REJECT');
+          const remarkLabel = isIncomplete
+            ? 'Remark / Reason — why the evaluation was not completed'
+            : isRejected
+              ? 'Remark / Reason — why the candidate was not selected'
+              : 'Remark / Reason';
+          const remarkText = String(
+            selectedFeedback.rejectionRemarks ||
+              selectedFeedback.incompleteReason ||
+              selectedFeedback.remark ||
+              selectedFeedback.reason ||
+              selectedFeedback.additionalComments ||
+              selectedFeedback.areasOfImprovement ||
+              selectedFeedback.conclusion ||
+              selectedFeedback.strengths ||
+              ''
+          ).trim();
           return <>
           <DialogTitle sx={{ fontWeight: 700 }}>
-            {mine ? 'My Feedback Submission' : 'Evaluator Feedback Review'} · {String(selectedFeedback.candidateName)}
+            {mine ? 'My Remark Submission' : 'Remark Review'} · {String(selectedFeedback.candidateName)}
           </DialogTitle>
           <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             {mine && (
               <Alert severity="info" sx={{ borderRadius: '8px' }}>
-                This is your own My Evaluations feedback submission. It is read-only — edit, resubmit, and self-approval are not available.
+                This is your own My Evaluations remark submission. It is read-only — edit, resubmit, and self-approval are not available.
               </Alert>
             )}
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="body2"><strong>Candidate:</strong> {String(selectedFeedback.candidateName)} · {String(selectedFeedback.candidateId)} · {String(selectedFeedback.appliedPosition)} · <ClientName name={String(selectedFeedback.clientName)} /></Typography>
-              <Typography variant="body2"><strong>Evaluator:</strong> {String(selectedFeedback.evaluatorName)} · <strong>Submitted by:</strong> {String(selectedFeedback.submittedBy || selectedFeedback.evaluatorName)}{mine ? ' · My Submission' : ''}</Typography>
-              <Typography variant="body2"><strong>Interview:</strong> {String(selectedFeedback.interviewId)} · {selectedFeedback.interviewDate ? formatDateTime(String(selectedFeedback.interviewDate)) : 'Date unavailable'} · {String(selectedFeedback.durationMins)} mins · {String(selectedFeedback.interviewStatus)}</Typography>
-              <Typography variant="body2">
-                <strong>Submission:</strong> {selectedFeedback.submittedAt ? formatDateTime(String(selectedFeedback.submittedAt)) : 'Unknown'}
+              <Typography variant="body2"><strong>Submitted by:</strong> {String(selectedFeedback.submittedBy || selectedFeedback.evaluatorName)}{mine ? ' · My Submission' : ''}</Typography>
+              <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation' : 'Interview'}:</strong> {String(selectedFeedback.interviewId)} · {selectedFeedback.interviewDate ? formatDateTime(String(selectedFeedback.interviewDate)) : 'Date unavailable'}</Typography>
+              <Typography variant="body2" sx={{ mt: 0.5 }}>
+                <strong>Outcome:</strong>{' '}
+                {isIncomplete ? 'Incomplete' : isRejected ? 'Rejected' : String(selectedFeedback.status || '—')}
                 {' · '}
                 <strong>Status:</strong> {String(selectedFeedback.status)}
-                {!isEvaluatorAdmin && (
-                  <>
-                    {' · '}
-                    <strong>Forwarding:</strong>{' '}
-                    {selectedFeedback.forwardedAt
-                      ? `Forwarded by ${String(selectedFeedback.forwardedBy)} on ${formatDateTime(String(selectedFeedback.forwardedAt))}`
-                      : 'Not forwarded'}
-                  </>
-                )}
               </Typography>
             </Paper>
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>Submitted Ratings</Typography>
-            <TableContainer component={Paper} variant="outlined"><Table size="small"><TableHead><TableRow><TableCell>Technical criterion</TableCell><TableCell>Rating</TableCell><TableCell>Observation</TableCell></TableRow></TableHead><TableBody>
-              {(Array.isArray(selectedFeedback.ratings) ? selectedFeedback.ratings as Array<Record<string, unknown>> : []).map((rating, index) => <TableRow key={`${String(rating.skillName)}-${index}`}><TableCell>{String(rating.skillName)}</TableCell><TableCell>{String(rating.rating)} / 5</TableCell><TableCell>{String(rating.remarks || '—')}</TableCell></TableRow>)}
-            </TableBody><TableFooter><TableRow><TableCell colSpan={2} sx={{ fontWeight: 700 }}>Overall rating</TableCell><TableCell sx={{ fontWeight: 700 }}>{String(selectedFeedback.overallRating)} / 5</TableCell></TableRow></TableFooter></Table></TableContainer>
             <Paper variant="outlined" sx={{ p: 2 }}>
-              <Typography variant="body2"><strong>Recommendation:</strong> {String(selectedFeedback.recommendation)}</Typography>
-              <Typography variant="body2" sx={{ mt: 1 }}><strong>Strengths:</strong> {String(selectedFeedback.strengths || '—')}</Typography>
-              <Typography variant="body2" sx={{ mt: 1 }}><strong>Weaknesses / improvement:</strong> {String(selectedFeedback.areasOfImprovement || '—')}</Typography>
-              <Typography variant="body2" sx={{ mt: 1 }}><strong>Additional comments:</strong> {String(selectedFeedback.additionalComments || '—')}</Typography>
-              <Typography variant="body2" sx={{ mt: 1 }}><strong>Conclusion:</strong> {String(selectedFeedback.conclusion || '—')}</Typography>
+              <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1 }}>
+                {remarkLabel}
+              </Typography>
+              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', color: remarkText ? 'var(--color-text-primary)' : 'var(--color-text-secondary)' }}>
+                {remarkText || 'No remark provided.'}
+              </Typography>
             </Paper>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Submission and approval history</Typography>
-            {(Array.isArray(selectedFeedback.versions) ? selectedFeedback.versions as Array<Record<string, unknown>> : []).map((version) => <Alert key={String(version.id || version.version)} severity={version.reviewAction === 'Approved' ? 'success' : 'info'}>{`v${String(version.version)} · Submitted by ${String(version.submittedBy || 'Evaluator')} · ${formatDateTime(String(version.submittedAt))}${version.reviewAction ? ` · ${String(version.reviewAction)} by ${String(version.reviewerName || 'Admin')} on ${formatDateTime(String(version.reviewedAt))}` : ' · Awaiting review'}${version.reviewComments ? ` · ${String(version.reviewComments)}` : ''}`}</Alert>)}
-            {!mine && selectedFeedback.status !== 'Draft' && (
+            {(Array.isArray(selectedFeedback.versions) ? selectedFeedback.versions as Array<Record<string, unknown>> : []).length > 0 && (
+              <>
+                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Submission history</Typography>
+                {(selectedFeedback.versions as Array<Record<string, unknown>>).map((version) => (
+                  <Alert key={String(version.id || version.version)} severity={version.reviewAction === 'Approved' ? 'success' : 'info'}>
+                    {`v${String(version.version)} · ${String(version.submittedBy || 'Evaluator')} · ${formatDateTime(String(version.submittedAt))}${version.reviewAction ? ` · ${String(version.reviewAction)}` : ''}${version.reviewComments ? ` — ${String(version.reviewComments)}` : ''}`}
+                  </Alert>
+                ))}
+              </>
+            )}
+          </DialogContent>
+          {canReturnFeedback(selectedFeedback) && (
+            <Box sx={{ px: 3, pt: 1.5, pb: 0 }}>
               <TextField
-                label="Admin review comments (required to return)"
+                inputRef={feedbackReviewCommentRef}
+                label="Admin review comments"
+                helperText={
+                  feedbackReviewComment.trim()
+                    ? 'Ready to return — comments will be shared with the evaluator.'
+                    : 'Required to return for correction. Type comments to enable the action.'
+                }
                 value={feedbackReviewComment}
                 onChange={(event) => setFeedbackReviewComment(event.target.value)}
                 multiline
                 minRows={2}
                 fullWidth
-                sx={{ mt: 1.5 }}
+                required
               />
-            )}
-          </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2.5, gap: 1, flexWrap: 'wrap' }}>
+            </Box>
+          )}
+          <DialogActions sx={{ px: 3, pb: 2.5, pt: 1.5, gap: 1, flexWrap: 'wrap' }}>
             <Button onClick={() => setSelectedFeedback(null)}>Close</Button>
-            {!mine && selectedFeedback.status !== 'Draft' && (
+            {canReturnFeedback(selectedFeedback) && (
               <Button
                 variant="outlined"
                 color="error"
-                disabled={!feedbackReviewComment.trim()}
+                disabled={feedbackReturnBusy}
                 onClick={() => void handleFeedbackReview(selectedFeedback, 'Returned for Correction')}
               >
-                Return for Correction
+                {feedbackReturnBusy ? 'Returning...' : 'Return for Correction'}
               </Button>
             )}
             {!mine
               && selectedFeedback.status !== 'Approved'
               && selectedFeedback.status !== 'Draft'
-              && selectedFeedback.status !== 'Forwarded to Recruiter' && (
+              && selectedFeedback.status !== 'Forwarded to Recruiter'
+              && selectedFeedback.status !== 'Correction Required'
+              && selectedFeedback.status !== 'Returned for Correction' && (
               <Button variant="contained" onClick={() => void handleFeedbackReview(selectedFeedback, 'Approved')}>
                 Approve Feedback
               </Button>
@@ -1419,9 +1700,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               )}
               <Box sx={{ mb: 2, p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
                 <Typography variant="body2"><strong>Candidate:</strong> {selectedSheet.candidateName} ({selectedSheet.candidateId})</Typography>
-                <Typography variant="body2"><strong>Interview ID:</strong> {selectedSheet.evaluationId}</Typography>
+                <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation ID' : 'Interview ID'}:</strong> {selectedSheet.evaluationId}</Typography>
                 <Typography variant="body2"><strong>Job Position:</strong> {selectedSheet.skills.join(', ')}</Typography>
-                <Typography variant="body2"><strong>Interview Date:</strong> {formatDateOnly(selectedSheet.evaluationDate)}</Typography>
+                <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation Date' : 'Interview Date'}:</strong> {formatDateOnly(selectedSheet.evaluationDate)}</Typography>
                 <Typography variant="body2"><strong>Submitted by:</strong> {selectedSheet.submittedBy || selectedSheet.evaluatorName}{mine ? ' · My Submission' : ''}</Typography>
                 <Typography variant="body2">
                   <strong>Status:</strong> {String((selectedSheet as unknown as Record<string, unknown>).reportStatus || 'Submitted')}
@@ -1507,34 +1788,42 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   <Typography variant="body2" color="text.secondary">No historical versions recorded.</Typography>
                 )}
               </Paper>
-              {!mine && (
+            </DialogContent>
+            {canReturnSheet(selectedSheet) && (
+              <Box sx={{ px: 3, pt: 1.5, pb: 0 }}>
                 <TextField
+                  inputRef={sheetReviewCommentRef}
                   label="Admin Review Comments"
+                  helperText={
+                    sheetReviewComment.trim()
+                      ? 'Ready to return — comments will be shared with the evaluator.'
+                      : 'Required to return for correction. Type comments, then click Return for Correction.'
+                  }
                   multiline
                   minRows={2}
                   fullWidth
+                  required
                   value={sheetReviewComment}
                   onChange={(e) => setSheetReviewComment(e.target.value)}
-                  placeholder="Required for return; optional for approval"
-                  sx={{ mt: 2 }}
+                  placeholder="Explain what needs correction…"
                 />
-              )}
-            </DialogContent>
-            <DialogActions sx={{ px: 3, pb: 2.5, gap: 1, flexWrap: 'wrap' }}>
+              </Box>
+            )}
+            <DialogActions sx={{ px: 3, pb: 2.5, pt: 1.5, gap: 1, flexWrap: 'wrap' }}>
               <Button onClick={() => setSelectedSheet(null)}>Close</Button>
               <ExportMenu onExport={(format) => handleSheetExport(displayedSheet, format)} />
-              {!mine && String((selectedSheet as unknown as Record<string, unknown>).reportStatus || 'Submitted') !== 'Draft' && (
+              {canReturnSheet(selectedSheet) && (
                 <Button
                   variant="outlined"
                   color="error"
-                  disabled={!sheetReviewComment.trim()}
+                  disabled={sheetReturnBusy}
                   onClick={() => void handleSheetReview(selectedSheet, 'Returned for Correction')}
                 >
-                  Return for Correction
+                  {sheetReturnBusy ? 'Returning...' : 'Return for Correction'}
                 </Button>
               )}
               {!mine
-                && !['Approved', 'Draft', 'Forwarded to Recruiter'].includes(
+                && !['Approved', 'Draft', 'Forwarded to Recruiter', 'Correction Required', 'Returned for Correction'].includes(
                   String((selectedSheet as unknown as Record<string, unknown>).reportStatus || 'Submitted')
                 ) && (
                 <Button

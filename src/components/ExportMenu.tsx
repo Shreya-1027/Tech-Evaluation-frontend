@@ -4,6 +4,8 @@ import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import TableViewOutlinedIcon from '@mui/icons-material/TableViewOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
+import { useAuth } from '../context/AuthContext';
+import { UserRole } from '../types';
 
 export type ExportFormat = 'xlsx' | 'pdf' | 'docx';
 
@@ -18,7 +20,9 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
   disabled = false,
   label = 'Export',
 }) => {
+  const { currentUser } = useAuth();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const hideWord = currentUser?.role === UserRole.EVALUATOR_ADMIN;
 
   const handleSelect = async (format: ExportFormat) => {
     setAnchorEl(null);
@@ -54,10 +58,12 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
           <ListItemIcon><PictureAsPdfOutlinedIcon fontSize="small" /></ListItemIcon>
           <ListItemText>Export as PDF</ListItemText>
         </MenuItem>
-        <MenuItem onClick={() => void handleSelect('docx')}>
-          <ListItemIcon><DescriptionOutlinedIcon fontSize="small" /></ListItemIcon>
-          <ListItemText>Export as Word</ListItemText>
-        </MenuItem>
+        {!hideWord && (
+          <MenuItem onClick={() => void handleSelect('docx')}>
+            <ListItemIcon><DescriptionOutlinedIcon fontSize="small" /></ListItemIcon>
+            <ListItemText>Export as Word</ListItemText>
+          </MenuItem>
+        )}
       </Menu>
     </>
   );

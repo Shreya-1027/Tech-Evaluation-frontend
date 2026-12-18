@@ -268,9 +268,10 @@ function buildDailyWorkload(path: string) {
   } else if (range === 'week') {
     dateFrom = toDateKey(today);
     dateTo = toDateKey(addDays(today, 6));
-    rangeLabel = 'This Week';
+    rangeLabel = 'Next 7 Days';
   } else if (range === 'custom') {
-    rangeLabel = `${dateFrom} → ${dateTo}`;
+    dateTo = dateFrom;
+    rangeLabel = dateFrom;
   }
 
   const seeded = collectionFromWorkspace('interviews');
@@ -348,12 +349,22 @@ function buildDailyWorkload(path: string) {
       }
 
       const remainingCapacity = Math.max(0, maxInterviewsPerDay - scheduledToday);
+      const availabilityStatus = String(evaluator.availabilityStatus || 'Available');
+      const atCapacity = scheduledToday >= maxInterviewsPerDay;
+      const workloadStatus =
+        atCapacity || availabilityStatus === 'Unavailable'
+          ? 'Fully Occupied'
+          : scheduledToday > 0 || availabilityStatus === 'Busy'
+            ? 'Busy'
+            : 'Available';
       return {
         evaluatorId,
         evaluatorName: String(evaluator.name || 'Evaluator'),
         employeeId: String(evaluator.employeeId || ''),
         timezone: String(evaluator.timezone || timezone),
-        availabilityStatus: String(evaluator.availabilityStatus || 'Available'),
+        availabilityStatus,
+        workloadStatus,
+        availableSlots: remainingCapacity,
         maxInterviewsPerDay,
         maxWeeklyLoad: Number(evaluator.maxWeeklyLoad || maxInterviewsPerDay * 5),
         currentLoad: scheduledToday,
@@ -366,7 +377,7 @@ function buildDailyWorkload(path: string) {
         inProgressToday,
         upcomingInterviews,
         remainingCapacity,
-        atCapacity: scheduledToday >= maxInterviewsPerDay,
+        atCapacity,
         schedule: scheduleSource.map((item) => ({
           interviewId: String(item.id || ''),
           candidateId: String(item.candidateId || ''),

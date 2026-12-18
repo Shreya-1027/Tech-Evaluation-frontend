@@ -46,9 +46,17 @@ const AvailabilityOrCalendarRedirect: React.FC = () => {
 const AdminWorkflowRedirect: React.FC = () => {
   const { currentUser } = useAuth();
   if (currentUser?.role === UserRole.EVALUATOR_ADMIN) {
-    return <Navigate to="/matching" replace />;
+    return <Navigate to="/candidates" replace />;
   }
   return <AssignmentManagementPage />;
+};
+
+const MatchingOrEvaluationRequestRedirect: React.FC = () => {
+  const { currentUser } = useAuth();
+  if (currentUser?.role === UserRole.EVALUATOR_ADMIN) {
+    return <Navigate to="/candidates" replace />;
+  }
+  return <EvaluatorMatchingPage />;
 };
 
 const TechEvaluationSheetRoute: React.FC = () => {
@@ -198,7 +206,7 @@ export const AppRoutes: React.FC = () => {
           path="matching"
           element={
             <ProtectedRoute requiredPermissions={routePermissions['/matching']}>
-              <EvaluatorMatchingPage />
+              <MatchingOrEvaluationRequestRedirect />
             </ProtectedRoute>
           }
         />

@@ -324,7 +324,9 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
           <Box>
             <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-              {isEvaluator ? 'Question-Based Evaluator Transcripts' : 'Question-Based Interview Transcripts'}
+              {isEvaluator || currentUser?.role === UserRole.EVALUATOR_ADMIN
+                ? 'Question-Based Evaluator Transcripts'
+                : 'Question-Based Interview Transcripts'}
             </Typography>
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
               Structured Evaluator Question & Candidate Answer records with follow-up hierarchy, timestamps, edit history, and PDF/DOCX export
@@ -348,7 +350,13 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
             autoApply={isEvaluator}
             clearIcon={isEvaluator ? <SyncOutlinedIcon fontSize="small" /> : undefined}
             clearTooltip="Reset Date Filter"
-            label={isEvaluator ? '' : 'Interview / Transcript Date'}
+            label={
+              isEvaluator
+                ? ''
+                : currentUser?.role === UserRole.EVALUATOR_ADMIN
+                  ? 'Evaluation / Transcript Date'
+                  : 'Interview / Transcript Date'
+            }
             appliedFrom={appliedFromDate}
             appliedTo={appliedToDate}
             onApply={(from, to) => {
@@ -384,7 +392,11 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
           <TextField
             select
             size="small"
-            label="Select Interview Transcript"
+            label={
+              currentUser?.role === UserRole.EVALUATOR_ADMIN
+                ? 'Select Evaluation Transcript'
+                : 'Select Interview Transcript'
+            }
             value={activeTranscript?.interview_id || ''}
             onChange={(e) => setSelectedInterviewId(e.target.value)}
             sx={{ minWidth: 360 }}

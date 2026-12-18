@@ -82,7 +82,7 @@ export function formatDateOnly(isoString?: string): string {
   }
 }
 
-/** TE Admin Candidate Evaluations — simplified workflow labels only. */
+/** TE Admin Evaluation Request — simplified workflow labels only. */
 export type TeAdminCandidateStatus = 'Pending' | 'Assigned' | 'Completed';
 
 const TE_ADMIN_COMPLETED_STATUSES = new Set([
@@ -107,7 +107,7 @@ const TE_ADMIN_ASSIGNED_STATUSES = new Set([
 
 /**
  * Maps underlying evaluation/interview workflow statuses to the three TE Admin
- * Candidate Evaluations labels: Pending → Assigned → Completed.
+ * Evaluation Request labels: Pending → Assigned → Completed.
  */
 export function toTeAdminCandidateStatus(candidate: {
   evaluationStatus?: string | null;
@@ -147,11 +147,27 @@ export function getStatusVisual(status: string): {
       };
     case 'Scheduled':
     case 'Rescheduled':
+    case 'Busy':
       return {
         bg: 'var(--color-information-soft)',
         text: 'var(--color-information-text)',
         border: 'var(--color-information-border)',
         dot: 'var(--color-information)',
+      };
+    case 'Available':
+      return {
+        bg: 'var(--color-success-soft)',
+        text: 'var(--color-success-text)',
+        border: 'var(--color-success-border)',
+        dot: 'var(--color-success)',
+      };
+    case 'Fully Occupied':
+    case 'Unavailable':
+      return {
+        bg: 'var(--color-error-soft)',
+        text: 'var(--color-error-text)',
+        border: 'var(--color-error-border)',
+        dot: 'var(--color-error)',
       };
     case 'Report Generated':
     case 'Assigned':

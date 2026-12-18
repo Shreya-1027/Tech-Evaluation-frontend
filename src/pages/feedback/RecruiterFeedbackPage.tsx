@@ -77,26 +77,45 @@ export const RecruiterFeedbackPage: React.FC = () => {
   }, [reload]);
   useSharedWorkflowSync(reload);
 
-  const rejectionRemarks = useMemo(
+  const incompleteRemarks = useMemo(
     () =>
       feedback.filter(
         (row) =>
-          String(row.documentKind || '') === 'rejection_remarks' ||
-          String(row.id || '').includes('REJECT') ||
-          String(row.candidateDecision || '') === 'Rejected'
+          String(row.documentKind || '') === 'incomplete_remarks' ||
+          String(row.completionOutcome || '') === 'Incomplete' ||
+          String(row.interviewStatus || '') === 'Incomplete'
       ),
     [feedback]
   );
 
-  const standardFeedback = useMemo(
+  const rejectionRemarks = useMemo(
     () =>
-      feedback.filter(
-        (row) =>
-          String(row.documentKind || '') !== 'rejection_remarks' &&
-          !String(row.id || '').includes('REJECT')
-      ),
+      feedback.filter((row) => {
+        const isIncomplete =
+          String(row.documentKind || '') === 'incomplete_remarks' ||
+          String(row.completionOutcome || '') === 'Incomplete' ||
+          String(row.interviewStatus || '') === 'Incomplete';
+        if (isIncomplete) return false;
+        return (
+          String(row.documentKind || '') === 'rejection_remarks' ||
+          String(row.id || '').includes('REJECT') ||
+          String(row.candidateDecision || '') === 'Rejected'
+        );
+      }),
     [feedback]
   );
+
+  const remarkText = (row: RecruiterFeedback) =>
+    String(
+      row.rejectionRemarks ||
+        row.incompleteReason ||
+        row.remark ||
+        row.reason ||
+        row.additionalComments ||
+        row.areasOfImprovement ||
+        row.conclusion ||
+        '—'
+    );
 
   const downloadReport = (report: Record<string, unknown>, format: 'xlsx' | 'pdf' | 'docx') => {
     const rows = Array.isArray(report.rows) ? (report.rows as Array<Record<string, unknown>>) : [];
@@ -132,8 +151,7 @@ export const RecruiterFeedbackPage: React.FC = () => {
           Evaluator Feedback
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          Read-only sheets and rejection remarks forwarded by Technical Evaluator Admin. Selected candidates show the
-          Evaluation Sheet; Rejected candidates show rejection remarks.
+          Selected candidates show the Evaluation Sheet. Rejected and Incomplete candidates show a single Remark / Reason.
         </Typography>
       </Box>
       {error && (
@@ -215,14 +233,14 @@ export const RecruiterFeedbackPage: React.FC = () => {
       <Paper sx={{ mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
         <Box sx={{ p: 2 }}>
           <Typography variant="h6" sx={{ fontWeight: 700 }}>
-            Rejected — Rejection Remarks
+            Rejected — Remark / Reason
           </Typography>
         </Box>
         <TableContainer>
           <Table size="small">
             <TableHead>
               <TableRow>
-                {['Candidate / Position', 'Decision', 'Remarks', 'Submitted', 'Forwarded'].map((h) => (
+                {['Candidate / Position', 'Decision', 'Remark / Reason', 'Submitted', 'Forwarded'].map((h) => (
                   <TableCell key={h} sx={{ fontWeight: 700 }}>
                     {h}
                   </TableCell>
@@ -241,9 +259,7 @@ export const RecruiterFeedbackPage: React.FC = () => {
                   <TableCell>
                     <StatusBadge status="Rejected" />
                   </TableCell>
-                  <TableCell>
-                    {String(row.rejectionRemarks || row.additionalComments || '—')}
-                  </TableCell>
+                  <TableCell>{remarkText(row)}</TableCell>
                   <TableCell>
                     {String(row.submittedAt ? formatDateTime(String(row.submittedAt)) : '—')}
                     <Typography variant="caption" sx={{ display: 'block' }}>
@@ -267,62 +283,58 @@ export const RecruiterFeedbackPage: React.FC = () => {
         </TableContainer>
       </Paper>
 
-      {standardFeedback.length > 0 && (
-        <Paper sx={{ mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
-          <Box sx={{ p: 2 }}>
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>
-              Approved Evaluator Feedback
-            </Typography>
-          </Box>
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  {['Candidate / Position', 'Evaluator', 'Interview', 'Recommendation', 'Feedback', 'Submitted'].map(
-                    (h) => (
-                      <TableCell key={h} sx={{ fontWeight: 700 }}>
-                        {h}
-                      </TableCell>
-                    )
-                  )}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {standardFeedback.map((row) => (
-                  <TableRow key={String(row.id)} hover>
-                    <TableCell>
-                      {String(row.candidateName || '—')}
-                      <Typography variant="caption" sx={{ display: 'block' }} color="text.secondary">
-                        {String(row.appliedPosition || '')} · <ClientName name={String(row.clientName || '')} />
-                      </Typography>
-                    </TableCell>
-                    <TableCell>{String(row.evaluatorName || '—')}</TableCell>
-                    <TableCell>
-                      {String(row.interviewDate ? formatDateTime(String(row.interviewDate)) : '—')}
-                      <Typography variant="caption" sx={{ display: 'block' }}>
-                        {String(row.interviewStatus || '')}
-                        {row.candidateDecision ? ` · ${String(row.candidateDecision)}` : ''}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge status={String(row.recommendation || row.status || 'Approved')} />
-                    </TableCell>
-                    <TableCell>
-                      {String(row.conclusion || '—')}
-                      <Typography variant="caption" sx={{ display: 'block', mt: 0.5 }}>
-                        <strong>Comments:</strong> {String(row.additionalComments || '—')}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      {String(row.submittedAt ? formatDateTime(String(row.submittedAt)) : '—')}
-                    </TableCell>
-                  </TableRow>
+      <Paper sx={{ mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
+        <Box sx={{ p: 2 }}>
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>
+            Incomplete — Remark / Reason
+          </Typography>
+        </Box>
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                {['Candidate / Position', 'Decision', 'Remark / Reason', 'Submitted', 'Forwarded'].map((h) => (
+                  <TableCell key={h} sx={{ fontWeight: 700 }}>
+                    {h}
+                  </TableCell>
                 ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </Paper>
-      )}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {incompleteRemarks.map((row) => (
+                <TableRow key={String(row.id)} hover>
+                  <TableCell>
+                    {String(row.candidateName || '—')}
+                    <Typography variant="caption" sx={{ display: 'block' }} color="text.secondary">
+                      {String(row.appliedPosition || '')} · <ClientName name={String(row.clientName || '')} />
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status="Incomplete" />
+                  </TableCell>
+                  <TableCell>{remarkText(row)}</TableCell>
+                  <TableCell>
+                    {String(row.submittedAt ? formatDateTime(String(row.submittedAt)) : '—')}
+                    <Typography variant="caption" sx={{ display: 'block' }}>
+                      {String(row.submittedBy || '—')}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    {String(row.forwardedAt ? formatDateTime(String(row.forwardedAt)) : '—')}
+                  </TableCell>
+                </TableRow>
+              ))}
+              {incompleteRemarks.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} align="center">
+                    No incomplete remarks forwarded yet.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Paper>
 
       {reports.length > 0 && (
         <Paper sx={{ border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>

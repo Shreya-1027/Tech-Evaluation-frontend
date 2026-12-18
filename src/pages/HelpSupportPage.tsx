@@ -41,9 +41,11 @@ export const HelpSupportPage: React.FC = () => {
       ? 'Open Evaluation Requests. A Reschedule action appears for eligible scheduled or assigned requests.'
       : role === UserRole.EVALUATOR
         ? 'Open the interview details and use Request Reschedule when that action is available. The request is sent to the Technical Evaluator Admin.'
-        : role === UserRole.EVALUATOR_ADMIN || role === UserRole.MAIN_ADMIN
-            ? 'If Calendar or Interviews are available to your role, open the scheduled interview and use its reschedule action. The application rechecks scheduling conflicts and buffers.'
-          : 'Rescheduling is handled by users with scheduling access. Contact your recruiter or Technical Evaluator Admin to request a change.';
+        : role === UserRole.EVALUATOR_ADMIN
+            ? 'If Calendar or Evaluations are available to your role, open the scheduled evaluation and use its reschedule action. The application rechecks scheduling conflicts and buffers.'
+            : role === UserRole.MAIN_ADMIN
+              ? 'If Calendar or Interviews are available to your role, open the scheduled interview and use its reschedule action. The application rechecks scheduling conflicts and buffers.'
+              : 'Rescheduling is handled by users with scheduling access. Contact your recruiter or Technical Evaluator Admin to request a change.';
 
   const feedbackHelp =
     role === UserRole.EVALUATOR

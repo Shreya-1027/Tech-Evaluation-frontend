@@ -7,33 +7,40 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  IconButton,
   MenuItem,
   Paper,
   Tab,
   Tabs,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { ExportMenu } from '../../components/ExportMenu';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import { reportApi } from '../../services/apiClient';
 import { formatDateTime } from '../../utils/formatters';
 import { buildSimplePdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { buildWordDocxBytes, downloadWordDocx } from '../../utils/evaluationSheet';
+import { EvaluatorDailyWorkloadPanel } from '../evaluations/EvaluatorDailyWorkloadPanel';
+import { UserRole } from '../../types';
 import * as XLSX from 'xlsx';
 
 type ReportType = 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback';
 type DateRange = 'Today' | 'This Week' | 'This Month' | 'This Year' | 'Custom';
-type DashboardSection = 'overview' | 'performance' | 'reports' | 'forwarding';
+type DashboardSection = 'overview' | 'performance' | 'workload' | 'reports' | 'forwarding';
 
 const DASHBOARD_SECTIONS: Array<{ id: DashboardSection; label: string; description: string }> = [
   { id: 'overview', label: 'Overview', description: 'Key evaluation statistics' },
   { id: 'performance', label: 'Evaluator Performance', description: 'Evaluator-wise outcomes' },
+  { id: 'workload', label: 'Evaluator Workload', description: 'Daily capacity, schedule, and assignment' },
   { id: 'reports', label: 'Reports & Analytics', description: 'Generate and export reports' },
   { id: 'forwarding', label: 'Recruiter Forwarding', description: 'Review and forward reports' },
 ];
@@ -97,7 +104,7 @@ const DUMMY_FORWARDABLE_REPORTS: ForwardableReport[] = [
     status: 'Generated',
     filters: { dateFrom: '2026-12-01', dateTo: '2026-12-15', period: 'Monthly' },
     rows: [
-      { Metric: 'Interviews Scheduled', Count: 42, Notes: 'Across all clients' },
+      { Metric: 'Evaluations Scheduled', Count: 42, Notes: 'Across all clients' },
       { Metric: 'Evaluations Completed', Count: 28, Notes: 'Includes Recommended / Hold' },
       { Metric: 'Pending Evaluations', Count: 9, Notes: 'Awaiting evaluator submission' },
       { Metric: 'Swap Requests', Count: 3, Notes: 'Pending admin review' },
@@ -196,7 +203,9 @@ function reportFilename(title: string): string {
 }
 
 export const AdminReportsDashboard: React.FC = () => {
+  const { currentUser } = useAuth();
   const { showToast } = useToast();
+  const selfEvaluatorId = currentUser?.evaluatorId || null;
   const [activeSection, setActiveSection] = useState<DashboardSection>('overview');
   const [range, setRange] = useState<DateRange>('This Month');
   const [dateFrom, setDateFrom] = useState('');
@@ -546,17 +555,6 @@ export const AdminReportsDashboard: React.FC = () => {
       >
         <Box sx={{ minWidth: 0 }}>
           <Typography
-            variant="overline"
-            sx={{
-              color: 'var(--color-success-text)',
-              fontWeight: 700,
-              letterSpacing: '0.08em',
-              fontSize: '0.68rem',
-            }}
-          >
-            Reports & Analytics
-          </Typography>
-          <Typography
             variant="h4"
             sx={{
               fontWeight: 800,
@@ -678,8 +676,52 @@ export const AdminReportsDashboard: React.FC = () => {
                     <TextField size="small" type="date" label="To" value={dateTo} onChange={(event) => setDateTo(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
                   </>
                 )}
+                <Tooltip title="Reset filters">
+                  <IconButton
+                    size="small"
+                    aria-label="Reset filters"
+                    onClick={() => {
+                      setRange('This Month');
+                      setDateFrom('');
+                      setDateTo('');
+                    }}
+                    sx={{
+                      border: '1px solid var(--color-border-subtle)',
+                      borderRadius: '10px',
+                      backgroundColor: 'var(--color-bg-card)',
+                      color: 'var(--color-text-secondary)',
+                      width: 34,
+                      height: 34,
+                      ml: 0.5,
+                      '&:hover': {
+                        backgroundColor: 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))',
+                        color: 'var(--color-primary)',
+                      },
+                    }}
+                  >
+                    <SyncOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
               </Box>
             </Paper>
+          )}
+
+          {activeSection === 'workload' && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <Paper sx={{ p: 2.25 }}>
+                <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '-0.02em' }}>
+                  Evaluator Workload
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.4 }}>
+                  Date-filtered evaluator capacity and schedule. Assign awaiting candidates only when the evaluator has available slots.
+                </Typography>
+              </Paper>
+              <EvaluatorDailyWorkloadPanel
+                hideTitle
+                allowAssign={currentUser?.role === UserRole.EVALUATOR_ADMIN}
+                selfEvaluatorId={selfEvaluatorId}
+              />
+            </Box>
           )}
 
           {activeSection === 'overview' && (

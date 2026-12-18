@@ -75,7 +75,8 @@ export const EvaluatorMatchingPage: React.FC = () => {
   const initialTab = searchParams.get('tab');
   const [pageTab, setPageTab] = useState<'matching' | 'workload' | 'switching'>(() => {
     if (isTechEvaluatorAdmin) {
-      return initialTab === 'switching' ? 'switching' : 'workload';
+      // Daily workload lives under Reports & Analytics; this page is switching-only for TE Admin.
+      return 'switching';
     }
     if (searchParams.get('candidateId')) return 'matching';
     if (initialTab === 'workload' || initialTab === 'switching') return initialTab;
@@ -84,12 +85,12 @@ export const EvaluatorMatchingPage: React.FC = () => {
 
   useEffect(() => {
     if (isTechEvaluatorAdmin) {
-      // Recommendation & assignment now lives under Candidate Evaluations.
+      // Recommendation & assignment → Evaluation Request; daily workload → Reports & Analytics.
       if (searchParams.get('candidateId')) {
         navigate(`/candidates`, { replace: true });
         return;
       }
-      if (pageTab === 'matching') setPageTab('workload');
+      if (pageTab !== 'switching') setPageTab('switching');
       return;
     }
     if (searchParams.get('candidateId')) {
@@ -688,7 +689,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
         showToast(`Assigned & scheduled ${candidate.name}. Waiting for the Recruiter to provide the meeting link.`, 'info');
       } else if (providerStatus === 'Not Configured') {
         showToast(
-          `Assigned & scheduled ${candidate.name}. Add a ${meetingPlatform} link in Interview Management if needed.`,
+          `Assigned & scheduled ${candidate.name}. Add a ${meetingPlatform} link in ${isTechEvaluatorAdmin ? 'My Evaluations' : 'Interview Management'} if needed.`,
           'info'
         );
       } else {
@@ -727,19 +728,6 @@ export const EvaluatorMatchingPage: React.FC = () => {
         }}
       >
         <Box sx={{ minWidth: 0 }}>
-          {isTechEvaluatorAdmin && (
-            <Typography
-              variant="overline"
-              sx={{
-                color: 'var(--color-success-text)',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                fontSize: '0.68rem',
-              }}
-            >
-              {isTechEvaluatorAdmin ? 'Workload & Switching' : 'Evaluation Assignment'}
-            </Typography>
-          )}
           <Typography
             variant="h4"
             sx={{
@@ -796,28 +784,17 @@ export const EvaluatorMatchingPage: React.FC = () => {
         {!isTechEvaluatorAdmin && (
           <Tab value="matching" label="Evaluator Recommendation & Assignment" />
         )}
-        <Tab value="workload" label="Evaluator Daily Workload & Candidate Schedule" />
+        {!isTechEvaluatorAdmin && (
+          <Tab value="workload" label="Evaluator Daily Workload & Candidate Schedule" />
+        )}
         <Tab value="switching" label="Evaluator Switching Requests" />
       </Tabs>
 
-      {pageTab === 'workload' && (
-        <Box
-          sx={
-            isTechEvaluatorAdmin
-              ? {
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 2.5,
-                  '& .MuiOutlinedInput-root': {
-                    borderRadius: '10px',
-                  },
-                }
-              : undefined
-          }
-        >
+      {pageTab === 'workload' && !isTechEvaluatorAdmin && (
+        <Box>
           <EvaluatorDailyWorkloadPanel
-            hideTitle={isTechEvaluatorAdmin}
-            allowAssign={isTechEvaluatorAdmin}
+            hideTitle={false}
+            allowAssign={false}
             selfEvaluatorId={selfEvaluatorId}
           />
         </Box>
@@ -903,7 +880,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
               <TextField
                 select
                 size="small"
-                label="Interview Duration"
+                label={isTechEvaluatorAdmin ? 'Evaluation Duration' : 'Interview Duration'}
                 value={durationMins}
                 onChange={(e) => setDurationMins(Number(e.target.value))}
               >
@@ -1155,7 +1132,9 @@ export const EvaluatorMatchingPage: React.FC = () => {
         <>
       {/* Non–TE Admin: original candidate & slot controls */}
       <Paper sx={{ p: { xs: 2, md: 2.5 }, mb: 3, border: '1px solid var(--color-border)', borderRadius: '12px', background: 'var(--color-card-gloss)' }}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.5 }}>Candidate and interview window</Typography>
+        <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.5 }}>
+          {isTechEvaluatorAdmin ? 'Candidate and evaluation window' : 'Candidate and interview window'}
+        </Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: '1fr 1.5fr 1fr 1fr' }, gap: 2, alignItems: 'center' }}>
           <TextField
             select
@@ -1228,7 +1207,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
           </TextField>
 
           <TextField
-            label="Interview Date"
+            label={isTechEvaluatorAdmin ? 'Evaluation Date' : 'Interview Date'}
             type="date"
             size="small"
             slotProps={{ inputLabel: { shrink: true } }}
@@ -2061,7 +2040,9 @@ export const EvaluatorMatchingPage: React.FC = () => {
                   </Alert>
                 ))}
               {!switchHistory.some((record) => String(record.interviewId) === String(selectedSwitchRequest.interviewId)) && (
-                <Typography variant="caption" color="text.secondary">No approved switching history for this interview yet.</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  No approved switching history for this {isTechEvaluatorAdmin ? 'evaluation' : 'interview'} yet.
+                </Typography>
               )}
             </DialogContent>
             <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
@@ -2246,7 +2227,8 @@ export const EvaluatorMatchingPage: React.FC = () => {
               >
                 {isSelfEvaluator(chosenEvaluatorId) ? (
                   <>
-                    <strong>Self-assignment:</strong> you will personally conduct this interview
+                    <strong>Self-assignment:</strong> you will personally conduct this{' '}
+                    {isTechEvaluatorAdmin ? 'evaluation' : 'interview'}
                     {chosenRecommendation ? ` · Match ${chosenRecommendation.totalScore}%` : ''}.
                   </>
                 ) : (
@@ -2315,7 +2297,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
             {isTechEvaluatorAdmin && (
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' }, gap: 1.5 }}>
                 <TextField
-                  label="Interview Date"
+                  label="Evaluation Date"
                   type="date"
                   slotProps={{ inputLabel: { shrink: true } }}
                   value={schedDate}

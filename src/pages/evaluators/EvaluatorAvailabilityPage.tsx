@@ -334,7 +334,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             borderColor: tokens.primaryDark,
             textColor: '#FFFFFF',
             extendedProps: {
-              kind: 'Interview',
+              kind: isTechEvaluatorAdmin ? 'Evaluation' : 'Interview',
               status: iv.status,
               name: iv.candidateName,
               clientName: iv.clientName,
@@ -371,7 +371,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       });
 
     return [...slotEvents, ...evalEvents];
-  }, [activeEvaluator, interviews, tokens, appliedFromDate, appliedToDate]);
+  }, [activeEvaluator, interviews, tokens, appliedFromDate, appliedToDate, isTechEvaluatorAdmin]);
 
   const handleSaveWeeklySchedule = async () => {
     if (!activeEvaluator) return;
@@ -467,7 +467,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
     });
     if (interviewConflict) {
       showToast(
-        `Cannot change this slot — confirmed interview with ${interviewConflict.candidateName} is scheduled. Reschedule that interview first.`,
+        isTechEvaluatorAdmin
+          ? `Cannot change this slot — confirmed evaluation with ${interviewConflict.candidateName} is scheduled. Reschedule that evaluation first.`
+          : `Cannot change this slot — confirmed interview with ${interviewConflict.candidateName} is scheduled. Reschedule that interview first.`,
         'error'
       );
       return;
@@ -1271,11 +1273,13 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
         <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1.25, flexWrap: 'wrap' }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-              Synchronized Slot & Interview Timeline
+              {isTechEvaluatorAdmin
+                ? 'Synchronized Slot & Evaluation Timeline'
+                : 'Synchronized Slot & Interview Timeline'}
             </Typography>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
               {[
-                { label: 'Interview', color: tokens.primarySolid },
+                { label: isTechEvaluatorAdmin ? 'Evaluation' : 'Interview', color: tokens.primarySolid },
                 { label: 'Open', color: tokens.secondary },
                 { label: 'Blocked', color: tokens.error },
                 { label: 'Buffer', color: tokens.pendingBorder },
@@ -1455,7 +1459,8 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
               </Box>
               {selectedCalendarEvent.interviewId && (
                 <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
-                  Interview ID: {String(selectedCalendarEvent.interviewId)}
+                  {isTechEvaluatorAdmin ? 'Evaluation ID' : 'Interview ID'}:{' '}
+                  {String(selectedCalendarEvent.interviewId)}
                 </Typography>
               )}
             </Box>
@@ -1473,7 +1478,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       {!isTechEvaluatorAdmin && (
       <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
-          Configured Slots, Blocked Times, Leave & Reserved Interviews
+          {isTechEvaluatorAdmin
+            ? 'Configured Slots, Blocked Times, Leave & Reserved Evaluations'
+            : 'Configured Slots, Blocked Times, Leave & Reserved Interviews'}
         </Typography>
         <TableContainer>
           <Table size="small">
@@ -1519,7 +1526,11 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                     <TableCell className="font-mono-tabular">{formatDateTime(s.end, timezone)}</TableCell>
                     <TableCell align="right">
                       {s.slotType === 'booked' ? (
-                        <Chip size="small" label="Reserved by Interview" variant="outlined" />
+                        <Chip
+                          size="small"
+                          label={isTechEvaluatorAdmin ? 'Reserved by Evaluation' : 'Reserved by Interview'}
+                          variant="outlined"
+                        />
                       ) : (
                         <Tooltip title="Delete slot">
                           <IconButton size="small" color="error" onClick={() => handleDeleteSlot(s.id)}>
@@ -1548,7 +1559,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
               value={slotType}
               onChange={(e) => setSlotType(e.target.value as typeof slotType)}
             >
-              <MenuItem value="available">Available Interview Window</MenuItem>
+              <MenuItem value="available">
+                {isTechEvaluatorAdmin ? 'Available Evaluation Window' : 'Available Interview Window'}
+              </MenuItem>
               <MenuItem value="unavailable">Blocked Time Slot</MenuItem>
               <MenuItem value="leave">Leave Period</MenuItem>
               <MenuItem value="holiday">Holiday</MenuItem>

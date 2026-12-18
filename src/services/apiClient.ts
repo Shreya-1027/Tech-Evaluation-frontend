@@ -28,6 +28,7 @@ import {
   getActiveApiAccountId,
   resetAccountDemoData,
   saveAccountSnapshot,
+  getPersistedSwapRequests,
   saveLocalApiMutation,
   validateAccountAssignment,
 } from './accountDataStore';
@@ -177,12 +178,16 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     if (localRecommendations !== undefined) return localRecommendations as T;
   }
 
+  // Persisted switching requests (approve/reject must stick across Evaluation Request + Workload).
+  if (method === 'GET' && path.split('?')[0] === '/interviews/swap-requests') {
+    return getPersistedSwapRequests() as T;
+  }
+
   // Derived views must rebuild from live account collections (never a stale first-load snapshot).
   if (
     method === 'GET' &&
     (path.startsWith('/interviews/daily-workload') ||
       path.split('?')[0] === '/calendar' ||
-      path.split('?')[0] === '/interviews/swap-requests' ||
       path.split('?')[0] === '/interviews/assignment-history')
   ) {
     const response = await apiRequest(path, init);
@@ -800,6 +805,8 @@ export const interviewsApi = {
         employeeId: string;
         timezone: string;
         availabilityStatus: string;
+        workloadStatus?: string;
+        availableSlots?: number;
         maxInterviewsPerDay: number;
         maxWeeklyLoad: number;
         currentLoad: number;

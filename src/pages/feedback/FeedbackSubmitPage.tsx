@@ -10,9 +10,7 @@ import {
   DialogTitle,
   Divider,
   IconButton,
-  MenuItem,
   Paper,
-  Rating,
   Tab,
   Table,
   TableBody,
@@ -328,121 +326,92 @@ export const FeedbackSubmitPage: React.FC = () => {
 ].includes(existingFb.status))
   );
 
-  const [technicalSkills, setTechnicalSkills] = useState<number | null>(adminBlankMode ? null : 4);
-  const [problemSolving, setProblemSolving] = useState<number | null>(adminBlankMode ? null : 4);
-  const [communication, setCommunication] = useState<number | null>(adminBlankMode ? null : 4);
-  const [relevantExperience, setRelevantExperience] = useState<number | null>(adminBlankMode ? null : 4);
-  const [technicalKnowledge, setTechnicalKnowledge] = useState<number | null>(adminBlankMode ? null : 4);
-  const [recommendation, setRecommendation] = useState<RecommendationOption | ''>(adminBlankMode ? '' : 'Recommended');
-  const [strengths, setStrengths] = useState('');
-  const [areasOfImprovement, setAreasOfImprovement] = useState('');
-  const [additionalComments, setAdditionalComments] = useState('');
+  const [remark, setRemark] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
   const resetBlankFeedbackForm = () => {
-    setTechnicalSkills(null);
-    setProblemSolving(null);
-    setCommunication(null);
-    setRelevantExperience(null);
-    setTechnicalKnowledge(null);
-    setRecommendation('');
-    setStrengths('');
-    setAreasOfImprovement('');
-    setAdditionalComments('');
+    setRemark('');
   };
+
+  const extractRemark = (record: Record<string, unknown> | null | undefined) =>
+    String(
+      record?.rejectionRemarks ||
+        record?.incompleteReason ||
+        record?.remark ||
+        record?.reason ||
+        record?.additionalComments ||
+        record?.areasOfImprovement ||
+        record?.conclusion ||
+        record?.strengths ||
+        ''
+    );
 
   useEffect(() => {
     if (adminBlankMode) {
-      // Never prefill another person's submitted feedback into Admin's blank form.
-      if (backendDraft) {
-        const ratings = Array.isArray(backendDraft.ratings)
-          ? (backendDraft.ratings as Array<{ skillName: string; rating: number }>)
-          : [];
-        const findRating = (name: string) => ratings.find((rating) => rating.skillName === name)?.rating ?? null;
-        setTechnicalSkills(findRating('Technical Skills'));
-        setProblemSolving(findRating('Problem-Solving Skills'));
-        setCommunication(findRating('Communication Skills'));
-        setRelevantExperience(findRating('Relevant Experience'));
-        setTechnicalKnowledge(findRating('Technical Knowledge'));
-        setRecommendation(String(backendDraft.recommendation || '') as RecommendationOption | '');
-        setStrengths(String(backendDraft.strengths || ''));
-        setAreasOfImprovement(String(backendDraft.areasOfImprovement || ''));
-        setAdditionalComments(String(backendDraft.additionalComments || ''));
-      } else {
-        resetBlankFeedbackForm();
-      }
+      setRemark(extractRemark(backendDraft as Record<string, unknown> | null));
       return;
     }
 
     if (existingFb && existingFb.versions.length > 0) {
       const latest = existingFb.versions[existingFb.versions.length - 1];
-      setTechnicalSkills(latest.ratings.technicalSkills);
-      setProblemSolving(latest.ratings.problemSolving);
-      setCommunication(latest.ratings.communication);
-      setRelevantExperience(latest.ratings.relevantExperience);
-      setTechnicalKnowledge(latest.ratings.technicalKnowledge);
-      setRecommendation(latest.recommendation);
-      setStrengths(latest.strengths);
-      setAreasOfImprovement(latest.areasOfImprovement);
-      setAdditionalComments(latest.additionalComments);
+      setRemark(
+        String(
+          latest.additionalComments ||
+            latest.areasOfImprovement ||
+            latest.strengths ||
+            latest.conclusion ||
+            ''
+        )
+      );
     } else if (backendDraft) {
-      const ratings = Array.isArray(backendDraft.ratings) ? backendDraft.ratings as Array<{ skillName: string; rating: number }> : [];
-      const findRating = (name: string) => ratings.find((rating) => rating.skillName === name)?.rating || 4;
-      setTechnicalSkills(findRating('Technical Skills'));
-      setProblemSolving(findRating('Problem-Solving Skills'));
-      setCommunication(findRating('Communication Skills'));
-      setRelevantExperience(findRating('Relevant Experience'));
-      setTechnicalKnowledge(findRating('Technical Knowledge'));
-      setRecommendation(String(backendDraft.recommendation || 'Recommended') as RecommendationOption);
-      setStrengths(String(backendDraft.strengths || ''));
-      setAreasOfImprovement(String(backendDraft.areasOfImprovement || ''));
-      setAdditionalComments(String(backendDraft.additionalComments || ''));
+      setRemark(extractRemark(backendDraft as Record<string, unknown>));
     } else {
-      setTechnicalSkills(4);
-      setProblemSolving(4);
-      setCommunication(4);
-      setRelevantExperience(4);
-      setTechnicalKnowledge(4);
-      setRecommendation('Recommended');
-      setStrengths('');
-      setAreasOfImprovement('');
-      setAdditionalComments('');
+      setRemark(String(selectedEval?.incompleteReason || selectedEval?.rejectionRemarks || ''));
     }
-  }, [selectedEvalId, existingFb, backendDraft, adminBlankMode]);
+  }, [selectedEvalId, existingFb, backendDraft, adminBlankMode, selectedEval]);
 
-  const ratingValues = [technicalSkills, problemSolving, communication, relevantExperience, technicalKnowledge];
-  const filledRatings = ratingValues.filter((value): value is number => typeof value === 'number' && value > 0);
-  const overallRating = filledRatings.length
-    ? Number((filledRatings.reduce((sum, value) => sum + value, 0) / filledRatings.length).toFixed(1))
-    : 0;
+  const isIncompleteEval =
+    String(selectedEval?.completionOutcome || '') === 'Incomplete' ||
+    String(selectedEval?.status || '') === 'Incomplete';
+  const isRejectedEval = String(selectedEval?.candidateDecision || '') === 'Rejected';
+  const isSelectedEval =
+    String(selectedEval?.candidateDecision || '') === 'Selected' &&
+    String(selectedEval?.completionOutcome || '') !== 'Incomplete';
+
+  const remarkLabel = isIncompleteEval
+    ? 'Remark / Reason — why was the evaluation not completed?'
+    : isRejectedEval
+      ? 'Remark / Reason — why was the candidate not selected?'
+      : 'Remark / Reason';
 
   const buildPayload = () => ({
     ratings: {
-      technicalSkills: technicalSkills || 0,
-      problemSolving: problemSolving || 0,
-      communication: communication || 0,
-      relevantExperience: relevantExperience || 0,
-      technicalKnowledge: technicalKnowledge || 0,
+      technicalSkills: 0,
+      problemSolving: 0,
+      communication: 0,
+      relevantExperience: 0,
+      technicalKnowledge: 0,
     },
-    overallRating,
-    recommendation: (recommendation || 'Recommended') as RecommendationOption,
-    strengths: strengths.trim(),
-    areasOfImprovement: areasOfImprovement.trim(),
-    additionalComments: additionalComments.trim(),
+    overallRating: 0,
+    recommendation: (isIncompleteEval ? 'Incomplete' : 'Not Recommended') as RecommendationOption,
+    strengths: '',
+    areasOfImprovement: '',
+    additionalComments: remark.trim(),
   });
 
   const requireCompleteRatings = () => {
-    if (
-      technicalSkills == null ||
-      problemSolving == null ||
-      communication == null ||
-      relevantExperience == null ||
-      technicalKnowledge == null ||
-      !recommendation
-    ) {
-      setFormError('Please fill all competency ratings and a recommendation before continuing.');
+    if (isSelectedEval) {
+      setFormError('Selected evaluations use the Technical Evaluation Sheet only — no remark form is required.');
+      return false;
+    }
+    if (!remark.trim()) {
+      setFormError(
+        isIncompleteEval
+          ? 'Please enter why the evaluation was not completed.'
+          : 'Please enter why the candidate was not selected.'
+      );
       return false;
     }
     return true;
@@ -455,69 +424,43 @@ export const FeedbackSubmitPage: React.FC = () => {
       try {
         const payload = buildPayload();
         await feedbackApi.saveDraft(selectedEval.id, {
-          ratings: [
-            { skillName: 'Technical Skills', rating: Number(technicalSkills) },
-            { skillName: 'Problem-Solving Skills', rating: Number(problemSolving) },
-            { skillName: 'Communication Skills', rating: Number(communication) },
-            { skillName: 'Relevant Experience', rating: Number(relevantExperience) },
-            { skillName: 'Technical Knowledge', rating: Number(technicalKnowledge) },
-          ],
-          overallRating,
-          recommendation: String(recommendation),
-          strengths: payload.strengths,
-          areasOfImprovement: payload.areasOfImprovement,
+          ratings: [],
+          overallRating: 0,
+          recommendation: String(payload.recommendation),
+          strengths: '',
+          areasOfImprovement: '',
           additionalComments: payload.additionalComments,
+          remark: payload.additionalComments,
+          reason: payload.additionalComments,
+          documentKind: isIncompleteEval ? 'incomplete_remarks' : 'rejection_remarks',
+          candidateDecision: isRejectedEval ? 'Rejected' : null,
+          completionOutcome: isIncompleteEval ? 'Incomplete' : 'Completed Successfully',
+          incompleteReason: isIncompleteEval ? payload.additionalComments : '',
+          rejectionRemarks: isRejectedEval ? payload.additionalComments : '',
         });
         const refreshed = await feedbackApi.list();
         setAdminBackendFeedback(refreshed.feedback || []);
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Failed to save feedback draft', 'error');
+        showToast(err instanceof Error ? err.message : 'Failed to save remark draft', 'error');
         return;
       }
     }
     if (!adminBlankMode) {
       saveFeedback(selectedEval.id, buildPayload(), true);
     }
-    showToast('Feedback saved as draft', 'info');
+    showToast('Remark saved as draft', 'info');
   };
 
   const handleCancelFeedback = () => {
     setFormError('');
-    if (adminBlankMode) {
-      resetBlankFeedbackForm();
-    } else if (existingFb && existingFb.versions.length > 0) {
-      const latest = existingFb.versions[existingFb.versions.length - 1];
-      setTechnicalSkills(latest.ratings.technicalSkills);
-      setProblemSolving(latest.ratings.problemSolving);
-      setCommunication(latest.ratings.communication);
-      setRelevantExperience(latest.ratings.relevantExperience);
-      setTechnicalKnowledge(latest.ratings.technicalKnowledge);
-      setRecommendation(latest.recommendation);
-      setStrengths(latest.strengths);
-      setAreasOfImprovement(latest.areasOfImprovement);
-      setAdditionalComments(latest.additionalComments);
-    } else {
-      setTechnicalSkills(4);
-      setProblemSolving(4);
-      setCommunication(4);
-      setRelevantExperience(4);
-      setTechnicalKnowledge(4);
-      setRecommendation('Recommended');
-      setStrengths('');
-      setAreasOfImprovement('');
-      setAdditionalComments('');
-    }
+    resetBlankFeedbackForm();
     setFormOpen(false);
-    showToast('Cancelled — unsaved feedback changes discarded', 'info');
+    showToast('Cancelled — unsaved remark changes discarded', 'info');
   };
 
   const handleOpenSubmitConfirm = () => {
     setFormError('');
     if (!requireCompleteRatings()) return;
-    if (!strengths.trim() || !areasOfImprovement.trim()) {
-      setFormError('Please provide both Strengths and Areas of Improvement before submitting.');
-      return;
-    }
     setConfirmOpen(true);
   };
 
@@ -531,6 +474,7 @@ export const FeedbackSubmitPage: React.FC = () => {
         || String(existingFb?.status || '') === 'Returned for Correction'
         || apiStatus === 'Correction Required'
         || apiStatus === 'Returned for Correction';
+      const cleaned = remark.trim();
       await feedbackApi.submit(selectedEval.id, {
         ...(isTechEvaluatorAdmin
           ? {
@@ -540,19 +484,20 @@ export const FeedbackSubmitPage: React.FC = () => {
               evaluatorName: currentUser?.name || 'Technical Evaluator Admin',
             }
           : { submissionSource: 'EVALUATOR' }),
-        overallRating,
-        recommendation: String(recommendation),
-        strengths: strengths.trim(),
-        areasOfImprovement: areasOfImprovement.trim(),
-        additionalComments: additionalComments.trim(),
-        conclusion: String(recommendation),
-        ratings: [
-          { skillName: 'Technical Skills', rating: Number(technicalSkills), remarks: '' },
-          { skillName: 'Problem-Solving Skills', rating: Number(problemSolving), remarks: '' },
-          { skillName: 'Communication Skills', rating: Number(communication), remarks: '' },
-          { skillName: 'Relevant Experience', rating: Number(relevantExperience), remarks: '' },
-          { skillName: 'Technical Knowledge', rating: Number(technicalKnowledge), remarks: '' },
-        ],
+        overallRating: 0,
+        recommendation: isIncompleteEval ? 'Incomplete' : 'Not Recommended',
+        strengths: '',
+        areasOfImprovement: '',
+        additionalComments: cleaned,
+        conclusion: cleaned,
+        remark: cleaned,
+        reason: cleaned,
+        documentKind: isIncompleteEval ? 'incomplete_remarks' : 'rejection_remarks',
+        candidateDecision: isRejectedEval ? 'Rejected' : null,
+        completionOutcome: isIncompleteEval ? 'Incomplete' : 'Completed Successfully',
+        incompleteReason: isIncompleteEval ? cleaned : '',
+        rejectionRemarks: isRejectedEval ? cleaned : '',
+        ratings: [],
       });
       const refreshed = await feedbackApi.list();
       setAdminBackendFeedback(refreshed.feedback || []);
@@ -563,10 +508,10 @@ export const FeedbackSubmitPage: React.FC = () => {
       setFormOpen(false);
       showToast(
         isTechEvaluatorAdmin
-          ? `Admin feedback submitted for ${selectedEval.candidateName} — available in Evaluator Feedback`
+          ? `Remark submitted for ${selectedEval.candidateName} — available in Evaluation Review`
           : wasCorrection
-            ? `Corrected feedback resubmitted to Technical Evaluator Admin for ${selectedEval.candidateName}`
-            : `Feedback submitted to Tech Evaluator Admin for ${selectedEval.candidateName}`,
+            ? `Corrected remark resubmitted to Technical Evaluator Admin for ${selectedEval.candidateName}`
+            : `Remark submitted to Tech Evaluator Admin for ${selectedEval.candidateName}`,
         'success'
       );
       if (wasCorrection) {
@@ -576,19 +521,11 @@ export const FeedbackSubmitPage: React.FC = () => {
       }
     } catch (err) {
       setConfirmOpen(false);
-      showToast(err instanceof Error ? err.message : 'Failed to submit feedback', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed to submit remark', 'error');
     } finally {
       setSubmitting(false);
     }
   };
-
-  const ratingRows = [
-    { label: 'Technical Skills Rating', val: technicalSkills, setter: setTechnicalSkills },
-    { label: 'Problem-Solving Ability', val: problemSolving, setter: setProblemSolving },
-    { label: 'Communication Skills', val: communication, setter: setCommunication },
-    { label: 'Relevant Experience', val: relevantExperience, setter: setRelevantExperience },
-    { label: 'Technical Knowledge', val: technicalKnowledge, setter: setTechnicalKnowledge },
-  ];
 
   if (adminBlankMode) {
     return null;
@@ -599,12 +536,10 @@ export const FeedbackSubmitPage: React.FC = () => {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            {adminBlankMode ? 'Evaluator Feedback Form' : 'Structured Evaluation Feedback'}
+            Remark / Reason
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            {adminBlankMode
-              ? 'Blank editable feedback form for Admin. Candidate and interview details are prefilled; ratings and comments start empty.'
-              : 'View feedback records across all interviewed candidates, score competencies, and submit recommendations'}
+            Incomplete and Rejected evaluations need one mandatory remark. Selected evaluations use the Evaluation Sheet only — no remark form.
           </Typography>
         </Box>
         {currentUser?.role === UserRole.EVALUATOR && (
@@ -652,8 +587,8 @@ export const FeedbackSubmitPage: React.FC = () => {
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.75 }}>
           {fbTab === 'needsCorrection'
-            ? 'Correct the returned feedback form using the admin reason, then resubmit to Technical Evaluator Admin.'
-            : 'Click any interviewed candidate below to view or submit their feedback'}
+            ? 'Correct the returned remark using the admin reason, then resubmit to Technical Evaluator Admin.'
+            : 'Click a candidate below to view or submit a remark for Incomplete / Rejected outcomes'}
         </Typography>
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
@@ -671,7 +606,7 @@ export const FeedbackSubmitPage: React.FC = () => {
                     <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Interview Date</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Feedback Status</TableCell>
-                    <TableCell sx={{ fontWeight: 700 }}>Rating &amp; Recommendation</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Remark / Reason</TableCell>
                   </>
                 )}
                 <TableCell sx={{ fontWeight: 700 }} align="right">Action</TableCell>
@@ -766,14 +701,24 @@ export const FeedbackSubmitPage: React.FC = () => {
                       </TableCell>
                       <TableCell>
                         {latestVer ? (
-                          <Box>
-                            <Typography variant="caption" sx={{ fontWeight: 700, display: 'block' }}>
-                              {latestVer.overallRating} / 5.0
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              {latestVer.recommendation}
-                            </Typography>
-                          </Box>
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            {String(
+                              latestVer.additionalComments ||
+                                latestVer.areasOfImprovement ||
+                                latestVer.strengths ||
+                                latestVer.conclusion ||
+                                '—'
+                            )}
+                          </Typography>
                         ) : (
                           <Typography variant="caption" color="text.secondary">Not submitted</Typography>
                         )}
@@ -784,7 +729,7 @@ export const FeedbackSubmitPage: React.FC = () => {
                           variant={isSelected ? 'contained' : 'outlined'}
                           onClick={() => handleSelectEvaluation(ev.id, true)}
                         >
-                          {fb || api ? 'View' : 'Fill Feedback'}
+                          {fb || api ? 'View' : 'Add Remark'}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -808,9 +753,9 @@ export const FeedbackSubmitPage: React.FC = () => {
         />
       </Paper>
 
-      <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="md" fullWidth>
+      <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-          <span>{selectedEval ? `${isViewOnly ? 'View Feedback' : 'Evaluation Feedback'} — ${selectedEval.candidateName}` : 'Add New Feedback'}</span>
+          <span>{selectedEval ? `${isViewOnly ? 'View Remark' : 'Remark / Reason'} — ${selectedEval.candidateName}` : 'Add Remark'}</span>
           <IconButton size="small" aria-label="Close" onClick={() => setFormOpen(false)}>
             <CloseIcon fontSize="small" />
           </IconButton>
@@ -853,24 +798,36 @@ export const FeedbackSubmitPage: React.FC = () => {
           {selectedEval && (
             <StatusBadge
               status={
-                existingFb?.status === 'Feedback Submitted'
-                  ? 'Submitted'
-                  : existingFb?.status || selectedEval.status
+                isIncompleteEval
+                  ? 'Incomplete'
+                  : isRejectedEval
+                    ? 'Rejected'
+                    : isSelectedEval
+                      ? 'Selected'
+                      : existingFb?.status === 'Feedback Submitted'
+                        ? 'Submitted'
+                        : existingFb?.status || selectedEval.status
               }
               size="md"
             />
           )}
         </Box>
 
+        {isSelectedEval && (
+          <Alert severity="info" sx={{ mb: 2.5 }}>
+            This candidate is Selected. Use the Technical Evaluation Sheet — no remark form is required.
+          </Alert>
+        )}
+
         {isLocked && (
           <Alert severity="success" icon={<CheckCircleOutlineIcon fontSize="small" />} sx={{ mb: 2.5 }}>
-            This feedback has been approved and locked. Direct editing is disabled to preserve audit traceability.
+            This remark has been approved and locked.
           </Alert>
         )}
 
         {!isLocked && isViewOnly && (
           <Alert severity="info" sx={{ mb: 2.5 }}>
-            This feedback has been submitted to Tech Evaluator Admin (view only). Editing is only re-enabled if corrections are requested.
+            This remark has been submitted to Tech Evaluator Admin (view only). Editing is re-enabled only if corrections are requested.
           </Alert>
         )}
 
@@ -878,7 +835,7 @@ export const FeedbackSubmitPage: React.FC = () => {
           <Alert severity="warning" sx={{ mb: 2.5 }}>
             Reviewer requested corrections:{' '}
             <strong>
-              {existingFb.versions[existingFb.versions.length - 1]?.reviewComments || 'Please expand technical notes.'}
+              {existingFb.versions[existingFb.versions.length - 1]?.reviewComments || 'Please update the remark.'}
             </strong>
           </Alert>
         )}
@@ -889,123 +846,38 @@ export const FeedbackSubmitPage: React.FC = () => {
           </Alert>
         )}
 
-        <Divider sx={{ my: 2 }} />
-
-        <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
-          Competency Rubric Ratings
-        </Typography>
-
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2, mb: 3 }}>
-          {ratingRows.map((row) => (
-            <Box
-              key={row.label}
-              sx={{
-                p: 1.75,
-                borderRadius: '8px',
-                border: '1px solid var(--color-border-subtle)',
-                backgroundColor: 'var(--color-bg-subtle)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.label}</Typography>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Rating
-                  value={row.val}
-                  precision={0.5}
-                  readOnly={isViewOnly}
-                  onChange={(_, v) => v !== null && row.setter(v)}
-                  sx={{ '& .MuiRating-iconFilled': { color: 'var(--color-primary)' } }}
-                />
-                <Typography variant="caption" className="tabular-nums" sx={{ fontWeight: 700, minWidth: 26 }}>
-                  {row.val == null ? '—' : row.val.toFixed(1)}
-                </Typography>
-              </Box>
-            </Box>
-          ))}
-
-          <Box
-            sx={{
-              p: 1.75,
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)',
-              background: 'var(--color-primary-soft-bg)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
+        {!isSelectedEval && (
+          <TextField
+            label={remarkLabel}
+            required
+            fullWidth
+            multiline
+            minRows={4}
+            slotProps={{ input: { readOnly: isViewOnly } }}
+            value={remark}
+            onChange={(e) => {
+              setFormError('');
+              setRemark(e.target.value);
             }}
-          >
-            <Typography variant="body2" sx={{ fontWeight: 700, color: 'var(--color-text-primary)' }}>
-              Calculated Overall Rating
-            </Typography>
-            <Typography variant="h6" className="tabular-nums" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
-              {overallRating} / 5.0
-            </Typography>
-          </Box>
-        </Box>
-
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
-          <TextField
-            select
-            label="Final Recommendation"
-            value={recommendation}
-            onChange={(e) => setRecommendation(e.target.value as RecommendationOption | '')}
-            slotProps={{ select: { displayEmpty: true, readOnly: isViewOnly } }}
-            sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-          >
-            {adminBlankMode && <MenuItem value="">Select recommendation</MenuItem>}
-            <MenuItem value="Recommended">Recommended</MenuItem>
-            <MenuItem value="Recommended with Conditions">Recommended with Conditions</MenuItem>
-            <MenuItem value="Not Recommended">Not Recommended</MenuItem>
-          </TextField>
-
-          <TextField
-            label="Strengths"
-            multiline
-            minRows={3}
-            slotProps={{ input: { readOnly: isViewOnly } }}
-            sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-            required
-            placeholder="Describe core technical strengths, architecture decisions, and coding quality..."
-            value={strengths}
-            onChange={(e) => setStrengths(e.target.value)}
+            placeholder={
+              isIncompleteEval
+                ? 'e.g. Candidate no-show, network failure, session cut short…'
+                : 'e.g. Insufficient depth for the role, skills mismatch…'
+            }
+            helperText="Mandatory. Saved against this candidate for TE Admin and Recruiter views."
           />
+        )}
 
-          <TextField
-            label="Areas of Improvement"
-            multiline
-            minRows={3}
-            slotProps={{ input: { readOnly: isViewOnly } }}
-            sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-            required
-            placeholder="Highlight gaps, edge cases missed, or topics requiring ramp-up..."
-            value={areasOfImprovement}
-            onChange={(e) => setAreasOfImprovement(e.target.value)}
-          />
-
-          <TextField
-            label="Additional Comments"
-            multiline
-            minRows={2}
-            slotProps={{ input: { readOnly: isViewOnly } }}
-            sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-            placeholder="Optional context for recruiter or client hiring panel..."
-            value={additionalComments}
-            onChange={(e) => setAdditionalComments(e.target.value)}
-          />
-        </Box>
-
-        {!isViewOnly ? (
+        {!isViewOnly && !isSelectedEval ? (
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
             <Button variant="text" onClick={handleCancelFeedback}>
               Cancel
             </Button>
-            <Button variant="outlined" onClick={handleSaveDraft}>
+            <Button variant="outlined" onClick={() => void handleSaveDraft()}>
               Save as Draft
             </Button>
             <Button variant="contained" disabled={submitting} onClick={handleOpenSubmitConfirm}>
-              Submit Feedback
+              Submit Remark
             </Button>
           </Box>
         ) : (
@@ -1020,9 +892,9 @@ export const FeedbackSubmitPage: React.FC = () => {
 
       <ConfirmDialog
         open={confirmOpen}
-        title="Confirm Final Feedback Submission"
-        description={`Submit feedback for ${selectedEval?.candidateName} with recommendation "${recommendation}" (${overallRating}/5.0)? It will enter reviewer approval.`}
-        confirmLabel={submitting ? 'Submitting...' : 'Submit Feedback'}
+        title="Confirm Remark Submission"
+        description={`Submit the remark for ${selectedEval?.candidateName}? It will enter reviewer approval.`}
+        confirmLabel={submitting ? 'Submitting...' : 'Submit Remark'}
         onConfirm={() => void handleFinalSubmit()}
         onCancel={() => {
           if (!submitting) setConfirmOpen(false);

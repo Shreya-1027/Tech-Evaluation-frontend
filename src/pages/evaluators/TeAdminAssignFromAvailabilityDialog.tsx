@@ -510,7 +510,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
           <TextField
             select
             size="small"
-            label="Interview duration"
+            label="Evaluation duration"
             value={useCustomDuration ? 'custom' : String(durationMins)}
             onChange={(event) => {
               const value = event.target.value;

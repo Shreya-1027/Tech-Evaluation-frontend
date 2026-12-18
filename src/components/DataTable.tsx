@@ -115,14 +115,32 @@ export function DataTable<T>({
     return list;
   }, [rows, query, searchFilter, sortCol, sortDir, columns]);
 
+  // Avoid infinite re-render loops when parents pass unstable columns/searchFilter/rows
+  // (new array refs each render) and sync filtered rows via setState.
+  const onFilteredRowsChangeRef = React.useRef(onFilteredRowsChange);
+  onFilteredRowsChangeRef.current = onFilteredRowsChange;
+  const lastFilteredSignatureRef = React.useRef<string>('');
+
   React.useEffect(() => {
-    onFilteredRowsChange?.(filteredRows);
-  }, [filteredRows, onFilteredRowsChange]);
+    const notify = onFilteredRowsChangeRef.current;
+    if (!notify) return;
+    const signature = filteredRows.map((row) => getRowId(row)).join('\0');
+    if (signature === lastFilteredSignatureRef.current) return;
+    lastFilteredSignatureRef.current = signature;
+    notify(filteredRows);
+  }, [filteredRows, getRowId]);
 
   const pagedRows = useMemo(() => {
-    const start = page * rowsPerPage;
+    const lastPage = Math.max(0, Math.ceil(filteredRows.length / rowsPerPage) - 1);
+    const safePage = Math.min(page, lastPage);
+    const start = safePage * rowsPerPage;
     return (filteredRows || []).slice(start, start + rowsPerPage);
   }, [filteredRows, page, rowsPerPage]);
+
+  React.useEffect(() => {
+    const lastPage = Math.max(0, Math.ceil(filteredRows.length / rowsPerPage) - 1);
+    if (page > lastPage) setPage(lastPage);
+  }, [filteredRows.length, page, rowsPerPage]);
 
   const handleSort = (colId: string) => {
     if (sortCol === colId) {

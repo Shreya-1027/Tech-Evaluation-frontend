@@ -53,6 +53,8 @@ type WorkloadEvaluatorRow = {
   employeeId: string;
   timezone: string;
   availabilityStatus: string;
+  workloadStatus?: string;
+  availableSlots?: number;
   maxInterviewsPerDay: number;
   maxWeeklyLoad: number;
   currentLoad: number;
@@ -129,7 +131,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
       const res = await interviewsApi.dailyWorkload({
         range,
         dateFrom: range === 'custom' ? dateFrom : undefined,
-        dateTo: range === 'custom' ? dateTo : undefined,
+        dateTo: range === 'custom' ? (dateFrom || dateTo) : undefined,
         timezone: defaultTz,
         evaluatorId: evaluatorFilter !== 'All' ? evaluatorFilter : undefined,
         status: statusFilter !== 'All' ? statusFilter : undefined,
@@ -150,6 +152,14 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
             inProgressToday: row.inProgressToday ?? 0,
             upcomingInterviews: row.upcomingInterviews ?? 0,
             remainingCapacity: row.remainingCapacity ?? 0,
+            availableSlots: row.availableSlots ?? row.remainingCapacity ?? 0,
+            workloadStatus:
+              row.workloadStatus
+              || (row.atCapacity || row.availabilityStatus === 'Unavailable'
+                ? 'Fully Occupied'
+                : (row.scheduledToday ?? 0) > 0 || row.availabilityStatus === 'Busy'
+                  ? 'Busy'
+                  : 'Available'),
             maxInterviewsPerDay: row.maxInterviewsPerDay ?? 0,
             atCapacity: Boolean(row.atCapacity),
           }))
@@ -197,51 +207,24 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
     {
       id: 'evaluator',
       label: 'Evaluator',
-      minWidth: 190,
+      minWidth: 130,
       sortable: true,
       sortValue: (row) => row.evaluatorName,
       render: (row) => {
         const noAssignments = row.totalAssignedCandidates === 0;
         const lowWorkload = !noAssignments && row.remainingCapacity > 0 && row.scheduledToday <= Math.max(1, Math.floor(row.maxInterviewsPerDay / 3));
         return (
-          <Box>
-            <Typography variant="body2" sx={{ fontWeight: 700 }}>{row.evaluatorName}</Typography>
-            <Typography variant="caption" color="text.secondary" className="font-mono-tabular">
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {row.evaluatorName}
+            </Typography>
+            <Typography sx={{ fontSize: '0.68rem', color: 'var(--color-text-secondary)', lineHeight: 1.2 }} className="font-mono-tabular">
               {row.employeeId || '—'}
             </Typography>
             {allowAssign && (noAssignments || lowWorkload) && (
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}>
-                {noAssignments && (
-                  <Chip
-                    size="small"
-                    label="No assignments"
-                    sx={{
-                      height: 18,
-                      fontSize: '0.62rem',
-                      fontWeight: 700,
-                      bgcolor: 'color-mix(in srgb, #F97316 12%, #fff)',
-                      border: '1px solid color-mix(in srgb, #F97316 30%, transparent)',
-                      color: '#C2410C',
-                      '& .MuiChip-label': { px: 0.6 },
-                    }}
-                  />
-                )}
-                {lowWorkload && (
-                  <Chip
-                    size="small"
-                    label="Low workload"
-                    sx={{
-                      height: 18,
-                      fontSize: '0.62rem',
-                      fontWeight: 700,
-                      bgcolor: 'color-mix(in srgb, #0EA5E9 10%, #fff)',
-                      border: '1px solid color-mix(in srgb, #0EA5E9 28%, transparent)',
-                      color: '#0369A1',
-                      '& .MuiChip-label': { px: 0.6 },
-                    }}
-                  />
-                )}
-              </Box>
+              <Typography sx={{ fontSize: '0.62rem', fontWeight: 600, color: noAssignments ? '#C2410C' : '#0369A1', mt: 0.15, lineHeight: 1.2 }}>
+                {noAssignments ? 'No assignments' : 'Low workload'}
+              </Typography>
             )}
           </Box>
         );
@@ -249,44 +232,56 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
     },
     {
       id: 'skills',
-      label: 'Primary Skills',
-      minWidth: 180,
-      render: (row) => (
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-          {(row.primarySkills || []).length === 0 ? (
-            <Typography variant="caption" color="text.secondary">—</Typography>
-          ) : (
-            (row.primarySkills || []).map((skill) => (
-              <Chip
-                key={skill}
-                size="small"
-                label={skill}
-                sx={{
-                  height: 22,
-                  fontSize: '0.7rem',
-                  fontWeight: 600,
-                  bgcolor: 'color-mix(in srgb, var(--color-primary) 7%, #F8FAF9)',
-                  border: '1px solid color-mix(in srgb, var(--color-primary) 16%, var(--color-border-subtle))',
-                  color: 'color-mix(in srgb, var(--color-primary) 55%, var(--color-text-primary))',
-                  '& .MuiChip-label': { px: 0.7 },
-                }}
-              />
-            ))
-          )}
-        </Box>
-      ),
+      label: 'Skills',
+      minWidth: 120,
+      render: (row) => {
+        const skills = row.primarySkills || [];
+        const visible = skills.slice(0, 2);
+        const hidden = Math.max(0, skills.length - visible.length);
+        return (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.35, maxWidth: '100%' }}>
+            {visible.length === 0 ? (
+              <Typography variant="caption" color="text.secondary">—</Typography>
+            ) : (
+              visible.map((skill) => (
+                <Chip
+                  key={skill}
+                  size="small"
+                  label={skill}
+                  sx={{
+                    height: 20,
+                    maxWidth: 88,
+                    fontSize: '0.65rem',
+                    fontWeight: 600,
+                    bgcolor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, #fff)',
+                    border: '1px solid color-mix(in srgb, var(--color-border) 70%, transparent)',
+                    color: 'var(--color-text-secondary)',
+                    '& .MuiChip-label': { px: 0.55, overflow: 'hidden', textOverflow: 'ellipsis' },
+                  }}
+                />
+              ))
+            )}
+            {hidden > 0 && (
+              <Typography sx={{ fontSize: '0.65rem', fontWeight: 600, color: 'var(--color-text-secondary)', alignSelf: 'center' }}>
+                +{hidden}
+              </Typography>
+            )}
+          </Box>
+        );
+      },
     },
     {
       id: 'assigned',
       label: 'Assigned',
       align: 'center',
+      minWidth: 64,
       sortable: true,
       sortValue: (row) => row.totalAssignedCandidates,
       render: (row) => (
         <Box>
-          <Typography variant="body2" sx={{ fontWeight: 700 }}>{row.totalAssignedCandidates}</Typography>
+          <Typography sx={{ fontWeight: 700, fontSize: '0.8rem' }}>{row.totalAssignedCandidates}</Typography>
           {row.assignedNotScheduled > 0 && (
-            <Typography variant="caption" color="text.secondary">{row.assignedNotScheduled} unscheduled</Typography>
+            <Typography sx={{ fontSize: '0.62rem', color: 'var(--color-text-secondary)' }}>{row.assignedNotScheduled} unsched.</Typography>
           )}
         </Box>
       ),
@@ -295,22 +290,24 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
       id: 'scheduled',
       label: 'Scheduled',
       align: 'center',
+      minWidth: 64,
       sortable: true,
       sortValue: (row) => row.scheduledToday,
       render: (row) => (
-        <Typography variant="body2" sx={{ fontWeight: 700, color: row.scheduledToday > 0 ? '#2563EB' : 'inherit' }}>
+        <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: row.scheduledToday > 0 ? '#2563EB' : 'inherit' }}>
           {row.scheduledToday}
         </Typography>
       ),
     },
     {
       id: 'completed',
-      label: 'Completed',
+      label: 'Done',
       align: 'center',
+      minWidth: 52,
       sortable: true,
       sortValue: (row) => row.completedToday,
       render: (row) => (
-        <Typography variant="body2" sx={{ fontWeight: 700, color: row.completedToday > 0 ? '#15803D' : 'var(--color-text-secondary)' }}>
+        <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: row.completedToday > 0 ? '#15803D' : 'var(--color-text-secondary)' }}>
           {row.completedToday}
         </Typography>
       ),
@@ -319,100 +316,105 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
       id: 'pending',
       label: 'Pending',
       align: 'center',
+      minWidth: 56,
       sortable: true,
       sortValue: (row) => row.pendingToday,
       render: (row) => (
-        <Typography variant="body2" sx={{ fontWeight: 700, color: row.pendingToday > 0 ? '#B45309' : 'var(--color-text-secondary)' }}>
+        <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: row.pendingToday > 0 ? '#B45309' : 'var(--color-text-secondary)' }}>
           {row.pendingToday}
         </Typography>
       ),
     },
     {
-      id: 'upcoming',
-      label: 'Upcoming',
+      id: 'slots',
+      label: 'Slots',
       align: 'center',
+      minWidth: 56,
       sortable: true,
-      sortValue: (row) => row.upcomingInterviews,
+      sortValue: (row) => row.availableSlots ?? row.remainingCapacity,
       render: (row) => (
-        <Typography variant="body2" sx={{ fontWeight: 600, color: row.upcomingInterviews > 0 ? '#0F766E' : 'var(--color-text-secondary)' }}>
-          {row.upcomingInterviews}
+        <Typography
+          sx={{
+            fontWeight: 700,
+            fontSize: '0.8rem',
+            color: (row.availableSlots ?? row.remainingCapacity) > 0
+              ? 'color-mix(in srgb, var(--color-primary) 70%, var(--color-text-primary))'
+              : '#B45309',
+          }}
+        >
+          {row.availableSlots ?? row.remainingCapacity}/{row.maxInterviewsPerDay}
         </Typography>
       ),
     },
     {
-      id: 'capacity',
-      label: 'Capacity',
-      minWidth: 120,
-      render: (row) => (
-        <Box>
-          <Typography
-            variant="body2"
-            sx={{ fontWeight: 700, color: row.atCapacity ? '#B45309' : 'color-mix(in srgb, var(--color-primary) 70%, var(--color-text-primary))' }}
-          >
-            {row.remainingCapacity} left
-          </Typography>
-          <Typography variant="caption" color="text.secondary">
-            {row.scheduledToday}/{row.maxInterviewsPerDay} used
-          </Typography>
-          {row.atCapacity && (
-            <Chip
-              size="small"
-              label="At capacity"
-              sx={{
-                mt: 0.5,
-                height: 20,
-                fontSize: '0.65rem',
-                fontWeight: 700,
-                bgcolor: 'color-mix(in srgb, #F59E0B 14%, #fff)',
-                border: '1px solid color-mix(in srgb, #F59E0B 35%, transparent)',
-                color: '#B45309',
-              }}
-            />
-          )}
-        </Box>
-      ),
-    },
-    {
-      id: 'availability',
-      label: 'Availability',
-      render: (row) => <StatusBadge status={row.availabilityStatus} />,
+      id: 'workloadStatus',
+      label: 'Workload',
+      minWidth: 96,
+      render: (row) => <StatusBadge status={row.workloadStatus || row.availabilityStatus} />,
     },
     {
       id: 'actions',
-      label: 'Actions',
+      label: 'Action',
       align: 'right',
-      minWidth: 120,
+      minWidth: allowAssign ? 112 : 72,
       render: (row) => (
-        <Button
-          size="small"
-          variant="outlined"
-          startIcon={<VisibilityOutlinedIcon fontSize="small" />}
-          onClick={(event) => {
-            event.stopPropagation();
-            setSelectedEvaluator(row);
-          }}
-          sx={{
-            textTransform: 'none',
-            fontWeight: 700,
-            borderRadius: '8px',
-            borderColor: 'color-mix(in srgb, var(--color-primary) 28%, var(--color-border))',
-            color: 'var(--color-primary)',
-            bgcolor: 'color-mix(in srgb, var(--color-primary) 5%, #fff)',
-            fontSize: '0.72rem',
-            '&:hover': {
-              borderColor: 'var(--color-primary)',
-              bgcolor: 'color-mix(in srgb, var(--color-primary) 10%, #fff)',
-            },
-          }}
+        <Box
+          sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 0.5, flexWrap: 'nowrap', whiteSpace: 'nowrap' }}
+          onClick={(event) => event.stopPropagation()}
         >
-          View Details
-        </Button>
+          {canAssignFromRow(row) && (
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<HowToRegOutlinedIcon sx={{ fontSize: 14 }} />}
+              onClick={() => openAssignForEvaluator(row)}
+              sx={{
+                textTransform: 'none',
+                fontWeight: 700,
+                boxShadow: 'none',
+                fontSize: '0.68rem',
+                borderRadius: '6px',
+                px: 0.85,
+                minWidth: 0,
+                height: 28,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Assign
+            </Button>
+          )}
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<VisibilityOutlinedIcon sx={{ fontSize: 14 }} />}
+            onClick={() => setSelectedEvaluator(row)}
+            sx={{
+              textTransform: 'none',
+              fontWeight: 700,
+              borderRadius: '6px',
+              borderColor: 'color-mix(in srgb, var(--color-primary) 28%, var(--color-border))',
+              color: 'var(--color-primary)',
+              bgcolor: '#fff',
+              fontSize: '0.68rem',
+              px: 0.75,
+              minWidth: 0,
+              height: 28,
+              whiteSpace: 'nowrap',
+              '&:hover': {
+                borderColor: 'var(--color-primary)',
+                bgcolor: 'color-mix(in srgb, var(--color-primary) 8%, #fff)',
+              },
+            }}
+          >
+            View
+          </Button>
+        </Box>
       ),
     },
   ];
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%', maxWidth: '100%', minWidth: 0 }}>
       {!hideTitle && (
         <Box>
           <Typography variant="h6" sx={{ fontWeight: 700 }}>Evaluator Daily Workload & Candidate Schedule</Typography>
@@ -421,14 +423,17 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
 
       <Paper
         sx={{
-          p: 2,
+          p: 1.75,
           border: '1px solid var(--color-border-subtle)',
-          borderRadius: '16px',
-          background: 'linear-gradient(180deg, color-mix(in srgb, var(--color-primary) 3%, #fff) 0%, #fff 48%)',
+          borderRadius: '12px',
+          background: '#fff',
           boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+          width: '100%',
+          maxWidth: '100%',
+          minWidth: 0,
           '& .MuiOutlinedInput-root': {
-            borderRadius: '10px',
-            backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, #fff)',
+            borderRadius: '8px',
+            backgroundColor: '#fff',
           },
         }}
       >
@@ -436,8 +441,8 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
           {([
             ['today', 'Today'],
             ['tomorrow', 'Tomorrow'],
-            ['week', 'This Week'],
-            ['custom', 'Custom'],
+            ['week', 'Next 7 Days'],
+            ['custom', 'Custom Date'],
           ] as Array<[WorkloadRange, string]>).map(([value, label]) => (
             <Button
               key={value}
@@ -465,10 +470,18 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
             </Button>
           ))}
           {range === 'custom' && (
-            <>
-              <TextField size="small" type="date" label="From" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-              <TextField size="small" type="date" label="To" value={dateTo} onChange={(event) => setDateTo(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-            </>
+            <TextField
+              size="small"
+              type="date"
+              label="Date"
+              value={dateFrom}
+              onChange={(event) => {
+                const next = event.target.value;
+                setDateFrom(next);
+                setDateTo(next);
+              }}
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
           )}
         </Box>
 
@@ -519,20 +532,82 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
 
       <Paper
         sx={{
-          p: { xs: 2, md: 2.5 },
+          p: { xs: 1.5, md: 2 },
           border: '1px solid var(--color-border-subtle)',
-          borderRadius: '16px',
+          borderRadius: '12px',
           background: '#fff',
           boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+          width: '100%',
+          maxWidth: '100%',
+          minWidth: 0,
+          overflow: 'hidden',
         }}
       >
-        <Box sx={{ mb: 2 }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 800, letterSpacing: '-0.02em' }}>Evaluator-wise Workload</Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.4 }}>
+        <Box sx={{ mb: 1.5 }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 800, letterSpacing: '-0.02em', fontSize: '1rem' }}>
+            Evaluator-wise Workload
+          </Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.3 }}>
             One row per active evaluator for {rangeLabel}. Cancelled interviews are excluded from pending and completed counts.
           </Typography>
         </Box>
-        <Box sx={{ overflowX: 'auto' }}>
+        <Box
+          sx={{
+            width: '100%',
+            maxWidth: '100%',
+            minWidth: 0,
+            overflow: 'hidden',
+            '& .MuiPaper-root': {
+              width: '100%',
+              maxWidth: '100%',
+              boxShadow: 'none',
+              border: '1px solid color-mix(in srgb, var(--color-border) 65%, transparent)',
+              borderRadius: '10px',
+            },
+            '& .MuiTableContainer-root': {
+              overflowX: 'hidden !important',
+              width: '100%',
+              maxWidth: '100%',
+            },
+            '& table': {
+              width: '100% !important',
+              minWidth: '0 !important',
+              maxWidth: '100%',
+              tableLayout: 'fixed',
+            },
+            '& .MuiTableHead .MuiTableCell-root, & .MuiTableBody .MuiTableCell-root': {
+              minWidth: '0 !important',
+              boxSizing: 'border-box',
+              px: '8px !important',
+              py: '8px !important',
+            },
+            '& .MuiTableHead .MuiTableCell-root': {
+              fontSize: '0.66rem !important',
+              fontWeight: '600 !important',
+              letterSpacing: '0.02em',
+              textTransform: 'uppercase',
+              whiteSpace: 'nowrap',
+              color: 'var(--color-text-secondary) !important',
+            },
+            '& .MuiTableBody .MuiTableCell-root': {
+              fontSize: '0.8rem',
+              overflow: 'hidden',
+              verticalAlign: 'middle',
+            },
+            '& .MuiTableCell-root:nth-of-type(1)': { width: '17%' },
+            '& .MuiTableCell-root:nth-of-type(2)': { width: '15%' },
+            '& .MuiTableCell-root:nth-of-type(3)': { width: '8%' },
+            '& .MuiTableCell-root:nth-of-type(4)': { width: '8%' },
+            '& .MuiTableCell-root:nth-of-type(5)': { width: '7%' },
+            '& .MuiTableCell-root:nth-of-type(6)': { width: '8%' },
+            '& .MuiTableCell-root:nth-of-type(7)': { width: '8%' },
+            '& .MuiTableCell-root:nth-of-type(8)': { width: '14%' },
+            '& .MuiTableCell-root:nth-of-type(9)': { width: allowAssign ? '15%' : '12%' },
+            '& .MuiTableBody .MuiTableRow-root': {
+              minHeight: 48,
+            },
+          }}
+        >
           <DataTable
             rows={evaluators}
             columns={columns}

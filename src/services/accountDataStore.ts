@@ -536,6 +536,193 @@ export function validateAccountAssignment(interviewId: string, payload: Record<s
   }
 }
 
+const SWAP_REQUESTS_PATH = '/interviews/swap-requests';
+
+const DEMO_SWAP_REQUESTS: Array<Record<string, unknown>> = [
+  {
+    id: 'SWR-2026-001',
+    interviewId: 'INT-2026-107',
+    candidateId: 'CND-2026-107',
+    candidateName: 'Kabir Mehta',
+    appliedPosition: 'Senior Cloud & Kubernetes Engineer',
+    clientName: 'Morgan Stanley',
+    requestedByEvaluatorId: 'EV-01',
+    requestedByEvaluatorName: 'Siddharth Verma',
+    requestedEvaluatorId: 'EV-03',
+    requestedEvaluatorName: 'Marcus Vance',
+    reason: 'Schedule conflict with an overlapping panel already confirmed for the same window.',
+    createdAt: '2026-12-16T04:20:00.000Z',
+    status: 'Pending Admin Review',
+  },
+  {
+    id: 'SWR-2026-002',
+    interviewId: 'INT-2026-007',
+    candidateId: 'CND-2026-007',
+    candidateName: 'Maya Srinivasan',
+    appliedPosition: 'Senior React Engineer',
+    clientName: 'Solis Energy Grid',
+    requestedByEvaluatorId: 'EV-02',
+    requestedByEvaluatorName: 'Priya Subramanian',
+    requestedEvaluatorId: 'EV-08',
+    requestedEvaluatorName: 'Rina Patel',
+    reason: 'Candidate stack is frontend-heavy; requesting a React specialist for a better skill fit.',
+    createdAt: '2026-12-16T05:05:00.000Z',
+    status: 'Pending Admin Review',
+  },
+  {
+    id: 'SWR-2026-003',
+    interviewId: 'INT-2026-106',
+    candidateId: 'CND-2026-106',
+    candidateName: 'Neha Deshmukh',
+    appliedPosition: 'Python Backend Engineer',
+    clientName: 'JPMorgan Chase (JPMC)',
+    requestedByEvaluatorId: 'EV-04',
+    requestedByEvaluatorName: 'Elena Rostova',
+    requestedEvaluatorId: 'EV-06',
+    requestedEvaluatorName: 'Aisha Khan',
+    reason: 'Personal emergency during the scheduled slot; please reassign to an available backend evaluator.',
+    createdAt: '2026-12-15T11:40:00.000Z',
+    status: 'Approved',
+    resolvedBy: 'Meera Nair',
+    resolvedAt: '2026-12-15T12:10:00.000Z',
+    adminNotes: 'Reassigned to Aisha Khan. Candidate notified by recruiter.',
+  },
+  {
+    id: 'SWR-2026-004',
+    interviewId: 'INT-2026-002',
+    candidateId: 'CND-2026-002',
+    candidateName: 'Sophia Alvarez',
+    appliedPosition: 'Lead React & Node.js Engineer',
+    clientName: 'JPMorgan Chase (JPMC)',
+    requestedByEvaluatorId: 'EV-02',
+    requestedByEvaluatorName: 'Priya Subramanian',
+    requestedEvaluatorId: 'EV-07',
+    requestedEvaluatorName: 'Oliver Grant',
+    reason: 'Requested switch to a cloud-focused evaluator without matching frontend depth.',
+    createdAt: '2026-12-14T09:15:00.000Z',
+    status: 'Declined',
+    resolvedBy: 'Meera Nair',
+    resolvedAt: '2026-12-14T10:00:00.000Z',
+    adminNotes: 'Declined — replacement skill fit was insufficient for the React/Node panel.',
+  },
+  {
+    id: 'SWR-2026-005',
+    interviewId: 'INT-2026-009',
+    candidateId: 'CND-2026-009',
+    candidateName: 'Devansh Joshi',
+    appliedPosition: 'Backend Microservices Lead',
+    clientName: 'Infosys',
+    requestedByEvaluatorId: 'EV-01',
+    requestedByEvaluatorName: 'Siddharth Verma',
+    requestedEvaluatorId: 'EV-10',
+    requestedEvaluatorName: 'Gareth Pritchard',
+    reason: 'Overlapping client delivery commitment; requesting another Java/microservices evaluator.',
+    createdAt: '2026-12-17T08:15:00.000Z',
+    status: 'Pending Admin Review',
+  },
+  {
+    id: 'SWR-2026-006',
+    interviewId: 'INT-2026-010',
+    candidateId: 'CND-2026-010',
+    candidateName: 'Ethan Morales',
+    appliedPosition: 'Cloud Security Architect',
+    clientName: 'Veridian Financial',
+    requestedByEvaluatorId: 'EV-05',
+    requestedByEvaluatorName: 'Alistair Finch',
+    requestedEvaluatorId: 'EV-03',
+    requestedEvaluatorName: 'Marcus Vance',
+    reason: 'Better cloud security depth available with Marcus for this IAM/OWASP panel.',
+    createdAt: '2026-12-17T09:40:00.000Z',
+    status: 'Pending Admin Review',
+  },
+  {
+    id: 'SWR-2026-007',
+    interviewId: 'INT-2026-105',
+    candidateId: 'CND-2026-105',
+    candidateName: 'Vikramaditya Rao',
+    appliedPosition: 'Senior Django & AWS Platform Engineer',
+    clientName: 'Infosys',
+    requestedByEvaluatorId: 'EV-01',
+    requestedByEvaluatorName: 'Siddharth Verma',
+    requestedEvaluatorId: 'EV-04',
+    requestedEvaluatorName: 'Elena Rostova',
+    reason: 'Django/Python specialty fit is stronger with Elena for this panel.',
+    createdAt: '2026-12-16T14:05:00.000Z',
+    status: 'Approved',
+    resolvedBy: 'Meera Nair',
+    resolvedAt: '2026-12-16T15:20:00.000Z',
+    adminNotes: 'Approved — reassigned to Elena Rostova.',
+  },
+  {
+    id: 'SWR-2026-008',
+    interviewId: 'INT-2026-001',
+    candidateId: 'CND-2026-001',
+    candidateName: 'Aarav Kulkarni',
+    appliedPosition: 'Senior Python & FastAPI Engineer',
+    clientName: 'Infosys',
+    requestedByEvaluatorId: 'EV-04',
+    requestedByEvaluatorName: 'Elena Rostova',
+    requestedEvaluatorId: 'EV-06',
+    requestedEvaluatorName: 'Aisha Khan',
+    reason: 'Requested a different evaluator without a clear skill mismatch.',
+    createdAt: '2026-12-13T11:00:00.000Z',
+    status: 'Declined',
+    resolvedBy: 'Meera Nair',
+    resolvedAt: '2026-12-13T12:30:00.000Z',
+    adminNotes: 'Rejected — current evaluator remains the best skill match.',
+  },
+  {
+    id: 'SWR-2026-009',
+    interviewId: 'INT-2026-004',
+    candidateId: 'CND-2026-004',
+    candidateName: 'Rohan Malhotra',
+    appliedPosition: 'Staff Python Backend Engineer',
+    clientName: 'Infosys',
+    requestedByEvaluatorId: 'EV-04',
+    requestedByEvaluatorName: 'Elena Rostova',
+    requestedEvaluatorId: 'EV-01',
+    requestedEvaluatorName: 'Siddharth Verma',
+    reason: 'Timezone overlap with another panel; requesting IST-based reassignment.',
+    createdAt: '2026-12-17T06:50:00.000Z',
+    status: 'Pending Admin Review',
+  },
+];
+
+function readSwapRequestsSnapshot(data: AccountData): Array<Record<string, unknown>> {
+  const snap = data.snapshots[SWAP_REQUESTS_PATH] as { swapRequests?: Array<Record<string, unknown>> } | undefined;
+  const existing = Array.isArray(snap?.swapRequests) ? snap.swapRequests.map((row) => ({ ...row })) : [];
+  const byId = new Map(existing.map((row) => [String(row.id), row]));
+  let changed = false;
+  DEMO_SWAP_REQUESTS.forEach((demo) => {
+    const id = String(demo.id);
+    if (!byId.has(id)) {
+      byId.set(id, { ...demo });
+      changed = true;
+    }
+  });
+  const merged = Array.from(byId.values()).sort(
+    (a, b) => new Date(String(b.createdAt || 0)).getTime() - new Date(String(a.createdAt || 0)).getTime()
+  );
+  if (changed || existing.length === 0) {
+    data.snapshots[SWAP_REQUESTS_PATH] = { swapRequests: merged };
+    if (activeAccountId) saveAccountData(activeAccountId, data);
+  }
+  return merged.map((row) => ({ ...row }));
+}
+
+function writeSwapRequestsSnapshot(data: AccountData, rows: Array<Record<string, unknown>>): void {
+  data.snapshots[SWAP_REQUESTS_PATH] = { swapRequests: rows };
+}
+
+/** Persisted TE Admin evaluator switching requests (shared across Workload & Evaluation Request). */
+export function getPersistedSwapRequests(): { swapRequests: Array<Record<string, unknown>> } {
+  if (!activeAccountId) {
+    return { swapRequests: DEMO_SWAP_REQUESTS.map((row) => ({ ...row })) };
+  }
+  const data = getAccountData(activeAccountId);
+  return { swapRequests: readSwapRequestsSnapshot(data) };
+}
+
 export function saveLocalApiMutation(path: string, method: string, body: BodyInit | null | undefined): unknown {
   if (!activeAccountId) throw new Error('Sign in before changing account data.');
   const cleanPath = path.split('?')[0];
@@ -543,6 +730,153 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
   const segments = cleanPath.split('/').filter(Boolean).map((segment) => decodeURIComponent(segment));
   const payload = bodyObject(body);
   const data = getAccountData(activeAccountId);
+
+  // Approve / reject evaluator switching request — persist status and reassign on approval.
+  if (family === 'interviews' && method === 'POST' && /\/swap-requests\/[^/]+\/resolve$/.test(cleanPath)) {
+    const interviewId = String(segments[1] || '');
+    const requestId = String(segments[3] || '');
+    const status = String(payload.status || '') as 'Approved' | 'Declined';
+    if (status !== 'Approved' && status !== 'Declined') {
+      throw new Error('Choose Approved or Declined.');
+    }
+    const now = new Date().toISOString();
+    const resolvedBy = getActiveApiAccountName() || 'Technical Evaluator Admin';
+    const adminNotes = String(payload.adminNotes || '').trim();
+    const rows = readSwapRequestsSnapshot(data);
+    const index = rows.findIndex((row) => String(row.id) === requestId);
+    const existingRequest = index >= 0 ? rows[index] : null;
+    if (!existingRequest) throw new Error('Switching request not found.');
+    if (String(existingRequest.status) !== 'Pending Admin Review') {
+      throw new Error('This switching request was already resolved.');
+    }
+
+    const interview = findExistingEntity('interviews', interviewId) || findExistingEntity('interviews', String(existingRequest.interviewId || '')) || {};
+    const resolvedInterviewId = String(interview.id || interviewId || existingRequest.interviewId || '');
+    let updatedInterview: Record<string, unknown> = { ...interview, id: resolvedInterviewId };
+
+    if (status === 'Approved') {
+      const replacementId = String(
+        payload.replacementEvaluatorId || existingRequest.requestedEvaluatorId || ''
+      );
+      if (!replacementId) throw new Error('Select a replacement evaluator before approving.');
+      const replacement = findExistingEntity('evaluators', replacementId) || {};
+      const replacementName = String(
+        replacement.name || existingRequest.requestedEvaluatorName || payload.replacementEvaluatorName || ''
+      );
+      updatedInterview = {
+        ...updatedInterview,
+        evaluatorId: replacementId,
+        evaluatorName: replacementName,
+        evaluatorEmployeeId: String(replacement.employeeId || ''),
+        swapRequest: null,
+        status: String(updatedInterview.status || '') === 'Swap Requested' ? 'Scheduled' : (updatedInterview.status || 'Scheduled'),
+        adminReassignedAt: now,
+        adminReassignReason: adminNotes || String(existingRequest.reason || 'Evaluator switching request approved'),
+      };
+      data.mutations.push({
+        family: 'interviews',
+        path: `/interviews/${encodeURIComponent(resolvedInterviewId)}`,
+        method: 'PATCH',
+        entityId: resolvedInterviewId,
+        entity: updatedInterview,
+      });
+
+      const candidateId = String(updatedInterview.candidateId || existingRequest.candidateId || '');
+      if (candidateId) {
+        const candidate = findExistingEntity('candidates', candidateId) || { id: candidateId };
+        const linkedCandidate = {
+          ...candidate,
+          id: candidateId,
+          assignedEvaluatorId: replacementId,
+          assignedEvaluatorName: replacementName,
+        };
+        data.mutations.push({
+          family: 'candidates',
+          path: `/candidates/${encodeURIComponent(candidateId)}`,
+          method: 'PATCH',
+          entityId: candidateId,
+          entity: linkedCandidate,
+        });
+        patchSharedCandidate(candidateId, {
+          assignedEvaluatorId: replacementId,
+          assignedEvaluatorName: replacementName,
+        });
+      }
+      patchSharedInterview(resolvedInterviewId, {
+        evaluatorId: replacementId,
+        evaluatorName: replacementName,
+        status: String(updatedInterview.status || 'Scheduled'),
+      });
+
+      const historyPath = '/evaluators/switch-history/list';
+      const historySnap = (data.snapshots[historyPath] as { history?: Array<Record<string, unknown>> } | undefined) || { history: [] };
+      const history = Array.isArray(historySnap.history) ? [...historySnap.history] : [];
+      history.unshift({
+        id: makeId('swh'),
+        interviewId: resolvedInterviewId,
+        candidateId: String(updatedInterview.candidateId || existingRequest.candidateId || ''),
+        candidateName: String(updatedInterview.candidateName || existingRequest.candidateName || ''),
+        appliedPosition: String(updatedInterview.appliedPosition || existingRequest.appliedPosition || ''),
+        originalEvaluatorId: String(existingRequest.requestedByEvaluatorId || interview.evaluatorId || ''),
+        originalEvaluatorName: String(existingRequest.requestedByEvaluatorName || interview.evaluatorName || ''),
+        replacementEvaluatorId: replacementId,
+        replacementEvaluatorName: replacementName,
+        reason: adminNotes || String(existingRequest.reason || ''),
+        switchedAt: now,
+        auditDetails: 'Evaluator switching request approved by Technical Evaluator Admin',
+        initiatedBy: resolvedBy,
+      });
+      data.snapshots[historyPath] = { history };
+    } else {
+      updatedInterview = {
+        ...updatedInterview,
+        swapRequest: null,
+        status: String(updatedInterview.status || '') === 'Swap Requested' ? 'Scheduled' : (updatedInterview.status || 'Scheduled'),
+      };
+      if (resolvedInterviewId) {
+        data.mutations.push({
+          family: 'interviews',
+          path: `/interviews/${encodeURIComponent(resolvedInterviewId)}`,
+          method: 'PATCH',
+          entityId: resolvedInterviewId,
+          entity: updatedInterview,
+        });
+      }
+    }
+
+    const nextRequest = {
+      ...existingRequest,
+      status,
+      resolvedBy,
+      resolvedAt: now,
+      adminNotes: adminNotes || existingRequest.adminNotes || '',
+      ...(status === 'Approved'
+        ? {
+            requestedEvaluatorId: String(payload.replacementEvaluatorId || existingRequest.requestedEvaluatorId || ''),
+            requestedEvaluatorName: String(
+              findExistingEntity('evaluators', String(payload.replacementEvaluatorId || existingRequest.requestedEvaluatorId || ''))?.name
+              || existingRequest.requestedEvaluatorName
+              || ''
+            ),
+          }
+        : {}),
+    };
+    if (index >= 0) rows[index] = nextRequest;
+    else rows.unshift(nextRequest);
+    writeSwapRequestsSnapshot(data, rows);
+    saveAccountData(activeAccountId, data);
+    notifyAccountDataChanged({ family: 'interviews', path: SWAP_REQUESTS_PATH, method: 'PATCH' });
+    notifyAccountDataChanged({ family: 'interviews', path: cleanPath, entity: updatedInterview, method });
+    if (updatedInterview.candidateId) {
+      notifyAccountDataChanged({
+        family: 'candidates',
+        path: `/candidates/${encodeURIComponent(String(updatedInterview.candidateId))}`,
+        entityId: String(updatedInterview.candidateId),
+        method: 'PATCH',
+      });
+    }
+    return { interview: updatedInterview, swapRequest: nextRequest };
+  }
 
   // Recruiter → TE Admin recheck request
   if (family === 'rechecks' && method === 'POST' && (cleanPath === '/feedback/rechecks' || cleanPath.endsWith('/rechecks'))) {
@@ -759,14 +1093,32 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
     }
 
     // Evaluator-initiated switch: create a pending request (existing workflow).
-    const swapRequest = { id: makeId('swap'), reason, status: 'Pending', createdAt: now };
+    const swapRequest = {
+      id: makeId('swap'),
+      interviewId,
+      candidateId: String(interview.candidateId || ''),
+      candidateName: String(interview.candidateName || ''),
+      appliedPosition: String(interview.appliedPosition || ''),
+      clientName: String(interview.clientName || ''),
+      requestedByEvaluatorId: originalId,
+      requestedByEvaluatorName: originalName,
+      requestedEvaluatorId: replacementId,
+      requestedEvaluatorName: String(replacement.name || payload.replacementEvaluatorName || ''),
+      reason,
+      createdAt: now,
+      status: 'Pending Admin Review',
+    };
     data.mutations.push({
       family: 'interviews', path: cleanPath, method, entityId: interviewId,
       entity: { ...interview, status: 'Swap Requested', swapRequest },
     });
+    const swapRows = readSwapRequestsSnapshot(data);
+    swapRows.unshift(swapRequest);
+    writeSwapRequestsSnapshot(data, swapRows);
     saveAccountData(activeAccountId, data);
     notifyAccountDataChanged({ family: 'interviews', path: cleanPath, entity: data.mutations[data.mutations.length - 1].entity, method });
-    return { ok: true, replacementEvaluatorId: replacementId, originalEvaluatorId: originalId };
+    notifyAccountDataChanged({ family: 'interviews', path: SWAP_REQUESTS_PATH, method: 'POST' });
+    return { ok: true, replacementEvaluatorId: replacementId, originalEvaluatorId: originalId, swapRequest };
   }
 
   // TE Admin My Evaluations — forward Selected sheet or Rejected remarks to Recruiter.
@@ -1674,7 +2026,15 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
       reviewedBy: reviewerName,
       correctionTarget: action === 'Returned for Correction' ? correctionTarget : null,
       recruiterVisible,
+      // Unlock when returned so the evaluator can edit and resubmit.
       isLocked: action === 'Approved',
+      ...(action === 'Returned for Correction'
+        ? {
+            forwardedAt: null,
+            forwardedBy: null,
+            recruiterVisible: false,
+          }
+        : {}),
       reviewHistory: appendReviewHistory(entity, historyEntry),
     });
     if (family === 'sheets') upsertSharedSheet(entity);
@@ -1751,7 +2111,25 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
   if (family === 'notifications' && cleanPath.endsWith('/read-all')) Object.assign(entity, { read: true });
   if (family === 'skills' && isCreate) Object.assign(entity, { active: true });
   if (cleanPath.endsWith('/request-swap')) {
-    entity.swapRequest = { id: makeId('swap'), reason: payload.reason || '', status: 'Pending', createdAt: now };
+    const swapId = makeId('swap');
+    entity.swapRequest = { id: swapId, reason: payload.reason || '', status: 'Pending Admin Review', createdAt: now };
+    const swapRows = readSwapRequestsSnapshot(data);
+    swapRows.unshift({
+      id: swapId,
+      interviewId: entityId,
+      candidateId: String(entity.candidateId || existing.candidateId || ''),
+      candidateName: String(entity.candidateName || existing.candidateName || ''),
+      appliedPosition: String(entity.appliedPosition || existing.appliedPosition || ''),
+      clientName: String(entity.clientName || existing.clientName || ''),
+      requestedByEvaluatorId: String(entity.evaluatorId || existing.evaluatorId || ''),
+      requestedByEvaluatorName: String(entity.evaluatorName || existing.evaluatorName || ''),
+      requestedEvaluatorId: String(payload.requestedEvaluatorId || ''),
+      requestedEvaluatorName: String(payload.requestedEvaluatorName || ''),
+      reason: String(payload.reason || ''),
+      createdAt: now,
+      status: 'Pending Admin Review',
+    });
+    writeSwapRequestsSnapshot(data, swapRows);
   }
 
   const removed = method === 'DELETE';

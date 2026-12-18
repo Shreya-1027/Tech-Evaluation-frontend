@@ -77,6 +77,9 @@ function getStatusEventPalette(
     if (eventType === 'break') {
       return palette.shiftBreak;
     }
+    if (eventType === 'buffer') {
+      return { bg: tokens.pendingSoft, border: tokens.pendingBorder, text: tokens.textPrimary };
+    }
     if (eventType === 'available' || status === 'Available') {
       return palette.available;
     }
@@ -563,6 +566,8 @@ export const SchedulingCalendarPage: React.FC = () => {
   const isAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN || currentUser?.role === UserRole.MAIN_ADMIN;
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
+  /** Shared calendar chrome/layout with Technical Evaluator Calendar (minus Request Evaluator Swap for TE Admin). */
+  const useEvaluatorCalendarChrome = isEvaluator || isEvaluatorAdmin;
 
   const [events, setEvents] = useState<CalendarEventDto[]>([]);
   const [evaluators, setEvaluators] = useState<
@@ -580,6 +585,7 @@ export const SchedulingCalendarPage: React.FC = () => {
   >([]);
   const [clients, setClients] = useState<ClientDto[]>([]);
   const [evaluatorProfile, setEvaluatorProfile] = useState<EvaluatorProfileDto | null>(null);
+  const calendarActorId = evaluatorId || evaluatorProfile?.id || null;
 
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
   const [blockCategory, setBlockCategory] = useState<'meeting' | 'holiday' | 'leave' | 'available'>('meeting');
@@ -646,10 +652,17 @@ export const SchedulingCalendarPage: React.FC = () => {
           skill: skillFilter.trim() || undefined,
           availabilityStatus:
             isAdmin && availabilityFilter !== 'All' ? availabilityFilter : undefined,
-          date: isRecruiter || isEvaluator ? undefined : dateFilter || undefined,
+          // Evaluator chrome (TE + TE Admin) focuses locally via FullCalendar; don't constrain API by jump date.
+          date: isRecruiter || useEvaluatorCalendarChrome ? undefined : dateFilter || undefined,
         }),
         clientsApi.list(),
-        isEvaluator && evaluatorId ? evaluatorsApi.get(evaluatorId) : Promise.resolve(null),
+        isEvaluator && evaluatorId
+          ? evaluatorsApi.get(evaluatorId)
+          : isEvaluatorAdmin && evaluatorId
+            ? evaluatorsApi.get(evaluatorId).catch(() => null)
+            : isEvaluatorAdmin && evaluatorFilter !== 'All'
+              ? evaluatorsApi.get(evaluatorFilter).catch(() => null)
+              : Promise.resolve(null),
       ]);
       setEvents(calRes.events);
       setEvaluators(calRes.evaluators);
@@ -659,6 +672,20 @@ export const SchedulingCalendarPage: React.FC = () => {
         if (!timezoneManuallySetRef.current && evRes.evaluator.timezone) {
           setTimezone(evRes.evaluator.timezone);
         }
+      } else if (isEvaluatorAdmin && !evaluatorId) {
+        const self =
+          calRes.evaluators.find((ev) => ev.name === currentUser?.name) ||
+          calRes.evaluators.find((ev) => ev.timezone === (currentUser?.timezone || 'Asia/Kolkata')) ||
+          calRes.evaluators[0];
+        if (self) {
+          const full = await evaluatorsApi.get(self.id).catch(() => null);
+          if (full?.evaluator) {
+            setEvaluatorProfile(full.evaluator);
+            if (!timezoneManuallySetRef.current && full.evaluator.timezone) {
+              setTimezone(full.evaluator.timezone);
+            }
+          }
+        }
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load calendar', 'error');
@@ -667,6 +694,8 @@ export const SchedulingCalendarPage: React.FC = () => {
     isAdmin,
     isRecruiter,
     isEvaluator,
+    isEvaluatorAdmin,
+    useEvaluatorCalendarChrome,
     evaluatorId,
     evaluatorFilter,
     clientFilter,
@@ -674,6 +703,8 @@ export const SchedulingCalendarPage: React.FC = () => {
     skillFilter,
     availabilityFilter,
     dateFilter,
+    currentUser?.name,
+    currentUser?.timezone,
     showToast,
   ]);
 
@@ -701,7 +732,7 @@ export const SchedulingCalendarPage: React.FC = () => {
         .map((ev) => getTimezoneDateKey(ev.start, timezone))
     );
     const visibleBase = events.filter((ev) => {
-      if (isEvaluator) {
+      if (useEvaluatorCalendarChrome) {
         if (ev.eventType === 'buffer' || ev.eventType === 'available' || ev.eventType === 'break') return false;
         if (
           activeCalendarView === 'dayGridMonth' &&
@@ -732,10 +763,10 @@ export const SchedulingCalendarPage: React.FC = () => {
     });
 
     // Reflect assigned shift break windows on Day/Week views (never clutter Month view)
-    // Removed from Technical Evaluator calendar per preference; preserved for Admin calendar view
+    // Hidden for Evaluator / TE Admin chrome; preserved for Main Admin calendar view
     const breakEvents: CalendarEventDto[] = [];
     const showBreaksInView = activeCalendarView === 'timeGridDay' || activeCalendarView === 'timeGridWeek';
-    const breakSource = isEvaluator
+    const breakSource = useEvaluatorCalendarChrome
       ? null
       : isAdmin && evaluatorFilter !== 'All' && showBufferAndAvailability
       ? (() => {
@@ -806,24 +837,24 @@ export const SchedulingCalendarPage: React.FC = () => {
     }
 
     return [...visibleBase, ...breakEvents].map((ev) => {
-      const pal = getStatusEventPalette(ev.eventType, ev.status, tokens, isEvaluator);
+      const pal = getStatusEventPalette(ev.eventType, ev.status, tokens, useEvaluatorCalendarChrome);
       const label =
         ev.eventType === 'interview'
-          ? isAdmin
-            ? `${ev.candidateName || ev.title} · Client: ${ev.clientName} · ${ev.evaluatorName} [${ev.status}]`
-            : `${ev.candidateName || ev.title} · Client: ${ev.clientName} [${ev.status}]`
+          ? useEvaluatorCalendarChrome || !isAdmin
+            ? `${ev.candidateName || ev.title} · Client: ${ev.clientName} [${ev.status}]`
+            : `${ev.candidateName || ev.title} · Client: ${ev.clientName} · ${ev.evaluatorName} [${ev.status}]`
           : ev.eventType === 'break'
           ? `${ev.title} [Shift Break]`
           : ev.eventType === 'buffer'
-          ? `${ev.title}${isAdmin ? ` (${ev.evaluatorName})` : ''}`
-          : `${ev.title}${isEvaluator ? ` [${ev.status}]` : isAdmin ? ` (${ev.evaluatorName})` : ''}`;
+          ? `${ev.title}${isAdmin && !useEvaluatorCalendarChrome ? ` (${ev.evaluatorName})` : ''}`
+          : `${ev.title}${useEvaluatorCalendarChrome ? ` [${ev.status}]` : isAdmin ? ` (${ev.evaluatorName})` : ''}`;
 
       return {
         id: ev.id,
         title: label,
         start: ev.start,
         end: ev.end,
-        ...(isEvaluator ? { color: pal.bg, contrastColor: pal.text } : {}),
+        ...(useEvaluatorCalendarChrome ? { color: pal.bg, contrastColor: pal.text } : {}),
         backgroundColor: pal.bg,
         borderColor: pal.border,
         textColor: pal.text,
@@ -834,6 +865,7 @@ export const SchedulingCalendarPage: React.FC = () => {
     events,
     showBufferAndAvailability,
     isEvaluator,
+    useEvaluatorCalendarChrome,
     isAdmin,
     tokens,
     activeCalendarView,
@@ -865,8 +897,12 @@ export const SchedulingCalendarPage: React.FC = () => {
   }, [sidebarScope, activeViewRange.title, dateFilter, focusedDay]);
 
   const dailyAllottedInterviews = useMemo(() => {
-    if (!isEvaluator) return [];
-    const interviews = events.filter((ev) => ev.eventType === 'interview');
+    if (!useEvaluatorCalendarChrome) return [];
+    const interviews = events.filter((ev) => {
+      if (ev.eventType !== 'interview') return false;
+      if (isEvaluatorAdmin && evaluatorFilter !== 'All' && ev.evaluatorId !== evaluatorFilter) return false;
+      return true;
+    });
 
     if (sidebarScope === 'week' || sidebarScope === 'month') {
       if (!activeViewRange.start || !activeViewRange.end) return interviews;
@@ -878,7 +914,17 @@ export const SchedulingCalendarPage: React.FC = () => {
 
     const targetDay = dateFilter || focusedDay;
     return interviews.filter((ev) => getTimezoneDateKey(ev.start, timezone) === targetDay);
-  }, [isEvaluator, events, sidebarScope, activeViewRange, dateFilter, focusedDay, timezone]);
+  }, [
+    useEvaluatorCalendarChrome,
+    isEvaluatorAdmin,
+    evaluatorFilter,
+    events,
+    sidebarScope,
+    activeViewRange,
+    dateFilter,
+    focusedDay,
+    timezone,
+  ]);
 
   const evaluatorShiftBounds = useMemo(() => {
     const parseHm = (hm: string, fallback: number): number => {
@@ -930,33 +976,14 @@ export const SchedulingCalendarPage: React.FC = () => {
       maxMins = Math.max(...activeWeekly.map((d) => parseHm(d.endTime, defaultEnd)));
     }
 
-    if (!isEvaluator) {
-      // Ensure assigned shift break windows are within visible shift grid bounds (Admin view)
-      const relevantBreaks = (evaluatorProfile?.breakTimes || []).filter(
-        (brk) =>
-          activeCalendarView !== 'timeGridDay' ||
-          !focusedWeekday ||
-          !brk.days?.length ||
-          brk.days.includes(focusedWeekday)
-      );
-      for (const brk of relevantBreaks) {
-        const bStart = parseHm(brk.startTime, minMins);
-        const bEnd = parseHm(brk.endTime, maxMins);
-        if (bEnd > bStart) {
-          if (bStart < minMins) minMins = bStart;
-          if (bEnd > maxMins) maxMins = bEnd;
-        }
-      }
-    }
-
     if (maxMins <= minMins) maxMins = Math.min(24 * 60, minMins + 60);
     return { slotMinTime: toHms(minMins), slotMaxTime: toHms(maxMins) };
-  }, [evaluatorProfile, activeCalendarView, dateFilter, focusedDay, isEvaluator]);
+  }, [evaluatorProfile, activeCalendarView, dateFilter, focusedDay]);
 
   const handleQuickStatusChange = async (nextStatus: EvaluatorAvailabilityStatus) => {
-    if (!evaluatorId) return;
+    if (!calendarActorId) return;
     try {
-      const res = await evaluatorsApi.updateWeeklyAvailability(evaluatorId, { availabilityStatus: nextStatus });
+      const res = await evaluatorsApi.updateWeeklyAvailability(calendarActorId, { availabilityStatus: nextStatus });
       setEvaluatorProfile(res.evaluator);
       showToast(`Status updated to ${nextStatus} — reflected in Admin & Recruiter calendars`, 'success');
       await loadCalendar();
@@ -993,7 +1020,7 @@ export const SchedulingCalendarPage: React.FC = () => {
 
   const handleSaveBlockTime = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!evaluatorId) return;
+    if (!calendarActorId) return;
     setBlockError(null);
     const activeTz = evaluatorProfile?.timezone || timezone;
     const startIso = zonedDateTimeToIso(blockStartDate, blockAllDay ? '00:00' : blockStartTime, activeTz);
@@ -1011,7 +1038,7 @@ export const SchedulingCalendarPage: React.FC = () => {
     const slotType = blockCategory === 'meeting' ? 'unavailable' : blockCategory;
     setBlockSaving(true);
     try {
-      const res = await evaluatorsApi.addSlot(evaluatorId, {
+      const res = await evaluatorsApi.addSlot(calendarActorId, {
         title: blockTitle.trim() || blockCategory,
         slotType,
         start: startIso,
@@ -1031,9 +1058,9 @@ export const SchedulingCalendarPage: React.FC = () => {
   };
 
   const handleRemoveAvailabilitySlot = async (slotId: string) => {
-    if (!evaluatorId) return;
+    if (!calendarActorId) return;
     try {
-      const res = await evaluatorsApi.deleteSlot(evaluatorId, slotId);
+      const res = await evaluatorsApi.deleteSlot(calendarActorId, slotId);
       setEvaluatorProfile(res.evaluator);
       if (selectedEvent && selectedEvent.id.replace(/^CAL-/, '') === slotId) {
         setSelectedEvent(null);
@@ -1147,7 +1174,10 @@ export const SchedulingCalendarPage: React.FC = () => {
         timezone,
         meetingPlatform: newPlatform,
       });
-      showToast('Interview rescheduled and buffer re-synchronized', 'success');
+      showToast(
+        `${isEvaluatorAdmin ? 'Evaluation' : 'Interview'} rescheduled and buffer re-synchronized`,
+        'success'
+      );
       setSelectedEvent(null);
       await loadCalendar();
     } catch (err) {
@@ -1183,56 +1213,32 @@ export const SchedulingCalendarPage: React.FC = () => {
         sx={{
           display: 'flex',
           flexWrap: 'wrap',
-          alignItems: isEvaluatorAdmin ? 'flex-start' : 'center',
+          alignItems: 'center',
           justifyContent: 'space-between',
           gap: 2,
-          mb: isEvaluatorAdmin ? 2 : 2.5,
-          ...(isEvaluatorAdmin
-            ? {
-                p: { xs: 1.75, md: 2 },
-                borderRadius: '14px',
-                border: '1px solid var(--color-border-subtle)',
-                background:
-                  'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
-                boxShadow: 'var(--color-glass-shadow)',
-              }
-            : {}),
+          mb: 2.5,
         }}
       >
         <Box sx={{ minWidth: 0 }}>
-          {isEvaluatorAdmin && (
-            <Typography
-              variant="overline"
-              sx={{
-                color: 'var(--color-success-text)',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                fontSize: '0.68rem',
-              }}
-            >
-              Calendar Operations
-            </Typography>
-          )}
           <Typography
             variant="h4"
             sx={{
-              fontWeight: isEvaluatorAdmin ? 800 : 700,
-              fontSize: { xs: '1.35rem', md: isEvaluatorAdmin ? '1.65rem' : '1.7rem' },
-              letterSpacing: isEvaluatorAdmin ? '-0.025em' : undefined,
+              fontWeight: 700,
+              fontSize: { xs: '1.35rem', md: '1.7rem' },
               lineHeight: 1.2,
             }}
           >
             {isEvaluator ? 'Calendar' : isEvaluatorAdmin ? 'Calendar Management' : 'All Evaluator Calendars'}
           </Typography>
-          {!isEvaluatorAdmin && <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-            {isEvaluator
+          <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+            {useEvaluatorCalendarChrome
               ? evaluatorProfile
                 ? `Shift: ${evaluatorProfile.shiftName} · ${formatTime12h(evaluatorProfile.workingHoursStart)} – ${formatTime12h(evaluatorProfile.workingHoursEnd)}`
-                : 'View your assigned shift schedule and allotted interviews'
+                : 'View your assigned shift schedule and allotted evaluations'
               : 'Consolidated and individual evaluator schedules with client names, buffer periods, and conflict visibility'}
-          </Typography>}
+          </Typography>
         </Box>
-        {isEvaluator ? (
+        {useEvaluatorCalendarChrome ? (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, alignItems: 'center' }}>
             {evaluatorProfile && (
               <TextField
@@ -1248,16 +1254,18 @@ export const SchedulingCalendarPage: React.FC = () => {
                 <MenuItem value="Unavailable">Unavailable</MenuItem>
               </TextField>
             )}
-            <Button
-              variant="outlined"
-              color="warning"
-              size="small"
-              startIcon={<SwapHorizOutlinedIcon />}
-              disabled={swappableInterviews.length === 0}
-              onClick={() => openSwapDialog()}
-            >
-              Request Evaluator Swap
-            </Button>
+            {isEvaluator && (
+              <Button
+                variant="outlined"
+                color="warning"
+                size="small"
+                startIcon={<SwapHorizOutlinedIcon />}
+                disabled={swappableInterviews.length === 0}
+                onClick={() => openSwapDialog()}
+              >
+                Request Evaluator Swap
+              </Button>
+            )}
             <Button variant="contained" size="small" onClick={() => openBlockTimeDialog('meeting')}>
               Holiday / Meeting / Vacation
             </Button>
@@ -1274,24 +1282,14 @@ export const SchedulingCalendarPage: React.FC = () => {
       {/* Filters & Status Legend */}
       <Paper
         sx={{
-          p: isEvaluatorAdmin ? { xs: 1.5, md: 1.75 } : 2,
-          mb: isEvaluatorAdmin ? 2 : 2.5,
-          border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
-          borderRadius: isEvaluatorAdmin ? '16px' : '10px',
-          boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
-          background: isEvaluatorAdmin ? 'var(--color-bg-card)' : undefined,
-          ...(isEvaluatorAdmin
-            ? {
-                '& .MuiOutlinedInput-root': {
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--color-bg-subtle)',
-                },
-              }
-            : {}),
+          p: 2,
+          mb: 2.5,
+          border: '1px solid var(--color-border)',
+          borderRadius: '10px',
         }}
       >
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 1.75 }}>
-          {isAdmin && (
+          {isAdmin && !isEvaluatorAdmin && (
             <TextField
               size="small"
               label="Search Evaluator / Candidate / Client"
@@ -1301,7 +1299,7 @@ export const SchedulingCalendarPage: React.FC = () => {
               sx={{ minWidth: 245, flex: '1 1 245px' }}
             />
           )}
-          {isAdmin && (
+          {isAdmin && !isEvaluatorAdmin && (
             <TextField
               select
               size="small"
@@ -1324,8 +1322,8 @@ export const SchedulingCalendarPage: React.FC = () => {
             ))}
           </TextField>
 
-          <TextField select size="small" label={isEvaluator ? 'Evaluation Status' : 'Interview Status'} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 165 }}>
-            {(isEvaluator
+          <TextField select size="small" label={useEvaluatorCalendarChrome ? 'Evaluation Status' : 'Interview Status'} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 165 }}>
+            {(useEvaluatorCalendarChrome
               ? ['All', 'Scheduled', 'In Progress', 'Completed', 'Rescheduled', 'Cancelled', 'Unavailable']
               : ['All', 'Scheduled', 'In Progress', 'Completed', 'Rescheduled', 'Cancelled', 'Buffer', 'Available', 'Unavailable']
             ).map((st) => (
@@ -1333,7 +1331,7 @@ export const SchedulingCalendarPage: React.FC = () => {
             ))}
           </TextField>
 
-          {!isEvaluator && (
+          {isAdmin && !isEvaluatorAdmin && (
             <TextField
               size="small"
               label="Skillset Filter"
@@ -1344,7 +1342,7 @@ export const SchedulingCalendarPage: React.FC = () => {
             />
           )}
 
-          {isAdmin && (
+          {isAdmin && !isEvaluatorAdmin && (
             <TextField select size="small" label="Availability" value={availabilityFilter} onChange={(e) => setAvailabilityFilter(e.target.value)} sx={{ minWidth: 155 }}>
               <MenuItem value="All">All Statuses</MenuItem>
               <MenuItem value="Available">Available</MenuItem>
@@ -1362,7 +1360,7 @@ export const SchedulingCalendarPage: React.FC = () => {
             onChange={(e) => {
               const val = e.target.value;
               setDateFilter(val);
-              if (isEvaluator && val) {
+              if (useEvaluatorCalendarChrome && val) {
                 pendingDaySelectRef.current = true;
                 setFocusedDay(val);
                 setSidebarScope('day');
@@ -1371,11 +1369,9 @@ export const SchedulingCalendarPage: React.FC = () => {
             }}
           />
 
-          {!isEvaluator && (
+          {isAdmin && !isEvaluatorAdmin && (
             <DateRangeFilter
               label="Schedule Date"
-              autoApply={isEvaluatorAdmin}
-              hideActionButtons={isEvaluatorAdmin}
               appliedFrom={appliedFromDate}
               appliedTo={appliedToDate}
               onApply={(from, to) => {
@@ -1397,11 +1393,11 @@ export const SchedulingCalendarPage: React.FC = () => {
             ))}
           </TextField>
 
-          {isEvaluator && (
-            <Tooltip title="Clear Filters">
+          {useEvaluatorCalendarChrome && (
+            <Tooltip title="Reset filters">
               <IconButton
                 size="small"
-                aria-label="Clear Filters"
+                aria-label="Reset filters"
                 onClick={() => {
                   setClientFilter('All');
                   setStatusFilter('All');
@@ -1410,6 +1406,14 @@ export const SchedulingCalendarPage: React.FC = () => {
                   setAppliedToDate('');
                   timezoneManuallySetRef.current = false;
                   setTimezone(evaluatorProfile?.timezone || currentUser?.timezone || 'UTC');
+                }}
+                sx={{
+                  border: '1px solid var(--color-border-subtle)',
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--color-bg-card)',
+                  color: 'var(--color-text-secondary)',
+                  width: 34,
+                  height: 34,
                 }}
               >
                 <SyncOutlinedIcon fontSize="small" />
@@ -1420,9 +1424,11 @@ export const SchedulingCalendarPage: React.FC = () => {
 
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
           <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
-            {isEvaluator ? 'Status Color Guide (No client color coding):' : 'Status Indicators (Consistent styling — no client color coding):'}
+            {useEvaluatorCalendarChrome
+              ? 'Status Color Guide (No client color coding):'
+              : 'Status Indicators (Consistent styling — no client color coding):'}
           </Typography>
-          {(isEvaluator
+          {(useEvaluatorCalendarChrome
             ? [
                 { label: 'Scheduled', color: evaluatorStatusColors.scheduled.bg },
                 { label: 'In Progress', color: evaluatorStatusColors.inProgress.bg },
@@ -1440,7 +1446,7 @@ export const SchedulingCalendarPage: React.FC = () => {
           ).map((item) => (
             <Box key={item.label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7 }}>
               <Box sx={{ width: 12, height: 12, borderRadius: '3px', backgroundColor: item.color, flexShrink: 0 }} />
-              <Typography variant="caption" sx={{ fontWeight: isEvaluator ? 600 : 400 }} color="text.secondary">
+              <Typography variant="caption" sx={{ fontWeight: useEvaluatorCalendarChrome ? 600 : 400 }} color="text.secondary">
                 {item.label}
               </Typography>
             </Box>
@@ -1451,26 +1457,24 @@ export const SchedulingCalendarPage: React.FC = () => {
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: isEvaluator ? { xs: '1fr', lg: '1fr 350px' } : '1fr',
-          gap: isEvaluatorAdmin ? 2 : 2.5,
+          gridTemplateColumns: useEvaluatorCalendarChrome ? { xs: '1fr', lg: '1fr 350px' } : '1fr',
+          gap: 2.5,
           alignItems: 'start',
         }}
       >
         <Paper
           sx={{
-            p: isEvaluatorAdmin ? { xs: 1.5, md: 1.75 } : 2,
+            p: 2,
             minWidth: 0,
-            border: isEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
-            borderRadius: isEvaluatorAdmin ? '16px' : '10px',
-            boxShadow: isEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
-            background: isEvaluatorAdmin ? 'var(--color-bg-card)' : undefined,
+            border: '1px solid var(--color-border)',
+            borderRadius: '10px',
             '& .selected-eval-day': {
               backgroundColor: 'var(--color-primary-soft-bg) !important',
             },
             '& .fc .fc-event-main, & .fc .fc-daygrid-block-event .fc-event-time, & .fc .fc-daygrid-block-event .fc-event-title': {
               color: 'inherit',
             },
-            ...(isEvaluator
+            ...(useEvaluatorCalendarChrome
               ? {
                   '& .fc .fc-daygrid-day-frame': {
                     minHeight: '96px',
@@ -1498,18 +1502,18 @@ export const SchedulingCalendarPage: React.FC = () => {
           <FullCalendar
             ref={mainCalendarRef}
             plugins={[classicThemePlugin, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
-            initialView={isEvaluator || isEvaluatorAdmin ? 'timeGridDay' : 'timeGridWeek'}
+            initialView={useEvaluatorCalendarChrome ? 'timeGridDay' : 'timeGridWeek'}
             initialDate={
               /^\d{4}-\d{2}-\d{2}$/.test(dateFilter || focusedDay || '')
                 ? dateFilter || focusedDay
                 : new Date().toISOString().slice(0, 10)
             }
             headerToolbar={{
-              left: isEvaluator ? 'prev,next' : 'prev,next today',
+              left: useEvaluatorCalendarChrome ? 'prev,next' : 'prev,next today',
               center: 'title',
               right: 'timeGridDay,timeGridWeek,dayGridMonth,listWeek',
             }}
-            height={isEvaluator ? 'auto' : 640}
+            height={useEvaluatorCalendarChrome ? 'auto' : 640}
             timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
             events={calendarEvents.filter(
               (ev) =>
@@ -1530,14 +1534,16 @@ export const SchedulingCalendarPage: React.FC = () => {
                   {record.clientName && (
                     <Typography component="span" variant="caption" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       Client: <ClientName name={record.clientName} />
-                      {isAdmin ? ` · ${record.evaluatorName} [${record.status}]` : ` [${record.status}]`}
+                      {isAdmin && !useEvaluatorCalendarChrome
+                        ? ` · ${record.evaluatorName} [${record.status}]`
+                        : ` [${record.status}]`}
                     </Typography>
                   )}
                 </Box>
               );
             }}
             // Avoid passing undefined FullCalendar duration/format props — they wipe defaults and crash.
-            {...(isEvaluator
+            {...(useEvaluatorCalendarChrome
               ? {
                   allDaySlot: false,
                   eventDisplay: 'block' as const,
@@ -1579,7 +1585,7 @@ export const SchedulingCalendarPage: React.FC = () => {
                               color: 'var(--color-primary)',
                             },
                           }}
-                          title={`Show interviews on ${headerKey}`}
+                          title={`Show ${isEvaluatorAdmin ? 'evaluations' : 'interviews'} on ${headerKey}`}
                         >
                           {arg.text}
                         </Box>
@@ -1608,7 +1614,7 @@ export const SchedulingCalendarPage: React.FC = () => {
               const rangeEnd = getFcMarkerDateKey(arg.view.currentEnd);
               setActiveViewRange({ start: rangeStart, end: rangeEnd, title: arg.view.title });
 
-              if (isEvaluator) {
+              if (useEvaluatorCalendarChrome) {
                 if (arg.view.type === 'timeGridDay') {
                   setFocusedDay(rangeStart);
                   setDateFilter('');
@@ -1628,7 +1634,7 @@ export const SchedulingCalendarPage: React.FC = () => {
           />
         </Paper>
 
-        {isEvaluator && (
+        {useEvaluatorCalendarChrome && (
           <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
             <Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
@@ -1650,7 +1656,9 @@ export const SchedulingCalendarPage: React.FC = () => {
                 )}
               </Box>
               <Typography variant="caption" color="text.secondary">
-                Click any candidate link below or in the calendar to view job description, resume, join invite link, or request a swap
+                {isEvaluator
+                  ? 'Click any candidate link below or in the calendar to view job description, resume, join invite link, or request a swap'
+                  : 'Click any candidate link below or in the calendar to view job description, resume, or join invite link'}
               </Typography>
             </Box>
             <Divider />
@@ -1695,10 +1703,11 @@ export const SchedulingCalendarPage: React.FC = () => {
                     {formatDateTime(ev.start, timezone)} ({ev.durationMins || 60}m)
                     {ev.meetingPlatform ? ` · ${ev.meetingPlatform}` : ''}
                   </Typography>
-                  {ev.swapRequest && (
+                  {isEvaluator && ev.swapRequest && (
                     <Chip size="small" color="warning" variant="outlined" label={`Swap: ${ev.swapRequest.status}`} sx={{ mt: 0.75 }} />
                   )}
-                  {ev.interviewId &&
+                  {isEvaluator &&
+                    ev.interviewId &&
                     !['Completed', 'Cancelled'].includes(ev.status) &&
                     ev.swapRequest?.status !== 'Pending Admin Review' && (
                       <Box sx={{ mt: 1 }}>
@@ -1816,7 +1825,11 @@ export const SchedulingCalendarPage: React.FC = () => {
                   <Alert severity="info" sx={{ mb: 1.5 }}>
                     Platform: <strong>{selectedEvent.meetingPlatform}</strong>
                     <br />
-                    Link: {selectedEvent.meetingLink || 'Not configured — enter manual link in Interview Management'}
+                    Link:{' '}
+                    {selectedEvent.meetingLink ||
+                      (isEvaluatorAdmin
+                        ? 'Not configured — enter manual link in My Evaluations'
+                        : 'Not configured — enter manual link in Interview Management')}
                   </Alert>
                 )}
 
@@ -1824,7 +1837,9 @@ export const SchedulingCalendarPage: React.FC = () => {
                   <>
                     <Divider sx={{ my: 2 }} />
                     <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25 }}>
-                      Reschedule Interview (with automatic buffer re-check)
+                      {isEvaluatorAdmin
+                        ? 'Reschedule Evaluation (with automatic buffer re-check)'
+                        : 'Reschedule Interview (with automatic buffer re-check)'}
                     </Typography>
                     <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
                       <TextField label="Date" type="date" size="small" slotProps={{ inputLabel: { shrink: true } }} value={newDate} onChange={(e) => setNewDate(e.target.value)} />
@@ -1860,7 +1875,7 @@ export const SchedulingCalendarPage: React.FC = () => {
                       navigate(targetPath);
                     }}
                   >
-                    Open Interview Workspace
+                    {isEvaluatorAdmin ? 'Open Evaluation Workspace' : 'Open Interview Workspace'}
                   </Button>
                 )}
                 {isAdmin && selectedEvent.interviewId && !rescheduleMode && (
@@ -1879,7 +1894,7 @@ export const SchedulingCalendarPage: React.FC = () => {
         )}
       </Dialog>
 
-      {isEvaluator && (
+      {useEvaluatorCalendarChrome && (
         <>
           <Dialog open={blockDialogOpen} onClose={() => setBlockDialogOpen(false)} maxWidth="sm" fullWidth>
             <form onSubmit={handleSaveBlockTime}>
@@ -2020,61 +2035,63 @@ export const SchedulingCalendarPage: React.FC = () => {
             </form>
           </Dialog>
 
-          <Dialog open={swapDialogOpen} onClose={() => setSwapDialogOpen(false)} maxWidth="xs" fullWidth>
-            <form onSubmit={handleSubmitCalendarSwap}>
-              <DialogTitle sx={{ fontWeight: 700 }}>Request Evaluator Swap</DialogTitle>
-              <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
-                <Alert severity="info">
-                  Send a swap request to the Tech Evaluator Admin for an allotted interview.
-                </Alert>
-                <TextField
-                  select
-                  required
-                  label="Select Allotted Interview"
-                  value={swapInterviewId}
-                  onChange={(e) => setSwapInterviewId(e.target.value)}
-                >
-                  {swappableInterviews.map((ev) => (
-                    <MenuItem key={ev.id} value={ev.interviewId || ''}>
-                      {ev.candidateName || ev.title} · {ev.clientName} ({formatDateTime(ev.start, timezone)})
-                    </MenuItem>
-                  ))}
-                </TextField>
-                <TextField
-                  select
-                  label="Preferred Available Evaluator (Optional)"
-                  value={swapPreferredEvaluatorId}
-                  onChange={(e) => setSwapPreferredEvaluatorId(e.target.value)}
-                >
-                  <MenuItem value="">Let Admin choose best match</MenuItem>
-                  {swapCandidateEvaluators.map((ev) => (
-                    <MenuItem key={ev.id} value={ev.id}>
-                      {ev.name} ({ev.skillsets.slice(0, 2).map((s) => s.skillName).join(', ')})
-                    </MenuItem>
-                  ))}
-                </TextField>
-                <TextField
-                  label="Reason for Swap"
-                  multiline
-                  minRows={3}
-                  required
-                  placeholder="Explain scheduling conflict or domain mismatch..."
-                  value={swapReason}
-                  onChange={(e) => setSwapReason(e.target.value)}
-                />
-              </DialogContent>
-              <DialogActions sx={{ px: 3, pb: 2.5 }}>
-                <Button onClick={() => setSwapDialogOpen(false)}>Cancel</Button>
-                <Button
-                  type="submit"
-                  variant="contained"
-                  disabled={swapSubmitting || !swapInterviewId || !swapReason.trim()}
-                >
-                  {swapSubmitting ? 'Submitting...' : 'Submit Swap Request'}
-                </Button>
-              </DialogActions>
-            </form>
-          </Dialog>
+          {isEvaluator && (
+            <Dialog open={swapDialogOpen} onClose={() => setSwapDialogOpen(false)} maxWidth="xs" fullWidth>
+              <form onSubmit={handleSubmitCalendarSwap}>
+                <DialogTitle sx={{ fontWeight: 700 }}>Request Evaluator Swap</DialogTitle>
+                <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+                  <Alert severity="info">
+                    Send a swap request to the Tech Evaluator Admin for an allotted interview.
+                  </Alert>
+                  <TextField
+                    select
+                    required
+                    label="Select Allotted Interview"
+                    value={swapInterviewId}
+                    onChange={(e) => setSwapInterviewId(e.target.value)}
+                  >
+                    {swappableInterviews.map((ev) => (
+                      <MenuItem key={ev.id} value={ev.interviewId || ''}>
+                        {ev.candidateName || ev.title} · {ev.clientName} ({formatDateTime(ev.start, timezone)})
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  <TextField
+                    select
+                    label="Preferred Available Evaluator (Optional)"
+                    value={swapPreferredEvaluatorId}
+                    onChange={(e) => setSwapPreferredEvaluatorId(e.target.value)}
+                  >
+                    <MenuItem value="">Let Admin choose best match</MenuItem>
+                    {swapCandidateEvaluators.map((ev) => (
+                      <MenuItem key={ev.id} value={ev.id}>
+                        {ev.name} ({ev.skillsets.slice(0, 2).map((s) => s.skillName).join(', ')})
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  <TextField
+                    label="Reason for Swap"
+                    multiline
+                    minRows={3}
+                    required
+                    placeholder="Explain scheduling conflict or domain mismatch..."
+                    value={swapReason}
+                    onChange={(e) => setSwapReason(e.target.value)}
+                  />
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                  <Button onClick={() => setSwapDialogOpen(false)}>Cancel</Button>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={swapSubmitting || !swapInterviewId || !swapReason.trim()}
+                  >
+                    {swapSubmitting ? 'Submitting...' : 'Submit Swap Request'}
+                  </Button>
+                </DialogActions>
+              </form>
+            </Dialog>
+          )}
         </>
       )}
     </PageTransition>

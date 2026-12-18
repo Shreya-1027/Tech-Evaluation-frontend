@@ -162,7 +162,7 @@ export const TeAdminSlotEditorPopover: React.FC<Props> = ({
           <TextField
             select
             size="small"
-            label="Interview duration"
+            label="Evaluation duration"
             value={useCustomDuration ? 'custom' : String(durationMins)}
             onChange={(event) => {
               const value = event.target.value;

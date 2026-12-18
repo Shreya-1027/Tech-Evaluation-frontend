@@ -39,6 +39,7 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 import SearchIcon from '@mui/icons-material/Search';
+import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../context/ToastContext';
@@ -321,13 +322,15 @@ export const EvaluatorsPage: React.FC = () => {
   // Filter evaluators
   const filtered = useMemo(
     () =>
-      evaluators.filter(
-        (ev) =>
-          (statusFilter === 'All' || ev.availabilityStatus === statusFilter) &&
-          (!appliedFromDate || !ev.createdAt || ev.createdAt.slice(0, 10) >= appliedFromDate) &&
-          (!appliedToDate || !ev.createdAt || ev.createdAt.slice(0, 10) <= appliedToDate)
-      ),
-    [evaluators, statusFilter, appliedFromDate, appliedToDate]
+      evaluators.filter((ev) => {
+        if (statusFilter !== 'All' && ev.availabilityStatus !== statusFilter) return false;
+        // TE Admin: Joining / Creation Date filter removed from UI — do not date-filter.
+        if (isEvaluatorAdmin) return true;
+        if (appliedFromDate && ev.createdAt && ev.createdAt.slice(0, 10) < appliedFromDate) return false;
+        if (appliedToDate && ev.createdAt && ev.createdAt.slice(0, 10) > appliedToDate) return false;
+        return true;
+      }),
+    [evaluators, statusFilter, appliedFromDate, appliedToDate, isEvaluatorAdmin]
   );
 
   const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
@@ -1174,17 +1177,6 @@ export const EvaluatorsPage: React.FC = () => {
       >
         <Box sx={{ minWidth: 0 }}>
           <Typography
-            variant="overline"
-            sx={{
-              color: 'var(--color-success-text)',
-              fontWeight: 700,
-              letterSpacing: '0.08em',
-              fontSize: '0.68rem',
-            }}
-          >
-            Evaluator Operations
-          </Typography>
-          <Typography
             variant="h4"
             sx={{
               fontWeight: 800,
@@ -1277,21 +1269,48 @@ export const EvaluatorsPage: React.FC = () => {
               })}
             </Box>
           </Box>
-          <DateRangeFilter
-            label="Joining / Creation Date"
-            autoApply={isEvaluatorAdmin}
-            hideActionButtons={isEvaluatorAdmin}
-            appliedFrom={appliedFromDate}
-            appliedTo={appliedToDate}
-            onApply={(from, to) => {
-              setAppliedFromDate(from);
-              setAppliedToDate(to);
-            }}
-            onClear={() => {
-              setAppliedFromDate('');
-              setAppliedToDate('');
-            }}
-          />
+          {!isEvaluatorAdmin && (
+            <DateRangeFilter
+              label="Joining / Creation Date"
+              appliedFrom={appliedFromDate}
+              appliedTo={appliedToDate}
+              onApply={(from, to) => {
+                setAppliedFromDate(from);
+                setAppliedToDate(to);
+              }}
+              onClear={() => {
+                setAppliedFromDate('');
+                setAppliedToDate('');
+              }}
+            />
+          )}
+          {isEvaluatorAdmin && (
+            <Tooltip title="Reset filters">
+              <IconButton
+                size="small"
+                aria-label="Reset filters"
+                onClick={() => {
+                  setStatusFilter('All');
+                  setDirectoryQuery('');
+                }}
+                sx={{
+                  border: '1px solid var(--color-border-subtle)',
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--color-bg-card)',
+                  color: 'var(--color-text-secondary)',
+                  width: 34,
+                  height: 34,
+                  alignSelf: 'flex-end',
+                  '&:hover': {
+                    backgroundColor: 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))',
+                    color: 'var(--color-primary)',
+                  },
+                }}
+              >
+                <SyncOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
         </Box>
       </Paper>
 

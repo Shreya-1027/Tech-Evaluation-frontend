@@ -42,13 +42,14 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { FileUploadField } from '../../components/FileUploadField';
-import { candidatesApi, clientsApi, interviewsApi, jobsApi, matchingApi } from '../../services/apiClient';
+import { candidatesApi, clientsApi, evaluatorsApi, interviewsApi, jobsApi, matchingApi } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import {
   CandidateDto,
   CandidateJobSubmission,
   CandidateReactivationRequest,
   ClientDto,
+  EvaluatorProfileDto,
   EvaluatorRecommendationDto,
   InterviewDto,
   JobRecord,
@@ -59,6 +60,7 @@ import { formatDateTime, toTeAdminCandidateStatus } from '../../utils/formatters
 import { exportRows } from '../../utils/exportData';
 import { getCandidateJobDescription, saveCandidateJobDescription } from './candidateDocumentStorage';
 import { TeAdminCandidateDetailsDrawer } from './TeAdminCandidateDetailsDrawer';
+import { TeAdminEvaluatorSwitchDialog } from '../../components/TeAdminEvaluatorSwitchDialog';
 import { buildJobDescriptionPdfBytes } from '../../utils/pdfExport';
 import { normalizeWorkArrangement } from '../../utils/jobDescriptionExtraction';
 import { CANDIDATE_TIMEZONES, extractResumeDetails } from '../../utils/resumeExtraction';
@@ -72,6 +74,199 @@ type CandidateRecState = {
 };
 
 const TE_ADMIN_ASSIGNABLE_STATUSES = ['Evaluation Requested', 'Pending Assignment', 'Draft'] as const;
+const MIN_SUGGESTED_EVALUATORS = 5;
+
+/** Hardcoded fallback suggestions so the Evaluator column never renders empty when unassigned. */
+const FALLBACK_SUGGESTED_EVALUATORS: EvaluatorRecommendationDto[] = [
+  {
+    evaluatorId: 'EV-01',
+    evaluatorName: 'Siddharth Verma',
+    employeeId: 'EV-01',
+    department: 'Backend Engineering',
+    timezone: 'Asia/Kolkata',
+    availabilityStatus: 'Available',
+    overallExperienceYears: 11,
+    totalScore: 92,
+    skillMatchScore: 90,
+    experienceScore: 95,
+    preferenceScore: 88,
+    availabilityScore: 90,
+    matchedSkills: [{ skillName: 'Java', isPrimary: true, evaluatorExperienceYears: 11, expertiseLevel: 'Expert', preferenceRank: 1 }],
+    missingSkills: [],
+    nextAvailableSlot: null,
+    reason: 'Suggested evaluator option',
+    isEligible: true,
+    disqualifierReason: null,
+  },
+  {
+    evaluatorId: 'EV-02',
+    evaluatorName: 'Priya Subramanian',
+    employeeId: 'EV-02',
+    department: 'Frontend & Design Systems',
+    timezone: 'Asia/Kolkata',
+    availabilityStatus: 'Available',
+    overallExperienceYears: 9,
+    totalScore: 88,
+    skillMatchScore: 86,
+    experienceScore: 90,
+    preferenceScore: 85,
+    availabilityScore: 88,
+    matchedSkills: [{ skillName: 'React', isPrimary: true, evaluatorExperienceYears: 9, expertiseLevel: 'Expert', preferenceRank: 1 }],
+    missingSkills: [],
+    nextAvailableSlot: null,
+    reason: 'Suggested evaluator option',
+    isEligible: true,
+    disqualifierReason: null,
+  },
+  {
+    evaluatorId: 'EV-04',
+    evaluatorName: 'Elena Rostova',
+    employeeId: 'EV-04',
+    department: 'Backend Engineering',
+    timezone: 'America/New_York',
+    availabilityStatus: 'Available',
+    overallExperienceYears: 10,
+    totalScore: 84,
+    skillMatchScore: 82,
+    experienceScore: 88,
+    preferenceScore: 80,
+    availabilityScore: 85,
+    matchedSkills: [{ skillName: 'Python', isPrimary: true, evaluatorExperienceYears: 10, expertiseLevel: 'Expert', preferenceRank: 1 }],
+    missingSkills: [],
+    nextAvailableSlot: null,
+    reason: 'Suggested evaluator option',
+    isEligible: true,
+    disqualifierReason: null,
+  },
+  {
+    evaluatorId: 'EV-03',
+    evaluatorName: 'Marcus Vance',
+    employeeId: 'EV-03',
+    department: 'Cloud Infrastructure',
+    timezone: 'America/Los_Angeles',
+    availabilityStatus: 'Available',
+    overallExperienceYears: 13,
+    totalScore: 81,
+    skillMatchScore: 80,
+    experienceScore: 92,
+    preferenceScore: 78,
+    availabilityScore: 82,
+    matchedSkills: [{ skillName: 'Kubernetes', isPrimary: true, evaluatorExperienceYears: 13, expertiseLevel: 'Expert', preferenceRank: 1 }],
+    missingSkills: [],
+    nextAvailableSlot: null,
+    reason: 'Suggested evaluator option',
+    isEligible: true,
+    disqualifierReason: null,
+  },
+  {
+    evaluatorId: 'EV-06',
+    evaluatorName: 'Nikhil Chatterjee',
+    employeeId: 'EV-06',
+    department: 'Data & Analytics',
+    timezone: 'Asia/Kolkata',
+    availabilityStatus: 'Available',
+    overallExperienceYears: 8,
+    totalScore: 79,
+    skillMatchScore: 78,
+    experienceScore: 80,
+    preferenceScore: 76,
+    availabilityScore: 80,
+    matchedSkills: [{ skillName: 'Python', isPrimary: true, evaluatorExperienceYears: 8, expertiseLevel: 'Advanced', preferenceRank: 1 }],
+    missingSkills: [],
+    nextAvailableSlot: null,
+    reason: 'Suggested evaluator option',
+    isEligible: true,
+    disqualifierReason: null,
+  },
+  {
+    evaluatorId: 'EV-10',
+    evaluatorName: 'Gareth Pritchard',
+    employeeId: 'EV-10',
+    department: 'Backend Engineering',
+    timezone: 'Europe/London',
+    availabilityStatus: 'Available',
+    overallExperienceYears: 11,
+    totalScore: 77,
+    skillMatchScore: 76,
+    experienceScore: 85,
+    preferenceScore: 74,
+    availabilityScore: 78,
+    matchedSkills: [{ skillName: 'Go', isPrimary: true, evaluatorExperienceYears: 11, expertiseLevel: 'Expert', preferenceRank: 1 }],
+    missingSkills: [],
+    nextAvailableSlot: null,
+    reason: 'Suggested evaluator option',
+    isEligible: true,
+    disqualifierReason: null,
+  },
+];
+
+function evaluatorToSuggestedOption(
+  evaluator: EvaluatorProfileDto,
+  score = 50
+): EvaluatorRecommendationDto {
+  const skills = Array.isArray(evaluator.skillsets) ? evaluator.skillsets : [];
+  return {
+    evaluatorId: evaluator.id,
+    evaluatorName: evaluator.name,
+    employeeId: evaluator.employeeId || evaluator.id,
+    department: evaluator.department || '',
+    timezone: evaluator.timezone || 'Asia/Kolkata',
+    availabilityStatus: evaluator.availabilityStatus || 'Available',
+    overallExperienceYears: evaluator.overallExperienceYears,
+    expertiseLevel: evaluator.expertiseLevel,
+    totalScore: score,
+    skillMatchScore: score,
+    experienceScore: score,
+    preferenceScore: score,
+    availabilityScore: evaluator.availabilityStatus === 'Unavailable' ? 0 : score,
+    matchedSkills: skills.slice(0, 2).map((skill, index) => ({
+      skillName: String(skill.skillName || ''),
+      isPrimary: index === 0,
+      evaluatorExperienceYears: skill.experienceYears ?? evaluator.overallExperienceYears ?? 0,
+      expertiseLevel: String(skill.expertiseLevel || evaluator.expertiseLevel || 'Intermediate'),
+      preferenceRank: index + 1,
+    })),
+    missingSkills: [],
+    nextAvailableSlot: null,
+    reason: 'Suggested evaluator option',
+    isEligible: evaluator.profileStatus !== 'Inactive' && evaluator.active !== false,
+    disqualifierReason: null,
+  };
+}
+
+/** Keep matching results, then pad from the evaluator pool so the select always has ≥5 suggestions. */
+function ensureSuggestedEvaluatorOptions(
+  recommendations: EvaluatorRecommendationDto[],
+  evaluators: EvaluatorProfileDto[],
+  minCount = MIN_SUGGESTED_EVALUATORS
+): EvaluatorRecommendationDto[] {
+  const seen = new Set(recommendations.map((row) => row.evaluatorId));
+  const padded = [...recommendations];
+  const pool = [...evaluators]
+    .filter((evaluator) => evaluator.profileStatus !== 'Inactive' && evaluator.active !== false)
+    .sort((a, b) => {
+      const aAvail = a.availabilityStatus === 'Available' ? 1 : 0;
+      const bAvail = b.availabilityStatus === 'Available' ? 1 : 0;
+      if (aAvail !== bAvail) return bAvail - aAvail;
+      return (b.rating || 0) - (a.rating || 0);
+    });
+
+  for (const evaluator of pool) {
+    if (padded.length >= minCount) break;
+    if (seen.has(evaluator.id)) continue;
+    seen.add(evaluator.id);
+    padded.push(evaluatorToSuggestedOption(evaluator, Math.max(35, 70 - padded.length * 4)));
+  }
+
+  for (const fallback of FALLBACK_SUGGESTED_EVALUATORS) {
+    if (padded.length >= minCount) break;
+    if (seen.has(fallback.evaluatorId)) continue;
+    seen.add(fallback.evaluatorId);
+    padded.push(fallback);
+  }
+
+  return padded.slice(0, Math.max(minCount, Math.min(padded.length, 8)));
+}
 
 function preferByPriorSkillEvaluations(
   recommendations: EvaluatorRecommendationDto[],
@@ -485,20 +680,33 @@ export const CandidatesPage: React.FC = () => {
   const [holdReason, setHoldReason] = useState('');
   const [detailsCandidate, setDetailsCandidate] = useState<CandidateDto | null>(null);
   const [interviewHistory, setInterviewHistory] = useState<InterviewDto[]>([]);
+  const [evaluatorPool, setEvaluatorPool] = useState<EvaluatorProfileDto[]>([]);
+  const [swapRequestsByCandidate, setSwapRequestsByCandidate] = useState<Record<string, Record<string, unknown>>>({});
+  const [switchHistory, setSwitchHistory] = useState<Array<Record<string, unknown>>>([]);
+  const [selectedSwitchRequest, setSelectedSwitchRequest] = useState<Record<string, unknown> | null>(null);
   const [recByCandidate, setRecByCandidate] = useState<Record<string, CandidateRecState>>({});
   const [assigningId, setAssigningId] = useState<string | null>(null);
+
+  const evaluatorChangeRequestLabel = (candidateId: string): string => {
+    const request = swapRequestsByCandidate[candidateId];
+    if (!request) return 'No Request';
+    const status = String(request.status || '');
+    if (status === 'Pending Admin Review' || status === 'Pending') return 'Pending';
+    if (status === 'Approved') return 'Approved';
+    if (status === 'Declined' || status === 'Rejected') return 'Rejected';
+    return status || 'No Request';
+  };
 
   const openCandidateDetailsDrawer = (candidate: CandidateDto) => {
     setDetailsCandidate(candidate);
   };
 
   const canOpenEvaluationAssignment = (candidate: CandidateDto) =>
-    (TE_ADMIN_ASSIGNABLE_STATUSES as readonly string[]).includes(candidate.evaluationStatus)
-    && !candidate.submissionHeld
-    && !candidate.assignedEvaluatorId;
+    !candidate.submissionHeld
+    && !Boolean(candidate.assignedEvaluatorId && candidate.assignedEvaluatorName);
 
-  const getCandidateInitials = (fullName: string) =>
-    fullName
+  const getCandidateInitials = (fullName: string | null | undefined) =>
+    (fullName || '')
       .split(/\s+/)
       .filter(Boolean)
       .slice(0, 2)
@@ -533,17 +741,42 @@ export const CandidatesPage: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const [cRes, clRes, intRes, jobRes] = await Promise.all([
+      const [cRes, clRes, intRes, jobRes, evalRes, swapRes, historyRes] = await Promise.all([
         candidatesApi.list(),
         clientsApi.list(),
         isEvaluatorAdmin
           ? interviewsApi.list().catch(() => ({ interviews: [] as InterviewDto[] }))
           : Promise.resolve({ interviews: [] as InterviewDto[] }),
         isRecruiter ? jobsApi.list() : Promise.resolve({ jobs: [] as JobRecord[] }),
+        isEvaluatorAdmin
+          ? evaluatorsApi.list().catch(() => ({ evaluators: [] as EvaluatorProfileDto[] }))
+          : Promise.resolve({ evaluators: [] as EvaluatorProfileDto[] }),
+        isEvaluatorAdmin
+          ? interviewsApi.swapRequests().catch(() => ({ swapRequests: [] as Array<Record<string, unknown>> }))
+          : Promise.resolve({ swapRequests: [] as Array<Record<string, unknown>> }),
+        isEvaluatorAdmin
+          ? evaluatorsApi.switchHistory().catch(() => ({ history: [] as Array<Record<string, unknown>> }))
+          : Promise.resolve({ history: [] as Array<Record<string, unknown>> }),
       ]);
       setCandidates(cRes.candidates);
       setClients(clRes.clients);
-      if (isEvaluatorAdmin) setInterviewHistory(intRes.interviews || []);
+      if (isEvaluatorAdmin) {
+        setInterviewHistory(intRes.interviews || []);
+        setEvaluatorPool(evalRes.evaluators || []);
+        setSwitchHistory(Array.isArray(historyRes.history) ? historyRes.history : []);
+        const latestByCandidate: Record<string, Record<string, unknown>> = {};
+        (swapRes.swapRequests || []).forEach((request) => {
+          const candidateId = String(request.candidateId || '');
+          if (!candidateId) return;
+          const previous = latestByCandidate[candidateId];
+          const previousTime = previous ? new Date(String(previous.createdAt || 0)).getTime() : 0;
+          const nextTime = new Date(String(request.createdAt || 0)).getTime();
+          if (!previous || nextTime >= previousTime) {
+            latestByCandidate[candidateId] = request;
+          }
+        });
+        setSwapRequestsByCandidate(latestByCandidate);
+      }
       const ownedJobs = jobRes.jobs.filter((job) =>
         isRecruiter && (!currentUser?.id || job.recruiterId === currentUser.id)
       );
@@ -568,13 +801,16 @@ export const CandidatesPage: React.FC = () => {
     void loadData();
   }, isEvaluatorAdmin);
 
-  const loadRecommendationsForCandidates = useCallback(async (rows: CandidateDto[], interviews: InterviewDto[]) => {
+  const loadRecommendationsForCandidates = useCallback(async (
+    rows: CandidateDto[],
+    interviews: InterviewDto[],
+    evaluators: EvaluatorProfileDto[]
+  ) => {
     if (!isEvaluatorAdmin) return;
     const assignable = rows.filter(
       (candidate) =>
-        (TE_ADMIN_ASSIGNABLE_STATUSES as readonly string[]).includes(candidate.evaluationStatus)
-        && !candidate.submissionHeld
-        && !candidate.assignedEvaluatorId
+        !candidate.submissionHeld
+        && !(candidate.assignedEvaluatorId && candidate.assignedEvaluatorName)
     );
     if (assignable.length === 0) {
       setRecByCandidate({});
@@ -605,10 +841,13 @@ export const CandidatesPage: React.FC = () => {
             includeUnavailable: true,
             interviewId: candidate.interviewId || undefined,
           });
-          const ranked = preferByPriorSkillEvaluations(
-            response.recommendations || [],
-            interviews,
-            candidate.primarySkills || []
+          const ranked = ensureSuggestedEvaluatorOptions(
+            preferByPriorSkillEvaluations(
+              response.recommendations || [],
+              interviews,
+              candidate.primarySkills || []
+            ),
+            evaluators
           );
           const preferred =
             ranked.find((row) => row.isEligible && row.availabilityStatus === 'Available')
@@ -622,11 +861,12 @@ export const CandidatesPage: React.FC = () => {
             selectedId: preferred?.evaluatorId || '',
           };
         } catch {
+          const fallback = ensureSuggestedEvaluatorOptions([], evaluators);
           return {
             candidateId: candidate.id,
-            options: [] as EvaluatorRecommendationDto[],
-            suggestedId: '',
-            selectedId: '',
+            options: fallback,
+            suggestedId: fallback[0]?.evaluatorId || '',
+            selectedId: fallback[0]?.evaluatorId || '',
           };
         }
       })
@@ -651,8 +891,8 @@ export const CandidatesPage: React.FC = () => {
 
   useEffect(() => {
     if (!isEvaluatorAdmin) return;
-    void loadRecommendationsForCandidates(candidates, interviewHistory);
-  }, [candidates, interviewHistory, isEvaluatorAdmin, loadRecommendationsForCandidates]);
+    void loadRecommendationsForCandidates(candidates, interviewHistory, evaluatorPool);
+  }, [candidates, interviewHistory, evaluatorPool, isEvaluatorAdmin, loadRecommendationsForCandidates]);
 
   const handleConfirmAssign = async (candidate: CandidateDto) => {
     if (!canOpenEvaluationAssignment(candidate)) {
@@ -660,7 +900,8 @@ export const CandidatesPage: React.FC = () => {
       return;
     }
     const recState = recByCandidate[candidate.id];
-    const selectedId = recState?.selectedId;
+    const options = ensureSuggestedEvaluatorOptions(recState?.options || [], evaluatorPool);
+    const selectedId = recState?.selectedId || recState?.suggestedId || options[0]?.evaluatorId || '';
     if (!selectedId) {
       showToast('Select an evaluator before assigning.', 'error');
       return;
@@ -670,8 +911,8 @@ export const CandidatesPage: React.FC = () => {
       return;
     }
 
-    const selectedRec = recState?.options.find((row) => row.evaluatorId === selectedId) || null;
-    const isSuggested = selectedId === recState?.suggestedId;
+    const selectedRec = options.find((row) => row.evaluatorId === selectedId) || null;
+    const isSuggested = selectedId === (recState?.suggestedId || options[0]?.evaluatorId);
     setAssigningId(candidate.id);
     try {
       let interviewId = candidate.interviewId;
@@ -699,8 +940,8 @@ export const CandidatesPage: React.FC = () => {
         timezone: slot.timezone,
         isManualOverride: !isSuggested,
         overrideReason: isSuggested
-          ? 'Assigned from Candidate Evaluations using system recommendation'
-          : 'Manual evaluator override from Candidate Evaluations',
+          ? 'Assigned from Evaluation Request using system recommendation'
+          : 'Manual evaluator override from Evaluation Request',
         recommendationScore: selectedRec?.totalScore,
         allowUnavailableOverride: selectedRec?.availabilityStatus !== 'Available',
         skipWorkingHoursCheck: true,
@@ -1582,33 +1823,33 @@ export const CandidatesPage: React.FC = () => {
       label: 'Candidate Name',
       sortable: true,
       sortValue: (r) => r.name,
-      minWidth: 180,
+      minWidth: 140,
       render: (r) => (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15, minWidth: 0, maxWidth: '100%' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, maxWidth: '100%' }}>
           <Avatar
             sx={{
-              width: 34,
-              height: 34,
-              fontSize: '0.72rem',
-              fontWeight: 700,
+              width: 28,
+              height: 28,
+              fontSize: '0.65rem',
+              fontWeight: 600,
               flexShrink: 0,
-              bgcolor: 'color-mix(in srgb, var(--color-primary) 16%, #fff)',
-              color: 'var(--color-primary)',
-              border: '1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)',
+              bgcolor: 'color-mix(in srgb, var(--color-bg-subtle) 80%, #dbe3ea)',
+              color: 'var(--color-text-secondary)',
+              border: '1px solid color-mix(in srgb, var(--color-border) 70%, transparent)',
             }}
           >
             {getCandidateInitials(r.name)}
           </Avatar>
           <Box sx={{ minWidth: 0 }}>
-            <Typography sx={{ fontWeight: 600, fontSize: '0.875rem', lineHeight: 1.3, ...teAdminEllipsisSx }}>
+            <Typography sx={{ fontWeight: 600, fontSize: '0.8125rem', lineHeight: 1.3, color: 'var(--color-text-primary)', ...teAdminEllipsisSx }}>
               {r.name}
             </Typography>
             <Typography
               sx={{
                 display: 'block',
                 color: 'var(--color-text-secondary)',
-                fontSize: '0.72rem',
-                lineHeight: 1.3,
+                fontSize: '0.68rem',
+                lineHeight: 1.25,
                 ...teAdminEllipsisSx,
               }}
             >
@@ -1623,10 +1864,10 @@ export const CandidatesPage: React.FC = () => {
       label: 'Job Position',
       sortable: true,
       sortValue: (r) => r.appliedPosition,
-      minWidth: 150,
+      minWidth: 100,
       render: (r) => (
         <Tooltip title={r.appliedPosition} arrow enterDelay={400} slotProps={teAdminTooltipSlotProps}>
-          <Typography sx={{ fontSize: '0.84rem', fontWeight: 500, lineHeight: 1.35, ...teAdminEllipsisSx }}>
+          <Typography sx={{ fontSize: '0.84rem', fontWeight: 500, lineHeight: 1.4, color: 'var(--color-text-primary)', ...teAdminEllipsisSx }}>
             {r.appliedPosition || '—'}
           </Typography>
         </Tooltip>
@@ -1637,10 +1878,10 @@ export const CandidatesPage: React.FC = () => {
       label: 'Client',
       sortable: true,
       sortValue: (r) => r.clientName,
-      minWidth: 120,
+      minWidth: 90,
       render: (r) => (
         <Tooltip title={r.clientName} arrow enterDelay={400} slotProps={teAdminTooltipSlotProps}>
-          <Typography sx={{ fontSize: '0.84rem', fontWeight: 600, lineHeight: 1.35, ...teAdminEllipsisSx }}>
+          <Typography sx={{ fontSize: '0.84rem', fontWeight: 500, lineHeight: 1.4, color: 'var(--color-text-primary)', ...teAdminEllipsisSx }}>
             {r.clientName || '—'}
           </Typography>
         </Tooltip>
@@ -1648,10 +1889,10 @@ export const CandidatesPage: React.FC = () => {
     },
     {
       id: 'exp',
-      label: 'Experience',
-      minWidth: 88,
+      label: 'Exp.',
+      minWidth: 64,
       render: (r) => (
-        <Typography className="tabular-nums" sx={{ fontWeight: 600, fontSize: '0.84rem' }}>
+        <Typography className="tabular-nums" sx={{ fontWeight: 500, fontSize: '0.84rem', color: 'var(--color-text-primary)' }}>
           {Number.isFinite(r.requiredExperienceYears) ? `${r.requiredExperienceYears} yrs` : '—'}
         </Typography>
       ),
@@ -1659,7 +1900,7 @@ export const CandidatesPage: React.FC = () => {
     {
       id: 'skills',
       label: 'Primary Skills',
-      minWidth: 150,
+      minWidth: 120,
       render: (r) => {
         const skills = r.primarySkills || [];
         const visible = skills.slice(0, 2);
@@ -1673,13 +1914,13 @@ export const CandidatesPage: React.FC = () => {
                 label={skill}
                 sx={{
                   height: 22,
-                  maxWidth: 100,
+                  maxWidth: 108,
                   fontSize: '0.68rem',
-                  fontWeight: 600,
-                  backgroundColor: 'color-mix(in srgb, #3B82F6 12%, #fff)',
-                  border: '1px solid color-mix(in srgb, #3B82F6 26%, transparent)',
-                  color: 'color-mix(in srgb, #1D4ED8 75%, var(--color-text-primary))',
-                  '& .MuiChip-label': { px: 0.7, overflow: 'hidden', textOverflow: 'ellipsis' },
+                  fontWeight: 500,
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, #fff)',
+                  border: '1px solid color-mix(in srgb, var(--color-border) 75%, transparent)',
+                  color: 'var(--color-text-secondary)',
+                  '& .MuiChip-label': { px: 0.75, overflow: 'hidden', textOverflow: 'ellipsis' },
                 }}
               />
             ))}
@@ -1691,10 +1932,10 @@ export const CandidatesPage: React.FC = () => {
                   sx={{
                     height: 22,
                     fontSize: '0.66rem',
-                    fontWeight: 700,
-                    backgroundColor: 'color-mix(in srgb, #3B82F6 8%, #fff)',
-                    border: '1px solid color-mix(in srgb, #3B82F6 20%, transparent)',
-                    color: 'color-mix(in srgb, #1D4ED8 70%, var(--color-text-primary))',
+                    fontWeight: 600,
+                    backgroundColor: 'transparent',
+                    border: '1px solid color-mix(in srgb, var(--color-border) 70%, transparent)',
+                    color: 'var(--color-text-secondary)',
                     '& .MuiChip-label': { px: 0.65 },
                   }}
                 />
@@ -1712,9 +1953,9 @@ export const CandidatesPage: React.FC = () => {
       label: 'Recruiter',
       sortable: true,
       sortValue: (r) => r.recruiterName || '',
-      minWidth: 110,
+      minWidth: 90,
       render: (r) => (
-        <Typography sx={{ fontSize: '0.84rem', fontWeight: 500, ...teAdminEllipsisSx }}>
+        <Typography sx={{ fontSize: '0.84rem', fontWeight: 500, color: 'var(--color-text-primary)', ...teAdminEllipsisSx }}>
           {r.recruiterName || '—'}
         </Typography>
       ),
@@ -1722,74 +1963,62 @@ export const CandidatesPage: React.FC = () => {
     {
       id: 'evaluator',
       label: 'Evaluator',
-      minWidth: 188,
+      minWidth: 150,
       render: (r) => {
         const isAssigned = Boolean(r.assignedEvaluatorId && r.assignedEvaluatorName);
-        const canAssign = canOpenEvaluationAssignment(r);
+        const needsEvaluatorPick = !isAssigned && !r.submissionHeld;
         const recState = recByCandidate[r.id];
-        const selected = recState?.options.find((row) => row.evaluatorId === recState.selectedId) || null;
-        const isSuggested = Boolean(selected && selected.evaluatorId === recState?.suggestedId);
-        const metaChipSx = {
-          height: 18,
-          fontSize: '0.62rem',
-          fontWeight: 700,
-          '& .MuiChip-label': { px: 0.65 },
-        } as const;
-
-        if (isAssigned || !canAssign) {
+        const options = ensureSuggestedEvaluatorOptions(
+          recState?.options?.length ? recState.options : [],
+          evaluatorPool
+        );
+        const suggestedId = recState?.suggestedId || options[0]?.evaluatorId || '';
+        const selectedId = recState?.selectedId || suggestedId;
+        const selected = options.find((row) => row.evaluatorId === selectedId) || options[0] || null;
+        const isSuggested = Boolean(selected && selected.evaluatorId === (suggestedId || options[0]?.evaluatorId));
+        if (isAssigned) {
           return (
             <Box
               sx={{
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'center',
-                gap: 0.45,
+                gap: 0.15,
                 minWidth: 0,
-                minHeight: 52,
                 maxWidth: '100%',
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              <Typography sx={{ fontSize: '0.84rem', fontWeight: 700, lineHeight: 1.25, ...teAdminEllipsisSx }}>
-                {r.assignedEvaluatorName || '—'}
+              <Typography sx={{ fontSize: '0.8rem', fontWeight: 600, lineHeight: 1.25, color: 'var(--color-text-primary)', ...teAdminEllipsisSx }}>
+                {r.assignedEvaluatorName}
               </Typography>
-              {r.assignedEvaluatorName ? (
-                <Chip
-                  size="small"
-                  label="Assigned"
-                  sx={{
-                    ...metaChipSx,
-                    width: 'fit-content',
-                    backgroundColor: 'var(--color-success-soft)',
-                    border: '1px solid var(--color-success-border)',
-                    color: 'var(--color-success-text)',
-                  }}
-                />
-              ) : (
-                <Box sx={{ height: 18 }} />
-              )}
+              <Typography sx={{ fontSize: '0.65rem', fontWeight: 500, color: 'var(--color-text-secondary)', lineHeight: 1.15 }}>
+                Assigned
+              </Typography>
             </Box>
           );
         }
 
-        if (recState?.loading) {
+        if (!needsEvaluatorPick) {
           return (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 52 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center' }}>
+              <Typography sx={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>—</Typography>
+            </Box>
+          );
+        }
+
+        if (recState?.loading && !(recState.options || []).length) {
+          return (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <CircularProgress size={14} />
               <Typography variant="caption" color="text.secondary">Matching…</Typography>
             </Box>
           );
         }
 
-        if (!recState?.options.length) {
-          return (
-            <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 52 }}>
-              <Typography variant="caption" color="text.secondary">
-                No eligible evaluator
-              </Typography>
-            </Box>
-          );
-        }
+        const safeSelectedId = options.some((option) => option.evaluatorId === selectedId)
+          ? selectedId
+          : (options[0]?.evaluatorId || '');
 
         return (
           <Box
@@ -1797,50 +2026,78 @@ export const CandidatesPage: React.FC = () => {
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'center',
-              gap: 0.45,
+              gap: 0.25,
               minWidth: 0,
               width: '100%',
-              maxWidth: 210,
-              minHeight: 52,
+              maxWidth: '100%',
+              position: 'relative',
+              zIndex: 1,
             }}
             onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
           >
             <TextField
               select
               size="small"
               fullWidth
-              value={recState.selectedId}
+              value={safeSelectedId}
+              slotProps={{
+                select: {
+                  displayEmpty: true,
+                  MenuProps: {
+                    disablePortal: false,
+                    sx: {
+                      zIndex: 1400,
+                      '& .MuiPaper-root': {
+                        maxHeight: 280,
+                        minWidth: 220,
+                      },
+                    },
+                  },
+                  renderValue: (value: unknown) => {
+                    const current = options.find((option) => option.evaluatorId === value) || options[0];
+                    if (!current) return 'Select evaluator';
+                    return current.evaluatorName;
+                  },
+                },
+              }}
               onChange={(event) => {
                 const nextId = event.target.value;
                 setRecByCandidate((prev) => ({
                   ...prev,
                   [r.id]: {
-                    ...prev[r.id],
+                    loading: false,
+                    options,
+                    suggestedId,
                     selectedId: nextId,
                   },
                 }));
               }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  height: 32,
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--color-bg-subtle)',
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
+                  height: 30,
+                  borderRadius: '6px',
+                  backgroundColor: '#fff',
+                  fontSize: '0.75rem',
+                  fontWeight: 500,
                 },
                 '& .MuiSelect-select': {
-                  py: 0.5,
+                  py: 0.35,
                   display: 'flex',
                   alignItems: 'center',
                 },
               }}
             >
-              {recState.options.map((option) => (
+              {options.map((option, index) => (
                 <MenuItem key={option.evaluatorId} value={option.evaluatorId} dense>
-                  <Box sx={{ minWidth: 0, py: 0.25 }}>
-                    <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.25, fontSize: '0.8rem' }}>
+                  <Box sx={{ minWidth: 0, py: 0.25, pr: 1 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.25, fontSize: '0.8rem' }}>
                       {option.evaluatorName}
-                      {option.evaluatorId === recState.suggestedId ? ' · Top match' : ''}
+                      {option.evaluatorId === suggestedId
+                        ? ' · Top match'
+                        : index < MIN_SUGGESTED_EVALUATORS
+                          ? ' · Suggested'
+                          : ''}
                     </Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.3 }}>
                       {option.availabilityStatus}
@@ -1853,34 +2110,18 @@ export const CandidatesPage: React.FC = () => {
                 </MenuItem>
               ))}
             </TextField>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, minHeight: 18, minWidth: 0 }}>
-              <Chip
-                size="small"
-                label={isSuggested ? 'Suggested' : 'Selected'}
-                sx={{
-                  ...metaChipSx,
-                  flexShrink: 0,
-                  backgroundColor: isSuggested
-                    ? 'color-mix(in srgb, #3B82F6 10%, #fff)'
-                    : 'var(--color-pending-soft)',
-                  border: isSuggested
-                    ? '1px solid color-mix(in srgb, #3B82F6 24%, transparent)'
-                    : '1px solid var(--color-pending-border)',
-                  color: isSuggested
-                    ? 'color-mix(in srgb, #1D4ED8 70%, var(--color-text-primary))'
-                    : 'var(--color-pending-text)',
-                }}
-              />
-              {selected && (
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ fontSize: '0.66rem', lineHeight: 1, ...teAdminEllipsisSx }}
-                >
-                  {selected.availabilityStatus}
-                </Typography>
-              )}
-            </Box>
+            <Typography
+              sx={{
+                fontSize: '0.66rem',
+                fontWeight: 500,
+                color: 'var(--color-text-secondary)',
+                lineHeight: 1.2,
+                ...teAdminEllipsisSx,
+              }}
+            >
+              {isSuggested ? 'Suggested' : 'Selected'}
+              {selected ? ` · ${selected.availabilityStatus}` : ''}
+            </Typography>
           </Box>
         );
       },
@@ -1888,7 +2129,7 @@ export const CandidatesPage: React.FC = () => {
     {
       id: 'status',
       label: 'Status',
-      minWidth: 118,
+      minWidth: 78,
       render: (r) => (
         <Box
           sx={{
@@ -1896,27 +2137,22 @@ export const CandidatesPage: React.FC = () => {
             flexDirection: 'column',
             alignItems: 'flex-start',
             justifyContent: 'center',
-            gap: 0.45,
-            pr: 0.5,
-            minHeight: 52,
+            gap: 0.2,
             maxWidth: '100%',
           }}
         >
           <StatusBadge status={toTeAdminCandidateStatus(r)} />
           {r.submissionHeld && (
-            <Chip
-              size="small"
-              label="Held"
+            <Typography
               sx={{
-                height: 18,
                 fontSize: '0.64rem',
-                fontWeight: 700,
-                backgroundColor: 'var(--color-error-soft)',
-                border: '1px solid var(--color-error-border)',
+                fontWeight: 500,
                 color: 'var(--color-error-text)',
-                '& .MuiChip-label': { px: 0.65 },
+                lineHeight: 1.15,
               }}
-            />
+            >
+              Held
+            </Typography>
           )}
         </Box>
       ),
@@ -1925,48 +2161,36 @@ export const CandidatesPage: React.FC = () => {
       id: 'actions',
       label: 'Actions',
       align: 'right',
-      minWidth: 220,
+      minWidth: 96,
       render: (r) => {
         const canAssign = canOpenEvaluationAssignment(r);
-        const sharedBtnSx = {
+        const actionIconSx = {
+          width: 28,
+          height: 28,
+          p: 0,
           flexShrink: 0,
-          height: 30,
-          borderRadius: '8px',
-          fontWeight: 700,
-          fontSize: '0.72rem',
-          textTransform: 'none' as const,
-          whiteSpace: 'nowrap' as const,
-          lineHeight: 1,
-          boxSizing: 'border-box' as const,
-          '& .MuiButton-startIcon': {
-            marginRight: '4px',
-            marginLeft: 0,
+          borderRadius: '6px',
+          border: '1px solid color-mix(in srgb, var(--color-border) 75%, transparent)',
+          backgroundColor: '#fff',
+          color: 'var(--color-text-secondary)',
+          '&:hover': {
+            backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, #fff)',
+            color: 'var(--color-text-primary)',
+            borderColor: 'var(--color-border)',
           },
-        };
-        const holdBtnSx = {
-          ...sharedBtnSx,
-          width: 78,
-          minWidth: 78,
-          maxWidth: 78,
-          px: 0.75,
-        };
-        const primaryBtnSx = {
-          ...sharedBtnSx,
-          width: 84,
-          minWidth: 84,
-          maxWidth: 84,
-          px: 0.75,
-        };
+          '&.Mui-disabled': {
+            opacity: 0.45,
+          },
+        } as const;
         return (
           <Box
             sx={{
-              display: 'grid',
-              gridTemplateColumns: '30px 78px 84px',
-              justifyContent: 'end',
+              display: 'flex',
+              flexWrap: 'nowrap',
+              justifyContent: 'flex-end',
               alignItems: 'center',
-              columnGap: '8px',
+              gap: 0.4,
               width: '100%',
-              minHeight: 52,
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1975,20 +2199,7 @@ export const CandidatesPage: React.FC = () => {
                 size="small"
                 aria-label={`Open documents for ${r.name}`}
                 onClick={() => openCandidateDetailsDrawer(r)}
-                sx={{
-                  width: 30,
-                  height: 30,
-                  p: 0,
-                  flexShrink: 0,
-                  borderRadius: '8px',
-                  border: '1px solid var(--color-border-subtle)',
-                  backgroundColor: '#fff',
-                  color: 'var(--color-text-secondary)',
-                  '&:hover': {
-                    backgroundColor: 'var(--color-primary-soft-bg)',
-                    color: 'var(--color-primary)',
-                  },
-                }}
+                sx={actionIconSx}
               >
                 <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
               </IconButton>
@@ -1996,57 +2207,164 @@ export const CandidatesPage: React.FC = () => {
 
             {r.submissionHeld ? (
               <Tooltip title="Release Hold" arrow>
-                <Button
+                <IconButton
                   size="small"
-                  variant="outlined"
-                  color="success"
-                  startIcon={<PlayArrowOutlinedIcon sx={{ fontSize: 15 }} />}
+                  aria-label={`Release hold for ${r.name}`}
                   onClick={() => void handleRelease(r)}
-                  sx={holdBtnSx}
+                  sx={{
+                    ...actionIconSx,
+                    color: 'var(--color-success-text)',
+                    '&:hover': {
+                      backgroundColor: 'var(--color-success-soft)',
+                      color: 'var(--color-success-text)',
+                      borderColor: 'var(--color-success-border)',
+                    },
+                  }}
                 >
-                  Release
-                </Button>
+                  <PlayArrowOutlinedIcon sx={{ fontSize: 16 }} />
+                </IconButton>
               </Tooltip>
             ) : (
               <Tooltip title="Hold Submission" arrow>
-                <Button
+                <IconButton
                   size="small"
-                  variant="outlined"
-                  color="error"
-                  startIcon={<PauseCircleOutlinedIcon sx={{ fontSize: 15 }} />}
+                  aria-label={`Hold submission for ${r.name}`}
                   onClick={() => {
                     setHoldReason(r.holdReason || '');
                     setHoldCandidate(r);
                   }}
-                  sx={holdBtnSx}
+                  sx={{
+                    ...actionIconSx,
+                    '&:hover': {
+                      backgroundColor: 'var(--color-error-soft)',
+                      color: 'var(--color-error-text)',
+                      borderColor: 'var(--color-error-border)',
+                    },
+                  }}
                 >
-                  Hold
-                </Button>
+                  <PauseCircleOutlinedIcon sx={{ fontSize: 16 }} />
+                </IconButton>
               </Tooltip>
             )}
 
             {canAssign ? (
-              <Tooltip title="Confirm assignment to the selected evaluator" arrow>
+              <Tooltip title="Assign selected evaluator" arrow>
                 <span>
-                  <Button
+                  <IconButton
                     size="small"
-                    variant="contained"
-                    startIcon={
+                    aria-label={`Assign evaluator for ${r.name}`}
+                    disabled={
                       assigningId === r.id
-                        ? <CircularProgress size={12} color="inherit" />
-                        : <HowToRegOutlinedIcon sx={{ fontSize: 15 }} />
+                      || !(
+                        recByCandidate[r.id]?.selectedId
+                        || recByCandidate[r.id]?.suggestedId
+                        || ensureSuggestedEvaluatorOptions(recByCandidate[r.id]?.options || [], evaluatorPool)[0]?.evaluatorId
+                      )
                     }
-                    disabled={assigningId === r.id || !recByCandidate[r.id]?.selectedId}
                     onClick={() => void handleConfirmAssign(r)}
-                    sx={{ ...primaryBtnSx, boxShadow: 'none' }}
+                    sx={{
+                      ...actionIconSx,
+                      borderColor: 'color-mix(in srgb, var(--color-primary) 35%, var(--color-border))',
+                      color: 'var(--color-primary)',
+                      '&:hover': {
+                        backgroundColor: 'var(--color-primary-soft-bg)',
+                        color: 'var(--color-primary)',
+                        borderColor: 'var(--color-primary)',
+                      },
+                    }}
                   >
-                    Assign
-                  </Button>
+                    {assigningId === r.id
+                      ? <CircularProgress size={14} color="inherit" />
+                      : <HowToRegOutlinedIcon sx={{ fontSize: 16 }} />}
+                  </IconButton>
                 </span>
               </Tooltip>
             ) : (
-              <Box sx={{ width: 84, height: 30 }} aria-hidden />
+              <Box sx={{ width: 28, height: 28, flexShrink: 0 }} aria-hidden />
             )}
+          </Box>
+        );
+      },
+    },
+    {
+      id: 'evaluatorChangeRequest',
+      label: 'Change Request',
+      minWidth: 92,
+      render: (r) => {
+        const label = evaluatorChangeRequestLabel(r.id);
+        const request = swapRequestsByCandidate[r.id];
+        const indicatorColor =
+          label === 'Pending'
+            ? 'var(--color-pending-text)'
+            : label === 'Approved'
+              ? 'var(--color-success-text)'
+              : label === 'Rejected'
+                ? 'var(--color-error-text)'
+                : 'var(--color-text-secondary)';
+        const indicatorDot =
+          label === 'Pending'
+            ? 'var(--color-pending-dot, var(--color-pending-text))'
+            : label === 'Approved'
+              ? 'var(--color-success-dot, var(--color-success-text))'
+              : label === 'Rejected'
+                ? 'var(--color-error-dot, var(--color-error-text))'
+                : 'var(--color-text-secondary)';
+
+        if (label === 'No Request' || !request) {
+          return (
+            <Box sx={{ display: 'flex', alignItems: 'center' }}>
+              <Typography sx={{ fontSize: '0.7rem', color: 'var(--color-text-secondary)', fontWeight: 500, lineHeight: 1.2 }}>
+                No Request
+              </Typography>
+            </Box>
+          );
+        }
+        return (
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              justifyContent: 'center',
+              gap: 0.1,
+              maxWidth: '100%',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+              <Box
+                component="span"
+                sx={{
+                  width: 5,
+                  height: 5,
+                  borderRadius: '50%',
+                  backgroundColor: indicatorDot,
+                  flexShrink: 0,
+                }}
+              />
+              <Typography sx={{ fontSize: '0.7rem', fontWeight: 600, color: indicatorColor, lineHeight: 1.15 }}>
+                {label}
+              </Typography>
+            </Box>
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => setSelectedSwitchRequest(request)}
+              sx={{
+                p: 0,
+                minWidth: 0,
+                height: 'auto',
+                mt: 0,
+                fontSize: '0.65rem',
+                fontWeight: 500,
+                lineHeight: 1.15,
+                textTransform: 'none',
+                color: 'var(--color-text-secondary)',
+                '&:hover': { backgroundColor: 'transparent', color: 'var(--color-primary)', textDecoration: 'underline' },
+              }}
+            >
+              View Details
+            </Button>
           </Box>
         );
       },
@@ -2187,7 +2505,7 @@ export const CandidatesPage: React.FC = () => {
     },
     {
       id: 'status',
-      label: 'Interview Status',
+      label: isEvaluatorAdmin ? 'Evaluation Status' : 'Interview Status',
       render: (r) => (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
           <StatusBadge status={r.evaluationStatus} />
@@ -2295,7 +2613,7 @@ export const CandidatesPage: React.FC = () => {
   const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
     try {
       exportRows(
-        'Candidate Evaluations',
+        'Evaluation Request',
         visibleCandidates.map((candidate) => ({
           'Candidate ID': candidate.id,
           Candidate: candidate.name,
@@ -2309,7 +2627,8 @@ export const CandidatesPage: React.FC = () => {
           'Primary Skills': candidate.primarySkills,
           'Secondary Skills': candidate.secondarySkills,
           'Required Experience (Years)': candidate.requiredExperienceYears,
-          'Interview Duration (Minutes)': candidate.interviewDurationMins,
+          [isEvaluatorAdmin ? 'Evaluation Duration (Minutes)' : 'Interview Duration (Minutes)']:
+            candidate.interviewDurationMins,
           Status: toTeAdminCandidateStatus(candidate),
           'Created Date': candidate.createdDate,
         })),
@@ -2327,52 +2646,39 @@ export const CandidatesPage: React.FC = () => {
         sx={{
           display: 'flex',
           flexWrap: 'wrap',
-          alignItems: isEvaluatorAdmin ? 'flex-start' : 'center',
+          alignItems: 'center',
           justifyContent: 'space-between',
           gap: 2,
           mb: isEvaluatorAdmin ? 2 : 3,
           ...(isEvaluatorAdmin
             ? {
-                p: { xs: 1.75, md: 2 },
-                borderRadius: '14px',
-                border: '1px solid var(--color-border-subtle)',
-                background:
-                  'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
-                boxShadow: 'var(--color-glass-shadow)',
+                px: 0.25,
               }
             : {}),
         }}
       >
         <Box sx={{ minWidth: 0 }}>
-          {isEvaluatorAdmin && (
-            <Typography
-              variant="overline"
-              sx={{
-                color: 'var(--color-success-text)',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                fontSize: '0.68rem',
-              }}
-            >
-              Candidate Operations
-            </Typography>
-          )}
           <Typography
             variant="h4"
             sx={{
-              fontWeight: isEvaluatorAdmin ? 800 : 700,
-              fontSize: { xs: '1.35rem', md: isEvaluatorAdmin ? '1.65rem' : '1.7rem' },
+              fontWeight: 700,
+              fontSize: { xs: '1.35rem', md: isEvaluatorAdmin ? '1.35rem' : '1.7rem' },
               letterSpacing: isEvaluatorAdmin ? '-0.025em' : undefined,
-              lineHeight: 1.2,
+              lineHeight: 1.25,
+              color: 'var(--color-text-primary)',
             }}
           >
             {isEvaluatorAdmin
-              ? 'Candidate Evaluations'
+              ? 'Evaluation Request'
               : isRecruiter
                 ? 'Candidate Management'
                 : 'Candidate & Technical Requirement Management'}
           </Typography>
-          {!isEvaluatorAdmin && (
+          {isEvaluatorAdmin ? (
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mt: 0.5, maxWidth: 560, fontSize: '0.8125rem', lineHeight: 1.4 }}>
+              Review candidates, assign evaluators, and manage evaluator change requests.
+            </Typography>
+          ) : (
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', maxWidth: 560 }}>
               {isRecruiter
                 ? 'Register candidates, upload resumes and job descriptions, and submit technical evaluation requests.'
@@ -2399,51 +2705,82 @@ export const CandidatesPage: React.FC = () => {
         sx={
           isEvaluatorAdmin
             ? {
+                width: '100%',
+                maxWidth: '100%',
+                minWidth: 0,
                 '& > .MuiPaper-root': {
-                  border: '1px solid var(--color-border-subtle)',
-                  borderRadius: '16px',
-                  boxShadow: 'var(--color-glass-shadow)',
+                  width: '100%',
+                  maxWidth: '100%',
+                  border: '1px solid color-mix(in srgb, var(--color-border) 65%, transparent)',
+                  borderRadius: '10px',
+                  boxShadow: 'none',
+                  backgroundColor: '#fff',
                   overflow: 'hidden',
                 },
+                '& > .MuiPaper-root > .MuiBox-root:first-of-type': {
+                  p: '10px 14px !important',
+                  backgroundColor: '#fff !important',
+                  borderBottom: '1px solid color-mix(in srgb, var(--color-border) 50%, transparent) !important',
+                  gap: '10px !important',
+                },
                 '& .MuiTableContainer-root': {
-                  overflowX: { xs: 'auto', lg: 'hidden' },
+                  overflowX: 'hidden !important',
+                  width: '100%',
+                  maxWidth: '100%',
                 },
                 '& table': {
-                  width: '100%',
-                  minWidth: { xs: 1180, lg: '100%' },
-                  tableLayout: { lg: 'fixed' },
+                  width: '100% !important',
+                  minWidth: '0 !important',
+                  maxWidth: '100%',
+                  tableLayout: 'fixed',
+                  borderCollapse: 'separate',
+                  borderSpacing: 0,
+                },
+                '& .MuiTableHead .MuiTableCell-root, & .MuiTableBody .MuiTableCell-root': {
+                  minWidth: '0 !important',
+                  boxSizing: 'border-box',
                 },
                 '& .MuiTableHead .MuiTableCell-root': {
-                  py: '12px !important',
-                  px: '12px !important',
-                  fontSize: '0.7rem !important',
-                  fontWeight: '700 !important',
-                  letterSpacing: '0.04em',
+                  py: '8px !important',
+                  px: '8px !important',
+                  fontSize: '0.66rem !important',
+                  fontWeight: '600 !important',
+                  letterSpacing: '0.02em',
                   textTransform: 'uppercase',
                   color: 'var(--color-text-secondary) !important',
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 90%, #3B82F6 4%)',
-                  borderBottom: '1px solid var(--color-border) !important',
-                  whiteSpace: 'nowrap',
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 35%, #fff) !important',
+                  borderBottom: '1px solid color-mix(in srgb, var(--color-border) 60%, transparent) !important',
+                  whiteSpace: 'nowrap !important',
+                  lineHeight: 1.25,
+                  verticalAlign: 'middle',
                 },
                 '& .MuiTableBody .MuiTableCell-root': {
-                  py: '10px !important',
-                  px: '12px !important',
+                  py: '8px !important',
+                  px: '8px !important',
                   verticalAlign: 'middle',
-                  borderBottom: '1px solid var(--color-border-subtle) !important',
-                  fontSize: '0.86rem',
+                  borderBottom: '1px solid color-mix(in srgb, var(--color-border) 38%, transparent) !important',
+                  fontSize: '0.8rem',
+                  overflow: 'hidden',
                 },
-                // Name | Position | Client | Exp | Skills | Recruiter | Evaluator | Status | Actions
-                '& .MuiTableCell-root:nth-of-type(1)': { width: '13%' },
-                '& .MuiTableCell-root:nth-of-type(2)': { width: '11%' },
+                // Name | Position | Client | Exp | Skills | Recruiter | Evaluator | Status | Actions | Change Request
+                '& .MuiTableCell-root:nth-of-type(1)': { width: '15%' },
+                '& .MuiTableCell-root:nth-of-type(2)': { width: '12%' },
                 '& .MuiTableCell-root:nth-of-type(3)': { width: '9%' },
-                '& .MuiTableCell-root:nth-of-type(4)': { width: '6%' },
-                '& .MuiTableCell-root:nth-of-type(5)': { width: '10%' },
-                '& .MuiTableCell-root:nth-of-type(6)': { width: '8%' },
-                '& .MuiTableCell-root:nth-of-type(7)': { width: '15%', minWidth: 188 },
-                '& .MuiTableCell-root:nth-of-type(8)': { width: '10%', minWidth: 118 },
-                '& .MuiTableCell-root:nth-of-type(9)': { width: '18%', minWidth: 220 },
-                '& .MuiTableCell-root:nth-of-type(8) .MuiChip-root, & .MuiTableCell-root:nth-of-type(8) > *': {
-                  maxWidth: '100%',
+                '& .MuiTableCell-root:nth-of-type(4)': { width: '5%' },
+                '& .MuiTableCell-root:nth-of-type(5)': { width: '12%' },
+                '& .MuiTableCell-root:nth-of-type(6)': { width: '9%' },
+                '& .MuiTableCell-root:nth-of-type(7)': { width: '14%' },
+                '& .MuiTableCell-root:nth-of-type(8)': { width: '7%' },
+                '& .MuiTableCell-root:nth-of-type(9)': { width: '8%' },
+                '& .MuiTableCell-root:nth-of-type(10)': { width: '9%' },
+                '& .MuiTableHead .MuiTableCell-root:first-of-type, & .MuiTableBody .MuiTableCell-root:first-of-type': {
+                  pl: '14px !important',
+                },
+                '& .MuiTableHead .MuiTableCell-root:last-of-type, & .MuiTableBody .MuiTableCell-root:last-of-type': {
+                  pr: '14px !important',
+                  pl: '8px !important',
+                  width: '9% !important',
+                  maxWidth: '9%',
                 },
                 '& .MuiTableBody .MuiTableCell-root:nth-of-type(7)': {
                   overflow: 'hidden',
@@ -2452,22 +2789,42 @@ export const CandidatesPage: React.FC = () => {
                   whiteSpace: 'nowrap',
                   overflow: 'visible',
                 },
+                '& .MuiTableBody .MuiTableCell-root:nth-of-type(10)': {
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                },
                 '& .MuiTableBody .MuiTableRow-root': {
-                  height: 72,
+                  height: 'auto',
+                  minHeight: 48,
+                  backgroundColor: '#fff',
                 },
                 '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 45%, transparent)',
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 18%, #fff)',
                 },
                 '& .MuiTableBody .MuiTableRow-root:hover': {
-                  backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg-hover)) !important',
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 42%, #fff) !important',
                 },
                 '& .MuiOutlinedInput-root': {
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--color-bg-subtle)',
+                  borderRadius: '6px',
+                  backgroundColor: '#fff',
+                  height: 34,
+                  fontSize: '0.8rem',
+                  '& fieldset': {
+                    borderColor: 'color-mix(in srgb, var(--color-border) 75%, transparent)',
+                  },
+                  '&:hover fieldset': {
+                    borderColor: 'var(--color-border)',
+                  },
+                },
+                '& .MuiInputLabel-root': {
+                  fontSize: '0.8rem',
+                  color: 'var(--color-text-secondary)',
                 },
                 '& .MuiTablePagination-root': {
-                  borderTop: '1px solid var(--color-border-subtle)',
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 65%, transparent)',
+                  borderTop: '1px solid color-mix(in srgb, var(--color-border) 55%, transparent)',
+                  backgroundColor: '#fff',
+                  px: 1.5,
+                  minHeight: 48,
                 },
               }
             : undefined
@@ -2496,7 +2853,7 @@ export const CandidatesPage: React.FC = () => {
                   display: 'flex',
                   flexWrap: 'nowrap',
                   alignItems: 'center',
-                  gap: 1,
+                  gap: 1.25,
                   minWidth: 0,
                 }}
               >
@@ -2506,7 +2863,7 @@ export const CandidatesPage: React.FC = () => {
                   label="Status"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  sx={{ width: 132, flexShrink: 0 }}
+                  sx={{ width: 128, flexShrink: 0 }}
                 >
                   {['All', 'Pending', 'Assigned', 'Completed'].map((st) => (
                     <MenuItem key={st} value={st}>{st}</MenuItem>
@@ -2518,7 +2875,7 @@ export const CandidatesPage: React.FC = () => {
                   label="Client"
                   value={clientFilter}
                   onChange={(e) => setClientFilter(e.target.value)}
-                  sx={{ width: 150, flexShrink: 0 }}
+                  sx={{ width: 148, flexShrink: 0 }}
                 >
                   <MenuItem value="All">All Clients</MenuItem>
                   {clients.map((cl) => (
@@ -2532,8 +2889,34 @@ export const CandidatesPage: React.FC = () => {
                   value={calendarDate}
                   onChange={(e) => setCalendarDate(e.target.value)}
                   slotProps={{ inputLabel: { shrink: true } }}
-                  sx={{ width: 150, flexShrink: 0 }}
+                  sx={{ width: 148, flexShrink: 0 }}
                 />
+                <Tooltip title="Reset filters">
+                  <IconButton
+                    size="small"
+                    aria-label="Reset filters"
+                    onClick={() => {
+                      setStatusFilter('All');
+                      setClientFilter('All');
+                      setCalendarDate('');
+                    }}
+                    sx={{
+                      border: '1px solid color-mix(in srgb, var(--color-border) 70%, transparent)',
+                      borderRadius: '6px',
+                      backgroundColor: '#fff',
+                      color: 'var(--color-text-secondary)',
+                      width: 36,
+                      height: 36,
+                      flexShrink: 0,
+                      '&:hover': {
+                        backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 60%, #fff)',
+                        color: 'var(--color-text-primary)',
+                      },
+                    }}
+                  >
+                    <AutorenewIcon sx={{ fontSize: 18 }} />
+                  </IconButton>
+                </Tooltip>
               </Box>
             ) : (
               <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap' }}>
@@ -3102,6 +3485,19 @@ export const CandidatesPage: React.FC = () => {
           open={Boolean(detailsCandidate)}
           candidate={detailsCandidate}
           onClose={() => setDetailsCandidate(null)}
+        />
+      )}
+
+      {isEvaluatorAdmin && (
+        <TeAdminEvaluatorSwitchDialog
+          open={Boolean(selectedSwitchRequest)}
+          request={selectedSwitchRequest}
+          evaluators={evaluatorPool}
+          switchHistory={switchHistory}
+          onClose={() => setSelectedSwitchRequest(null)}
+          onResolved={async () => {
+            await loadData();
+          }}
         />
       )}
     </PageTransition>

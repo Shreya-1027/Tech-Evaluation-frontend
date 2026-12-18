@@ -440,9 +440,11 @@ export const EvaluatorInterviewsView: React.FC = () => {
   const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
     try {
       exportRows(
-        `Technical Evaluator Admin Interviews - ${activeTab}`,
+        isEvaluatorAdmin
+          ? `Technical Evaluator Admin Evaluations - ${activeTab}`
+          : `Technical Evaluator Admin Interviews - ${activeTab}`,
         tabList.map((interview) => ({
-          'Interview ID': interview.id,
+          [isEvaluatorAdmin ? 'Evaluation ID' : 'Interview ID']: interview.id,
           'Candidate ID': interview.candidateId,
           Candidate: interview.candidateName,
           Position: interview.appliedPosition,
@@ -461,9 +463,19 @@ export const EvaluatorInterviewsView: React.FC = () => {
         })),
         format
       );
-      showToast(`Exported ${tabList.length} filtered interviews`, 'success');
+      showToast(
+        `Exported ${tabList.length} filtered ${isEvaluatorAdmin ? 'evaluations' : 'interviews'}`,
+        'success'
+      );
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Interview export failed', 'error');
+      showToast(
+        error instanceof Error
+          ? error.message
+          : isEvaluatorAdmin
+            ? 'Evaluation export failed'
+            : 'Interview export failed',
+        'error'
+      );
     }
   };
 
@@ -645,7 +657,12 @@ export const EvaluatorInterviewsView: React.FC = () => {
           completionOutcome === 'Completed Successfully' && candidateDecision === 'Selected' ? 'sheet' : 'feedback'
         );
         setAdminFormsFocusKey((key) => key + 1);
-        showToast('Interview completed — complete the Evaluation Sheet and Feedback Form below', 'success');
+        showToast(
+          isEvaluatorAdmin
+            ? 'Evaluation completed — complete the Evaluation Sheet and Feedback Form below'
+            : 'Interview completed — complete the Evaluation Sheet and Feedback Form below',
+          'success'
+        );
         return;
       }
 
@@ -718,7 +735,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
     try {
       const res = await interviewsApi.updateNotes(activeInterview.id, notesDraft);
       replaceInterview(res.interview);
-      showToast('Interview notes saved', 'success');
+      showToast(isEvaluatorAdmin ? 'Evaluation notes saved' : 'Interview notes saved', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save notes', 'error');
     }
@@ -762,19 +779,6 @@ export const EvaluatorInterviewsView: React.FC = () => {
           }}
         >
           <Box sx={{ minWidth: 0 }}>
-            {isEvaluatorAdmin && (
-              <Typography
-                variant="overline"
-                sx={{
-                  color: 'var(--color-success-text)',
-                  fontWeight: 700,
-                  letterSpacing: '0.08em',
-                  fontSize: '0.68rem',
-                }}
-              >
-                Interview Operations
-              </Typography>
-            )}
             <Typography
               variant="h4"
               sx={{
@@ -784,7 +788,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                 lineHeight: 1.2,
               }}
             >
-              {isEvaluatorAdmin ? 'Interviews' : 'Evaluation'}
+              Evaluation
             </Typography>
 
             {!isEvaluatorAdmin && (
@@ -797,7 +801,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
           <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: isEvaluatorAdmin ? 1.25 : 1, flexShrink: 0 }}>
             <DateRangeFilter
               autoApply
-              label={isEvaluatorAdmin ? 'Interview Date' : ''}
+              label={isEvaluatorAdmin ? 'Evaluation Date' : ''}
               clearIcon={isEvaluatorAdmin ? undefined : <SyncOutlinedIcon fontSize="small" />}
               clearTooltip="Reset Date Filter"
               appliedFrom={appliedFromDate}
@@ -855,7 +859,15 @@ export const EvaluatorInterviewsView: React.FC = () => {
                 <Tab key="today" value="today" label={`Scheduled for Today (${buckets.today.length})`} />,
                 <Tab key="pending" value="pending" label={`Pending (${buckets.pending.length})`} />,
                 <Tab key="completed" value="completed" label={`Completed (${buckets.completed.length})`} />,
-                <Tab key="incomplete" value="incomplete" label={`Incomplete Interviews (${buckets.incomplete.length})`} />,
+                <Tab
+                  key="incomplete"
+                  value="incomplete"
+                  label={
+                    isEvaluatorAdmin
+                      ? `Incomplete Evaluations (${buckets.incomplete.length})`
+                      : `Incomplete Interviews (${buckets.incomplete.length})`
+                  }
+                />,
               ]
             ) : (
               [
@@ -1009,7 +1021,9 @@ export const EvaluatorInterviewsView: React.FC = () => {
                 <TableCell sx={{ fontWeight: 700 }}>Date and Time</TableCell>
                 {isEvaluatorAdmin && activeTab === 'completed' && (
                   <>
-                    <TableCell sx={{ fontWeight: 700 }}>Interview</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>
+                      {isEvaluatorAdmin ? 'Evaluation' : 'Interview'}
+                    </TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Evaluation</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Feedback</TableCell>
                   </>
@@ -1272,7 +1286,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                                 sx={{ whiteSpace: 'nowrap' }}
                                 onClick={() => handleJoinInterviewDirect(iv)}
                               >
-                                Join Interview
+                                {isEvaluatorAdmin ? 'Join Evaluation' : 'Join Interview'}
                               </Button>
                             )}
                           </Box>
@@ -1300,7 +1314,9 @@ export const EvaluatorInterviewsView: React.FC = () => {
           >
             {activeInterview && (
               <>
-                <DialogTitle sx={{ fontWeight: 700 }}>Candidate Interview Details</DialogTitle>
+                <DialogTitle sx={{ fontWeight: 700 }}>
+                  {isEvaluatorAdmin ? 'Evaluation Request Details' : 'Candidate Interview Details'}
+                </DialogTitle>
                 <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <CandidateInterviewDetails
                     data={{
@@ -1367,7 +1383,9 @@ export const EvaluatorInterviewsView: React.FC = () => {
                         startIcon={<CheckCircleOutlineIcon />}
                         onClick={() => openCompleteDialog()}
                       >
-                        Complete Interview — Submit to Tech Evaluator Admin
+                        {isEvaluatorAdmin
+                          ? 'Complete Evaluation'
+                          : 'Complete Interview — Submit to Tech Evaluator Admin'}
                       </Button>
                     </Box>
                   )}
@@ -1383,7 +1401,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                   >
                     <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                       <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                        Interview Notes &amp; Q&amp;A Transcript
+                        {isEvaluatorAdmin ? 'Evaluation Notes' : 'Interview Notes'} &amp; Q&amp;A Transcript
                       </Typography>
                     </AccordionSummary>
                     <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -2289,14 +2307,14 @@ export const EvaluatorInterviewsView: React.FC = () => {
         fullWidth
       >
         <form onSubmit={handleConfirmCompleteInterview}>
-          <DialogTitle sx={{ fontWeight: 700 }}>{isEvaluatorAdmin ? 'Complete Interview' : 'Complete Evaluation'}</DialogTitle>
+          <DialogTitle sx={{ fontWeight: 700 }}>Complete Evaluation</DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
             <Alert severity="info">
               Confirm the completion outcome for <strong>{activeInterview?.candidateName}</strong> to proceed to the next step.
             </Alert>
             <TextField
               select
-              label={isEvaluatorAdmin ? 'Interview Outcome' : 'Evaluation Outcome'}
+              label="Evaluation Outcome"
               value={completionOutcome}
               onChange={(e) => setCompletionOutcome(e.target.value as 'Completed Successfully' | 'Incomplete')}
               required
@@ -2426,7 +2444,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
               {submittingComplete
                 ? 'Saving...'
                 : isEvaluatorAdmin
-                  ? 'Complete Interview'
+                  ? 'Complete Evaluation'
                   : completionOutcome === 'Completed Successfully' && candidateDecision === 'Selected'
                     ? 'Complete & Open Tech Sheet'
                     : 'Submit'}

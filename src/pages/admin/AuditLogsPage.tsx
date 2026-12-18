@@ -156,14 +156,14 @@ const DUMMY_AUDIT_LOGS: AuditLogEntry[] = [
     id: 'AUD-TE-011',
     userName: 'Meera Nair',
     userRole: UserRole.EVALUATOR_ADMIN,
-    action: 'Interview Rescheduled',
+    action: 'Evaluation Rescheduled',
     module: 'Scheduling',
     recordReference: 'INT-2026-106',
     previousValue: '2026-12-14T07:30:00.000Z',
     updatedValue: '2026-12-15T07:30:00.000Z',
     timestamp: '2026-12-10T16:05:00.000Z',
     ipAddress: '10.42.19.88',
-    details: 'Rescheduled Neha Deshmukh interview after evaluator emergency swap.',
+    details: 'Rescheduled Neha Deshmukh evaluation after evaluator emergency swap.',
   },
   {
     id: 'AUD-TE-012',
@@ -369,19 +369,6 @@ export const AuditLogsPage: React.FC = () => {
         }}
       >
         <Box sx={{ minWidth: 0 }}>
-          {isEvaluatorAdmin && (
-            <Typography
-              variant="overline"
-              sx={{
-                color: 'var(--color-success-text)',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                fontSize: '0.68rem',
-              }}
-            >
-              Compliance
-            </Typography>
-          )}
           <Typography
             variant="h4"
             component="h1"

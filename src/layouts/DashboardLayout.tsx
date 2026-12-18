@@ -45,7 +45,6 @@ import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
-import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import type { SidebarNavItem } from '../components/SidebarNav';
@@ -89,8 +88,7 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
       return [
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
         { label: 'Evaluators', path: '/evaluators', icon: <SupervisorAccountOutlinedIcon fontSize="small" /> },
-        { label: 'Candidate Evaluations', path: '/candidates', icon: <BadgeOutlinedIcon fontSize="small" /> },
-        { label: 'Workload & Switching', path: '/matching', icon: <AutoAwesomeOutlinedIcon fontSize="small" /> },
+        { label: 'Evaluation Request', path: '/candidates', icon: <BadgeOutlinedIcon fontSize="small" /> },
         { label: 'Availability Management', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
         { label: 'Calendar Management', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
         { label: 'My Evaluations', path: '/interviews', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
@@ -772,10 +770,8 @@ export const DashboardLayout: React.FC = () => {
                 const label = seg === 'profile' && pathSegments[0] === 'candidates'
                   ? 'Candidate Profile'
                   : currentUser?.role === UserRole.EVALUATOR_ADMIN && seg === 'candidates'
-                    ? 'Candidate Evaluations'
-                    : currentUser?.role === UserRole.EVALUATOR_ADMIN && seg === 'matching'
-                      ? 'Workload & Switching'
-                      : currentUser?.role === UserRole.EVALUATOR_ADMIN && seg === 'interviews'
+                    ? 'Evaluation Request'
+                    : currentUser?.role === UserRole.EVALUATOR_ADMIN && seg === 'interviews'
                         ? 'My Evaluations'
                         : currentUser?.role === UserRole.EVALUATOR && seg === 'transcripts'
                           ? 'Transcript'

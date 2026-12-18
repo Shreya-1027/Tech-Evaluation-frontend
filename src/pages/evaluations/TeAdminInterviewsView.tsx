@@ -12,13 +12,18 @@ import {
   DialogTitle,
   Divider,
   IconButton,
-  Link,
   ListItemIcon,
   ListItemText,
   Menu,
   MenuItem,
   Paper,
   Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   Tabs,
   TextField,
   Tooltip,
@@ -27,28 +32,28 @@ import {
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
+import LaunchOutlinedIcon from '@mui/icons-material/LaunchOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
-import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
+import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useSearchParams } from 'react-router-dom';
 import { AdminInterviewEvaluationPanel } from '../../components/AdminInterviewEvaluationPanel';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
-import { ExportMenu } from '../../components/ExportMenu';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { clientsApi, evaluatorsApi, feedbackApi, interviewsApi, transcriptsApi } from '../../services/apiClient';
+import { candidatesApi, feedbackApi, interviewsApi, transcriptsApi } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
-import { ClientDto, EvaluatorProfileDto, InterviewDto, TranscriptBundleDto } from '../../types';
-import { exportRows } from '../../utils/exportData';
+import { TeAdminCandidateDetailsDrawer } from '../candidates/TeAdminCandidateDetailsDrawer';
+import { CandidateDto, InterviewDto, TranscriptBundleDto } from '../../types';
 import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
 
-type AdminInterviewTab = 'upcoming' | 'completed';
+type AdminInterviewTab = 'upcoming' | 'completed' | 'incomplete';
 type CompletionStatusFilter =
   | 'all'
   | 'pending-sheet'
@@ -58,6 +63,52 @@ type CompletionStatusFilter =
   | 'completed';
 type CompleteDialogStep = 'outcome' | 'selected-actions';
 type FormMode = 'sheet';
+
+/** Recruiter = the person who assigned / shared the evaluation link. */
+function getRecruiterName(interview: InterviewDto): string {
+  const invitedBy = interview.inviteSentBy?.trim();
+  if (!invitedBy) return '—';
+  return invitedBy.replace(/\s*\(Recruiter\)\s*$/i, '') || '—';
+}
+
+function interviewToCandidateDto(iv: InterviewDto): CandidateDto {
+  return {
+    id: iv.candidateId,
+    name: iv.candidateName,
+    email: iv.candidateEmail || '',
+    phone: iv.candidatePhone || '',
+    appliedPosition: iv.appliedPosition,
+    clientId: iv.clientId || '',
+    clientName: iv.clientName,
+    department: iv.department || 'Backend Engineering',
+    team: '',
+    market: iv.market || 'Domestic',
+    requiredExperienceYears: iv.requiredExperienceYears || 0,
+    interviewDurationMins: iv.durationMins || 60,
+    preferredDate: '',
+    preferredTime: '',
+    jobDescription: iv.jobDescription || iv.instructions || '',
+    resumeName: iv.resumeName || '',
+    resumeUrl: iv.resumeUrl || undefined,
+    resumeText: iv.resumeText || '',
+    hasResumeFile: Boolean(iv.resumeName || iv.resumeUrl),
+    recruiterName: getRecruiterName(iv),
+    evaluationStatus: iv.status,
+    currentCompany: '',
+    noticePeriod: '',
+    location: '',
+    summary: '',
+    createdDate: iv.requestedAt,
+    interviewId: iv.id,
+    assignedEvaluatorId: iv.evaluatorId,
+    assignedEvaluatorName: iv.evaluatorName,
+    scheduledStart: iv.scheduledStart,
+    meetingPlatform: iv.meetingPlatform,
+    primarySkills: iv.requiredSkills || [],
+    secondarySkills: [],
+    requiredSkillsets: [],
+  };
+}
 
 function hasTranscriptContent(transcript: TranscriptBundleDto | null | undefined): boolean {
   if (!transcript) return false;
@@ -86,7 +137,7 @@ function buildMockTranscript(interview: InterviewDto): TranscriptBundleDto {
     status: 'Finalized',
     consentObtained: true,
     consent_timestamp: interview.startedAt || interview.scheduledStart || now,
-    summary_notes: `Interview transcript for ${candidateName} (${interview.candidateId}) — ${role}.`,
+    summary_notes: `Evaluation transcript for ${candidateName} (${interview.candidateId}) — ${role}.`,
     created_at: interview.scheduledStart || now,
     updated_at: now,
     finalized_at: interview.completedAt || now,
@@ -183,79 +234,7 @@ function buildMockTranscript(interview: InterviewDto): TranscriptBundleDto {
 
 const JOINABLE_STATUSES = new Set(['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress']);
 
-const COMPLETED_ACTIONS_ROW_SX = {
-  display: 'inline-flex',
-  flexWrap: 'nowrap',
-  alignItems: 'center',
-  justifyContent: 'flex-end',
-  gap: 0.75,
-  minHeight: 36,
-} as const;
-
-const ACTION_BTN_SX = {
-  textTransform: 'none',
-  fontWeight: 600,
-  fontSize: '0.8125rem',
-  lineHeight: 1.2,
-  minHeight: 34,
-  px: 1.25,
-  py: 0.5,
-  borderRadius: '8px',
-  boxShadow: 'none',
-  whiteSpace: 'nowrap',
-  borderColor: 'var(--color-border-subtle)',
-  color: 'var(--color-text-primary)',
-  backgroundColor: 'var(--color-bg-card)',
-  '& .MuiButton-startIcon': {
-    marginRight: 0.6,
-    marginLeft: -0.15,
-  },
-  '&:hover': {
-    backgroundColor: 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))',
-    borderColor: 'color-mix(in srgb, var(--color-primary) 40%, var(--color-border-subtle))',
-    color: 'var(--color-primary)',
-    boxShadow: 'none',
-  },
-} as const;
-
-const FORWARD_BTN_SX = {
-  ...ACTION_BTN_SX,
-  fontWeight: 700,
-  color: '#fff',
-  borderColor: 'var(--color-primary)',
-  backgroundColor: 'var(--color-primary)',
-  '&:hover': {
-    backgroundColor: 'var(--color-primary)',
-    borderColor: 'var(--color-primary)',
-    color: '#fff',
-    opacity: 0.92,
-    boxShadow: 'none',
-  },
-} as const;
-
-const MORE_BTN_SX = {
-  width: 34,
-  height: 34,
-  border: '1px solid var(--color-border-subtle)',
-  borderRadius: '8px',
-  color: 'var(--color-text-secondary)',
-  backgroundColor: 'var(--color-bg-card)',
-  '&:hover': {
-    backgroundColor: 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))',
-    color: 'var(--color-primary)',
-    borderColor: 'color-mix(in srgb, var(--color-primary) 35%, var(--color-border-subtle))',
-  },
-} as const;
-
-const UPCOMING_ACTIONS_ROW_SX = {
-  display: 'inline-flex',
-  flexWrap: 'nowrap',
-  alignItems: 'center',
-  justifyContent: 'flex-end',
-  gap: 0.75,
-} as const;
-
-/** Demo upcoming interviews for TE Admin My Evaluations when none are scheduled. */
+/** Demo upcoming evaluations for TE Admin My Evaluations. */
 function buildTeAdminUpcomingMocks(timezone: string): InterviewDto[] {
   const day = (offsetDays: number, hour: number, minute = 0) => {
     const d = new Date();
@@ -267,7 +246,7 @@ function buildTeAdminUpcomingMocks(timezone: string): InterviewDto[] {
     ({
       candidateEmail: '',
       candidatePhone: '',
-      resumeName: '',
+      resumeName: 'resume.txt',
       resumeUrl: null,
       resumeText: '',
       jobDescription: '',
@@ -291,7 +270,7 @@ function buildTeAdminUpcomingMocks(timezone: string): InterviewDto[] {
       meetingPlatform: 'Microsoft Teams',
       meetingLink: 'https://teams.microsoft.com/l/meetup-join/te-admin-demo',
       recruiterInviteLink: 'https://teams.microsoft.com/l/meetup-join/te-admin-demo',
-      inviteSentBy: 'Recruiter',
+      inviteSentBy: 'Ananya Sharma',
       inviteForwardedBy: null,
       inviteForwardedAt: null,
       swapRequest: null,
@@ -315,32 +294,34 @@ function buildTeAdminUpcomingMocks(timezone: string): InterviewDto[] {
       ...partial,
     }) as InterviewDto;
 
-  return [
-    base({
+  const seeds: Array<Partial<InterviewDto> & Pick<InterviewDto, 'id' | 'candidateId' | 'candidateName'>> = [
+    {
       id: 'INT-ADMIN-UP-001',
       candidateId: 'CND-ADMIN-UP-001',
       candidateName: 'Riya Kapoor',
       appliedPosition: 'Backend Microservices Lead',
       requiredSkills: ['Java', 'Microservices', 'Kafka'],
-      clientName: 'JP Morgan Chase',
+      clientName: 'JPMorgan Chase (JPMC)',
       clientId: 'CL-02',
-      scheduledStart: day(1, 10, 30),
-      scheduledEnd: day(1, 11, 30),
+      inviteSentBy: 'Ananya Sharma',
+      scheduledStart: day(0, 10, 30),
+      scheduledEnd: day(0, 11, 30),
       status: 'Scheduled',
-    }),
-    base({
+    },
+    {
       id: 'INT-ADMIN-UP-002',
       candidateId: 'CND-ADMIN-UP-002',
       candidateName: 'Arjun Desai',
-      appliedPosition: 'React Frontend Engineer',
+      appliedPosition: 'Senior React Engineer',
       requiredSkills: ['React.js', 'TypeScript', 'CSS'],
-      clientName: 'Deloitte',
-      clientId: 'CL-04',
-      scheduledStart: day(1, 15, 0),
-      scheduledEnd: day(1, 16, 0),
+      clientName: 'Solis Energy Grid',
+      clientId: 'CL-05',
+      inviteSentBy: 'Meera Nair',
+      scheduledStart: day(0, 11, 30),
+      scheduledEnd: day(0, 12, 30),
       status: 'Upcoming',
-    }),
-    base({
+    },
+    {
       id: 'INT-ADMIN-UP-003',
       candidateId: 'CND-ADMIN-UP-003',
       candidateName: 'Neha Banerjee',
@@ -349,23 +330,247 @@ function buildTeAdminUpcomingMocks(timezone: string): InterviewDto[] {
       clientName: 'Morgan Stanley',
       clientId: 'CL-03',
       market: 'US',
-      scheduledStart: day(2, 11, 0),
-      scheduledEnd: day(2, 12, 0),
+      inviteSentBy: 'Ananya Sharma',
+      scheduledStart: day(0, 14, 0),
+      scheduledEnd: day(0, 15, 0),
+      status: 'Scheduled',
+    },
+    {
+      id: 'INT-ADMIN-UP-004',
+      candidateId: 'CND-ADMIN-UP-004',
+      candidateName: 'Kabir Mehta',
+      appliedPosition: 'Senior Cloud & Kubernetes Engineer',
+      requiredSkills: ['Kubernetes', 'Go', 'AWS'],
+      clientName: 'Morgan Stanley',
+      clientId: 'CL-03',
+      inviteSentBy: 'Meera Nair',
+      scheduledStart: day(0, 15, 30),
+      scheduledEnd: day(0, 16, 30),
+      status: 'In Progress',
+    },
+    {
+      id: 'INT-ADMIN-UP-005',
+      candidateId: 'CND-ADMIN-UP-005',
+      candidateName: 'Ishita Sengupta',
+      appliedPosition: 'FastAPI Engineer',
+      requiredSkills: ['Python', 'FastAPI', 'PostgreSQL'],
+      clientName: 'JPMorgan Chase (JPMC)',
+      clientId: 'CL-02',
+      inviteSentBy: 'Ananya Sharma',
+      scheduledStart: day(1, 9, 30),
+      scheduledEnd: day(1, 10, 30),
+      status: 'Scheduled',
+    },
+    {
+      id: 'INT-ADMIN-UP-006',
+      candidateId: 'CND-ADMIN-UP-006',
+      candidateName: 'Devansh Joshi',
+      appliedPosition: 'Frontend Engineer',
+      requiredSkills: ['React', 'JavaScript', 'Redux'],
+      clientName: 'Solis Energy Grid',
+      clientId: 'CL-05',
+      inviteSentBy: 'Meera Nair',
+      scheduledStart: day(1, 10, 0),
+      scheduledEnd: day(1, 11, 0),
+      status: 'Evaluation Requested',
+    },
+    {
+      id: 'INT-ADMIN-UP-007',
+      candidateId: 'CND-ADMIN-UP-007',
+      candidateName: 'Maya Srinivasan',
+      appliedPosition: 'Senior React Engineer',
+      requiredSkills: ['React', 'Node.js', 'GraphQL'],
+      clientName: 'Solis Energy Grid',
+      clientId: 'CL-05',
+      inviteSentBy: 'Ananya Sharma',
+      scheduledStart: day(1, 11, 0),
+      scheduledEnd: day(1, 11, 45),
+      durationMins: 45,
+      status: 'Scheduled',
+    },
+    {
+      id: 'INT-ADMIN-UP-008',
+      candidateId: 'CND-ADMIN-UP-008',
+      candidateName: 'Liam Henderson',
+      appliedPosition: 'ML Platform Engineer',
+      requiredSkills: ['Python', 'MLOps', 'Spark'],
+      clientName: 'Veridian Financial',
+      clientId: 'CL-04',
+      market: 'UK',
+      inviteSentBy: 'Meera Nair',
+      scheduledStart: day(1, 12, 0),
+      scheduledEnd: day(1, 13, 0),
+      status: 'Pending Assignment',
+      meetingLink: null,
+      recruiterInviteLink: null,
+    },
+    {
+      id: 'INT-ADMIN-UP-009',
+      candidateId: 'CND-ADMIN-UP-009',
+      candidateName: 'Anjali Krishnan',
+      appliedPosition: 'Cloud Engineer',
+      requiredSkills: ['Azure', 'Terraform', 'Docker'],
+      clientName: 'Morgan Stanley',
+      clientId: 'CL-03',
+      inviteSentBy: 'Ananya Sharma',
+      scheduledStart: day(1, 14, 0),
+      scheduledEnd: day(1, 15, 0),
+      status: 'Scheduled',
+    },
+    {
+      id: 'INT-ADMIN-UP-010',
+      candidateId: 'CND-ADMIN-UP-010',
+      candidateName: 'Rohan Malhotra',
+      appliedPosition: 'Staff Python Backend Engineer',
+      requiredSkills: ['Python', 'Django', 'Redis'],
+      clientName: 'Infosys',
+      clientId: 'CL-01',
+      inviteSentBy: 'Meera Nair',
+      scheduledStart: day(1, 15, 0),
+      scheduledEnd: day(1, 16, 0),
+      status: 'Rescheduled',
+    },
+    {
+      id: 'INT-ADMIN-UP-011',
+      candidateId: 'CND-ADMIN-UP-011',
+      candidateName: 'Sophia Alvarez',
+      appliedPosition: 'Lead React & Node.js Engineer',
+      requiredSkills: ['React', 'Node.js', 'TypeScript'],
+      clientName: 'JPMorgan Chase (JPMC)',
+      clientId: 'CL-02',
+      inviteSentBy: 'Ananya Sharma',
+      scheduledStart: day(2, 9, 0),
+      scheduledEnd: day(2, 10, 0),
+      status: 'Scheduled',
+    },
+    {
+      id: 'INT-ADMIN-UP-012',
+      candidateId: 'CND-ADMIN-UP-012',
+      candidateName: 'Aarav Kulkarni',
+      appliedPosition: 'Java Microservices Engineer',
+      requiredSkills: ['Java', 'Spring Boot', 'Kafka'],
+      clientName: 'Infosys',
+      clientId: 'CL-01',
+      inviteSentBy: 'Meera Nair',
+      scheduledStart: day(2, 10, 0),
+      scheduledEnd: day(2, 11, 0),
+      status: 'Upcoming',
+    },
+    {
+      id: 'INT-ADMIN-UP-013',
+      candidateId: 'CND-ADMIN-UP-013',
+      candidateName: 'Priya Natarajan',
+      appliedPosition: 'Data Platform Engineer',
+      requiredSkills: ['Spark', 'Airflow', 'SQL'],
+      clientName: 'Veridian Financial',
+      clientId: 'CL-04',
+      inviteSentBy: 'Ananya Sharma',
+      scheduledStart: day(2, 11, 30),
+      scheduledEnd: day(2, 12, 30),
+      status: 'Scheduled',
+    },
+    {
+      id: 'INT-ADMIN-UP-014',
+      candidateId: 'CND-ADMIN-UP-014',
+      candidateName: 'Omar Farooq',
+      appliedPosition: 'Security Engineer',
+      requiredSkills: ['AppSec', 'OWASP', 'Go'],
+      clientName: 'Morgan Stanley',
+      clientId: 'CL-03',
+      inviteSentBy: 'Meera Nair',
+      scheduledStart: day(2, 13, 0),
+      scheduledEnd: day(2, 14, 0),
       status: 'Assigned',
       meetingLink: null,
       recruiterInviteLink: null,
-    }),
+    },
+    {
+      id: 'INT-ADMIN-UP-015',
+      candidateId: 'CND-ADMIN-UP-015',
+      candidateName: 'Elena Petrova',
+      appliedPosition: 'Staff Frontend Engineer',
+      requiredSkills: ['React', 'Design Systems', 'A11y'],
+      clientName: 'Veridian Financial',
+      clientId: 'CL-04',
+      inviteSentBy: 'Ananya Sharma',
+      scheduledStart: day(2, 15, 0),
+      scheduledEnd: day(2, 16, 0),
+      status: 'Scheduled',
+    },
+    {
+      id: 'INT-ADMIN-UP-016',
+      candidateId: 'CND-ADMIN-UP-016',
+      candidateName: 'Vikramaditya Rao',
+      appliedPosition: 'Senior Django & AWS Platform Engineer',
+      requiredSkills: ['Django', 'AWS', 'Celery'],
+      clientName: 'Infosys',
+      clientId: 'CL-01',
+      inviteSentBy: 'Meera Nair',
+      scheduledStart: day(3, 9, 30),
+      scheduledEnd: day(3, 10, 30),
+      status: 'Scheduled',
+    },
+    {
+      id: 'INT-ADMIN-UP-017',
+      candidateId: 'CND-ADMIN-UP-017',
+      candidateName: 'Chloe Mercer',
+      appliedPosition: 'Principal Cloud Architect',
+      requiredSkills: ['AWS', 'Architecture', 'Kubernetes'],
+      clientName: 'Morgan Stanley',
+      clientId: 'CL-03',
+      market: 'US',
+      inviteSentBy: 'Ananya Sharma',
+      scheduledStart: day(3, 11, 0),
+      scheduledEnd: day(3, 12, 0),
+      status: 'Evaluation Requested',
+    },
+    {
+      id: 'INT-ADMIN-UP-018',
+      candidateId: 'CND-ADMIN-UP-018',
+      candidateName: 'Harsh Patel',
+      appliedPosition: 'Mobile Engineer (React Native)',
+      requiredSkills: ['React Native', 'TypeScript', 'iOS'],
+      clientName: 'Solis Energy Grid',
+      clientId: 'CL-05',
+      inviteSentBy: 'Meera Nair',
+      scheduledStart: day(3, 14, 0),
+      scheduledEnd: day(3, 15, 0),
+      status: 'Upcoming',
+    },
+    {
+      id: 'INT-ADMIN-UP-019',
+      candidateId: 'CND-ADMIN-UP-019',
+      candidateName: 'Sana Qureshi',
+      appliedPosition: 'QA Automation Lead',
+      requiredSkills: ['Playwright', 'Cypress', 'CI/CD'],
+      clientName: 'JPMorgan Chase (JPMC)',
+      clientId: 'CL-02',
+      inviteSentBy: 'Ananya Sharma',
+      scheduledStart: day(3, 16, 0),
+      scheduledEnd: day(3, 17, 0),
+      status: 'Scheduled',
+    },
+    {
+      id: 'INT-ADMIN-UP-020',
+      candidateId: 'CND-ADMIN-UP-020',
+      candidateName: 'Daniel Park',
+      appliedPosition: 'Staff Platform Engineer',
+      requiredSkills: ['Go', 'Kubernetes', 'Observability'],
+      clientName: 'Veridian Financial',
+      clientId: 'CL-04',
+      inviteSentBy: 'Meera Nair',
+      scheduledStart: day(4, 10, 0),
+      scheduledEnd: day(4, 11, 0),
+      status: 'Pending Assignment',
+      meetingLink: null,
+      recruiterInviteLink: null,
+    },
   ];
+
+  return seeds.map((seed) => base(seed));
 }
 
 function mergeTeAdminUpcomingMocks(list: InterviewDto[], timezone: string): InterviewDto[] {
-  const hasLiveUpcoming = list.some(
-    (interview) =>
-      interview.status !== 'Completed' &&
-      interview.status !== 'Cancelled' &&
-      (JOINABLE_STATUSES.has(interview.status) || interview.status === 'Assigned')
-  );
-  if (hasLiveUpcoming) return list;
   const mocks = buildTeAdminUpcomingMocks(timezone);
   const existingIds = new Set(list.map((item) => item.id));
   return [...mocks.filter((item) => !existingIds.has(item.id)), ...list];
@@ -376,10 +581,6 @@ function isRejectedDecision(interview: InterviewDto): boolean {
     interview.candidateDecision === 'Rejected' ||
     interview.completionOutcome === 'Incomplete'
   );
-}
-
-function isSelectedDecision(interview: InterviewDto): boolean {
-  return !isRejectedDecision(interview) && interview.candidateDecision !== 'Rejected';
 }
 
 function adminEvalSubmitted(interview: InterviewDto): boolean {
@@ -410,12 +611,6 @@ function adminEvalLabel(interview: InterviewDto): string {
   return 'Pending';
 }
 
-function remarksLabel(interview: InterviewDto): string {
-  if (isSelectedDecision(interview) && interview.candidateDecision === 'Selected') return 'Not required';
-  if (!isRejectedDecision(interview)) return 'Not required';
-  return rejectionRemarksSubmitted(interview) ? 'Submitted' : 'Pending';
-}
-
 function outcomeDisplayLabel(interview: InterviewDto): string {
   if (isRejectedDecision(interview)) return 'Rejected';
   if (interview.candidateDecision === 'Selected') return 'Selected';
@@ -439,51 +634,6 @@ function joinLink(interview: InterviewDto): string | null {
 
 function canJoinInterview(interview: InterviewDto): boolean {
   return Boolean(joinLink(interview)) && JOINABLE_STATUSES.has(interview.status);
-}
-
-function formatTimeRange(interview: InterviewDto, timezone: string): string {
-  if (!interview.scheduledStart) return 'Not scheduled';
-  const start = formatDateTime(interview.scheduledStart, interview.timezone || timezone);
-  if (!interview.scheduledEnd) return start;
-  try {
-    const endClock = new Intl.DateTimeFormat(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZone: interview.timezone || timezone,
-    }).format(new Date(interview.scheduledEnd));
-    return `${start} – ${endClock}`;
-  } catch {
-    return start;
-  }
-}
-
-function interviewDateLabel(interview: InterviewDto, timezone: string): string {
-  if (!interview.scheduledStart) return '—';
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      timeZone: interview.timezone || timezone,
-    }).format(new Date(interview.scheduledStart));
-  } catch {
-    return interview.scheduledStart.slice(0, 10);
-  }
-}
-
-function timeOnly(iso: string | null | undefined, timezone: string): string {
-  if (!iso) return '—';
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZone: timezone,
-    }).format(new Date(iso));
-  } catch {
-    return iso.slice(11, 16);
-  }
 }
 
 function mergeCompletedInterview(
@@ -624,14 +774,9 @@ export const TeAdminInterviewsView: React.FC = () => {
   const [searchParams] = useSearchParams();
 
   const [interviews, setInterviews] = useState<InterviewDto[]>([]);
-  const [clients, setClients] = useState<ClientDto[]>([]);
-  const [evaluators, setEvaluators] = useState<EvaluatorProfileDto[]>([]);
   const [activeTab, setActiveTab] = useState<AdminInterviewTab>('upcoming');
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
-  const [clientFilter, setClientFilter] = useState('All');
-  const [evaluatorFilter, setEvaluatorFilter] = useState('All');
-  const [candidateQuery, setCandidateQuery] = useState('');
   const [completionFilter, setCompletionFilter] = useState<CompletionStatusFilter>('all');
   const [formInterviewId, setFormInterviewId] = useState<string | null>(null);
   const [formMode, setFormMode] = useState<FormMode>('sheet');
@@ -643,25 +788,104 @@ export const TeAdminInterviewsView: React.FC = () => {
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [transcriptRecord, setTranscriptRecord] = useState<TranscriptBundleDto | null>(null);
   const [actionsMenu, setActionsMenu] = useState<{ interviewId: string; anchor: HTMLElement } | null>(null);
+  const [docsDrawerCandidate, setDocsDrawerCandidate] = useState<CandidateDto | null>(null);
   const [busy, setBusy] = useState(false);
 
   const timezone = currentUser?.timezone || 'Asia/Kolkata';
 
+  const openCandidateDocuments = useCallback(async (interview: InterviewDto) => {
+    const withFallbackDocs = (candidate: CandidateDto): CandidateDto => {
+      const skills = (candidate.primarySkills || []).length
+        ? candidate.primarySkills
+        : (interview.requiredSkills || []);
+      const resumeText = candidate.resumeText?.trim() || [
+        candidate.name,
+        `Role: ${candidate.appliedPosition}`,
+        `Client: ${candidate.clientName}`,
+        '',
+        'Professional Summary',
+        `${candidate.name} is scheduled for technical evaluation for ${candidate.appliedPosition}.`,
+        '',
+        'Skills',
+        skills.join(', ') || 'Technical skills as per job requirement',
+      ].join('\n');
+      const jobDescription = candidate.jobDescription?.trim() || [
+        `Job Title: ${candidate.appliedPosition}`,
+        `Client: ${candidate.clientName}`,
+        '',
+        'Role Overview',
+        `Technical evaluation for ${candidate.appliedPosition} supporting ${candidate.clientName}.`,
+        '',
+        'Required Skills',
+        ...(skills.length ? skills.map((skill) => `- ${skill}`) : ['- Role-aligned technical skills']),
+      ].join('\n');
+      return {
+        ...candidate,
+        resumeText,
+        jobDescription,
+        resumeName: candidate.resumeName || `${candidate.name.replace(/\s+/g, '_')}_Resume.txt`,
+        hasResumeFile: false,
+        primarySkills: skills,
+      };
+    };
+
+    // Open immediately (same drawer as Evaluation Request) with interview-derived details.
+    const initial = withFallbackDocs(interviewToCandidateDto(interview));
+    setDocsDrawerCandidate(initial);
+
+    try {
+      let record: CandidateDto | null = null;
+      if (interview.candidateId) {
+        try {
+          const response = await candidatesApi.get(interview.candidateId);
+          record = response.candidate;
+        } catch {
+          record = null;
+        }
+      }
+      // Mock upcoming rows use synthetic IDs — resolve the real Evaluation Request candidate by name.
+      if (!record?.resumeText && !record?.jobDescription) {
+        const listed = await candidatesApi.list().catch(() => ({ candidates: [] as CandidateDto[] }));
+        const match = (listed.candidates || []).find(
+          (row) =>
+            row.id === interview.candidateId
+            || row.name.trim().toLowerCase() === interview.candidateName.trim().toLowerCase()
+        );
+        if (match) record = match;
+      }
+      if (!record) return;
+
+      setDocsDrawerCandidate((current) => (
+        current?.interviewId === interview.id
+          ? withFallbackDocs({
+            ...current,
+            id: record.id || current.id,
+            resumeName: record.resumeName || current.resumeName,
+            resumeUrl: record.resumeUrl || current.resumeUrl,
+            resumeText: record.resumeText || current.resumeText,
+            hasResumeFile: Boolean(record.hasResumeFile),
+            jobDescription: record.jobDescription || current.jobDescription,
+            primarySkills: record.primarySkills?.length ? record.primarySkills : current.primarySkills,
+            secondarySkills: record.secondarySkills?.length ? record.secondarySkills : current.secondarySkills,
+            email: record.email || current.email,
+            phone: record.phone || current.phone,
+          })
+          : current
+      ));
+    } catch {
+      // Keep interview + generated fallback documents when enrichment fails.
+    }
+  }, []);
+
   const loadInterviews = useCallback(async () => {
     try {
-      const [interviewRes, clientRes, evaluatorRes] = await Promise.all([
-        interviewsApi.list(),
-        clientsApi.list().catch(() => ({ clients: [] as ClientDto[] })),
-        evaluatorsApi.list().catch(() => ({ evaluators: [] as EvaluatorProfileDto[] })),
-      ]);
+      const interviewRes = await interviewsApi.list();
       const enriched = await enrichAdminSubmissionStatuses(interviewRes.interviews || []);
       const withUpcoming = mergeTeAdminUpcomingMocks(enriched, timezone);
       setInterviews(withUpcoming);
-      setClients(clientRes.clients || []);
-      setEvaluators(evaluatorRes.evaluators || []);
       syncBackendInterviews(withUpcoming);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to load interviews', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed to load evaluations', 'error');
     }
   }, [showToast, syncBackendInterviews, timezone]);
 
@@ -674,34 +898,17 @@ export const TeAdminInterviewsView: React.FC = () => {
   });
 
   const filteredBase = useMemo(() => {
-    const query = candidateQuery.trim().toLowerCase();
     return interviews.filter((interview) => {
       if (interview.status === 'Cancelled') return false;
-      if (clientFilter !== 'All' && interview.clientId !== clientFilter && interview.clientName !== clientFilter) {
-        return false;
-      }
-      if (evaluatorFilter !== 'All' && interview.evaluatorId !== evaluatorFilter) return false;
       if (appliedFromDate || appliedToDate) {
         const dateKey = getLocalDateKey(interview.scheduledStart || interview.requestedAt, interview.timezone || timezone);
         if (!dateKey) return false;
         if (appliedFromDate && dateKey < appliedFromDate) return false;
         if (appliedToDate && dateKey > appliedToDate) return false;
       }
-      if (query) {
-        const haystack = [
-          interview.candidateName,
-          interview.candidateId,
-          interview.appliedPosition,
-          interview.clientName,
-          ...(interview.requiredSkills || []),
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(query)) return false;
-      }
       return true;
     });
-  }, [interviews, clientFilter, evaluatorFilter, appliedFromDate, appliedToDate, candidateQuery, timezone]);
+  }, [interviews, appliedFromDate, appliedToDate, timezone]);
 
   const upcoming = useMemo(() => {
     const now = Date.now();
@@ -718,7 +925,19 @@ export const TeAdminInterviewsView: React.FC = () => {
 
   const completed = useMemo(() => {
     return filteredBase
-      .filter((interview) => interview.status === 'Completed')
+      .filter(
+        (interview) =>
+          interview.status === 'Completed' && interview.completionOutcome !== 'Incomplete'
+      )
+      .sort((a, b) => Date.parse(b.scheduledStart || b.completedAt || '') - Date.parse(a.scheduledStart || a.completedAt || ''));
+  }, [filteredBase]);
+
+  const incomplete = useMemo(() => {
+    return filteredBase
+      .filter(
+        (interview) =>
+          interview.status === 'Completed' && interview.completionOutcome === 'Incomplete'
+      )
       .sort((a, b) => Date.parse(b.scheduledStart || b.completedAt || '') - Date.parse(a.scheduledStart || a.completedAt || ''));
   }, [filteredBase]);
 
@@ -737,19 +956,23 @@ export const TeAdminInterviewsView: React.FC = () => {
     });
   }, [completed, completionFilter]);
 
-  const rows = activeTab === 'upcoming' ? upcoming : completedVisible;
+  const rows = activeTab === 'upcoming' ? upcoming : activeTab === 'incomplete' ? incomplete : completedVisible;
 
   useEffect(() => {
     const paramId = searchParams.get('id');
     const tabParam = searchParams.get('tab');
-    if (tabParam === 'completed' || tabParam === 'upcoming') {
+    if (tabParam === 'completed' || tabParam === 'upcoming' || tabParam === 'incomplete') {
       setActiveTab(tabParam);
     }
     if (!paramId || interviews.length === 0) return;
     const match = interviews.find((item) => item.id === paramId);
     if (!match) return;
     if (match.status === 'Completed') {
-      setActiveTab('completed');
+      if (match.completionOutcome === 'Incomplete') {
+        setActiveTab('incomplete');
+      } else {
+        setActiveTab('completed');
+      }
       if (isRejectedDecision(match) && !rejectionRemarksSubmitted(match)) {
         setCompleteDialogId(match.id);
         setCompleteStep('outcome');
@@ -1015,7 +1238,7 @@ export const TeAdminInterviewsView: React.FC = () => {
   const handleJoin = async (interview: InterviewDto) => {
     const link = joinLink(interview);
     if (!link) {
-      showToast('No interview link is available for this session.', 'error');
+      showToast('No evaluation link is available for this session.', 'error');
       return;
     }
     if (canJoinInterview(interview) && ['Scheduled', 'Upcoming', 'Rescheduled'].includes(interview.status)) {
@@ -1027,38 +1250,10 @@ export const TeAdminInterviewsView: React.FC = () => {
         setInterviews((prev) => prev.map((item) => (item.id === interview.id ? updated : item)));
         syncBackendInterviews([updated]);
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Unable to mark interview in progress', 'error');
+        showToast(err instanceof Error ? err.message : 'Unable to mark evaluation in progress', 'error');
       }
     }
     window.open(link, '_blank', 'noopener,noreferrer');
-  };
-
-  const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
-    try {
-      exportRows(
-        `Technical Evaluator Admin Interviews - ${activeTab}`,
-        rows.map((interview) => ({
-          'Interview ID': interview.id,
-          Candidate: interview.candidateName,
-          Position: interview.appliedPosition,
-          Client: interview.clientName,
-          Evaluator: interview.evaluatorName,
-          'Interview Date': interviewDateLabel(interview, timezone),
-          'Start / End': formatTimeRange(interview, timezone),
-          Status: interview.status,
-          'Submission Status': submissionStatusLabel(interview),
-          Decision: outcomeDisplayLabel(interview),
-          'Rejection Remarks': interview.rejectionRemarks || interview.incompleteReason || '',
-          'Evaluation Status': adminEvalLabel(interview),
-          'Remarks Status': remarksLabel(interview),
-          Link: joinLink(interview) || '',
-        })),
-        format
-      );
-      showToast(`Exported ${rows.length} interviews`, 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Interview export failed', 'error');
-    }
   };
 
   const completedActionButtons = (interview: InterviewDto) => {
@@ -1127,42 +1322,28 @@ export const TeAdminInterviewsView: React.FC = () => {
     const primaryActions = actions.slice(0, 2);
     const overflowActions = actions.slice(2);
 
-    const toneSx = (tone?: ActionItem['tone']) =>
-      tone === 'error'
-        ? {
-            ...ACTION_BTN_SX,
-            color: 'var(--color-error-text)',
-            borderColor: 'color-mix(in srgb, var(--color-error) 40%, var(--color-border-subtle))',
-            backgroundColor: 'color-mix(in srgb, var(--color-error) 6%, var(--color-bg-card))',
-            '&:hover': {
-              ...ACTION_BTN_SX['&:hover'],
-              color: 'var(--color-error-text)',
-              borderColor: 'var(--color-error)',
-              backgroundColor: 'color-mix(in srgb, var(--color-error) 10%, var(--color-bg-card))',
-            },
-          }
-        : tone === 'primary'
-          ? {
-              ...ACTION_BTN_SX,
-              color: 'var(--color-primary)',
-              borderColor: 'color-mix(in srgb, var(--color-primary) 45%, var(--color-border-subtle))',
-              backgroundColor: 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))',
-              fontWeight: 700,
-            }
-          : ACTION_BTN_SX;
-
     return (
-      <Box sx={COMPLETED_ACTIONS_ROW_SX}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'nowrap',
+          justifyContent: 'flex-end',
+          alignItems: 'center',
+          gap: 0.75,
+          whiteSpace: 'nowrap',
+        }}
+      >
         {forwarded && <StatusBadge status="Forwarded to Recruiter" />}
         {primaryActions.map((action) => (
-          <Tooltip key={action.key} title={action.label} arrow>
+          <Tooltip key={action.key} title={action.label}>
             <Button
               size="small"
-              variant="outlined"
+              variant={action.tone === 'primary' ? 'contained' : 'outlined'}
+              color={action.tone === 'error' ? 'error' : 'primary'}
               aria-label={action.label}
               startIcon={action.icon}
               onClick={action.onClick}
-              sx={toneSx(action.tone)}
+              sx={{ whiteSpace: 'nowrap' }}
             >
               {action.shortLabel}
             </Button>
@@ -1170,7 +1351,7 @@ export const TeAdminInterviewsView: React.FC = () => {
         ))}
         {overflowActions.length > 0 && (
           <>
-            <Tooltip title="More actions" arrow>
+            <Tooltip title="More actions">
               <IconButton
                 size="small"
                 aria-label="More actions"
@@ -1179,9 +1360,8 @@ export const TeAdminInterviewsView: React.FC = () => {
                 onClick={(event) =>
                   setActionsMenu({ interviewId: interview.id, anchor: event.currentTarget })
                 }
-                sx={MORE_BTN_SX}
               >
-                <MoreVertIcon sx={{ fontSize: 20 }} />
+                <MoreVertIcon fontSize="small" />
               </IconButton>
             </Tooltip>
             <Menu
@@ -1211,9 +1391,9 @@ export const TeAdminInterviewsView: React.FC = () => {
             size="small"
             variant="contained"
             disabled={busy}
-            startIcon={<SendOutlinedIcon sx={{ fontSize: 17 }} />}
+            startIcon={<SendOutlinedIcon fontSize="small" />}
             onClick={() => void handleForwardToRecruiter(interview)}
-            sx={FORWARD_BTN_SX}
+            sx={{ whiteSpace: 'nowrap' }}
           >
             Forward
           </Button>
@@ -1224,158 +1404,86 @@ export const TeAdminInterviewsView: React.FC = () => {
 
   return (
     <PageTransition>
-      <Box
-        sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 0,
-          '& .MuiOutlinedInput-root': {
-            borderRadius: '10px',
-            backgroundColor: 'var(--color-bg-subtle)',
-          },
-        }}
-      >
+      <Box>
         <Box
           sx={{
             display: 'flex',
             flexWrap: 'wrap',
-            alignItems: 'flex-start',
+            alignItems: 'center',
             justifyContent: 'space-between',
             gap: 2,
-            mb: 2,
-            p: { xs: 1.75, md: 2 },
-            borderRadius: '14px',
-            border: '1px solid var(--color-border-subtle)',
-            background:
-              'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
-            boxShadow: 'var(--color-glass-shadow)',
+            mb: 2.5,
           }}
         >
           <Box sx={{ minWidth: 0 }}>
             <Typography
-              variant="overline"
-              sx={{
-                color: 'var(--color-success-text)',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                fontSize: '0.68rem',
-              }}
-            >
-              Interview Operations
-            </Typography>
-            <Typography
               variant="h4"
               sx={{
-                fontWeight: 800,
-                fontSize: { xs: '1.35rem', md: '1.65rem' },
-                letterSpacing: '-0.025em',
+                fontWeight: 700,
+                fontSize: { xs: '1.35rem', md: '1.7rem' },
                 lineHeight: 1.2,
               }}
             >
               My Evaluations
             </Typography>
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+              Candidates grouped by Upcoming, Completed, and Incomplete Evaluations
+            </Typography>
           </Box>
-          <ExportMenu onExport={handleExport} disabled={rows.length === 0} />
+
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, flexShrink: 0 }}>
+            <DateRangeFilter
+              autoApply
+              label=""
+              clearIcon={<SyncOutlinedIcon fontSize="small" />}
+              clearTooltip="Reset Date Filter"
+              appliedFrom={appliedFromDate}
+              appliedTo={appliedToDate}
+              onApply={(from, to) => {
+                setAppliedFromDate(from);
+                setAppliedToDate(to);
+              }}
+              onClear={() => {
+                setAppliedFromDate('');
+                setAppliedToDate('');
+                setCompletionFilter('all');
+              }}
+            />
+          </Box>
         </Box>
 
         <Paper
           sx={{
-            p: { xs: 1.5, md: 1.75 },
-            mb: 2,
-            border: '1px solid var(--color-border-subtle)',
-            borderRadius: '16px',
-            boxShadow: 'var(--color-glass-shadow)',
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 1.25,
-            alignItems: 'center',
-          }}
-        >
-          <TextField
-            size="small"
-            label="Search candidate"
-            placeholder="Name, role, client, skill"
-            value={candidateQuery}
-            onChange={(event) => setCandidateQuery(event.target.value)}
-            sx={{ minWidth: { xs: '100%', sm: 220 }, flex: '1 1 220px' }}
-          />
-          <TextField
-            select
-            size="small"
-            label="Client"
-            value={clientFilter}
-            onChange={(event) => setClientFilter(event.target.value)}
-            sx={{ minWidth: 160 }}
-          >
-            <MenuItem value="All">All Clients</MenuItem>
-            {clients.map((client) => (
-              <MenuItem key={client.id} value={client.id}>
-                <ClientName name={client.name} />
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            select
-            size="small"
-            label="Evaluator"
-            value={evaluatorFilter}
-            onChange={(event) => setEvaluatorFilter(event.target.value)}
-            sx={{ minWidth: 180 }}
-          >
-            <MenuItem value="All">All Evaluators</MenuItem>
-            {evaluators.map((evaluator) => (
-              <MenuItem key={evaluator.id} value={evaluator.id}>
-                {evaluator.name}
-              </MenuItem>
-            ))}
-          </TextField>
-          <DateRangeFilter
-            label="Interview date"
-            autoApply
-            hideActionButtons
-            appliedFrom={appliedFromDate}
-            appliedTo={appliedToDate}
-            onApply={(from, to) => {
-              setAppliedFromDate(from);
-              setAppliedToDate(to);
-            }}
-            onClear={() => {
-              setAppliedFromDate('');
-              setAppliedToDate('');
-            }}
-          />
-        </Paper>
-
-        <Paper
-          sx={{
-            px: 1.25,
-            border: '1px solid var(--color-border-subtle)',
-            borderRadius: '16px',
-            boxShadow: 'var(--color-glass-shadow)',
-            mb: 2,
+            mb: 2.5,
+            px: 1,
+            border: '1px solid var(--color-border)',
+            borderRadius: '10px',
+            overflow: 'hidden',
           }}
         >
           <Tabs
             value={activeTab}
-            onChange={(_, value) => setActiveTab(value as AdminInterviewTab)}
+            onChange={(_, value) => {
+              setActiveTab(value as AdminInterviewTab);
+              if (value !== 'completed') setCompletionFilter('all');
+            }}
+            variant="scrollable"
+            scrollButtons="auto"
             sx={{
-              minHeight: 44,
               '& .MuiTab-root': {
-                minHeight: 44,
-                px: 2.25,
                 textTransform: 'none',
                 fontWeight: 700,
-                fontSize: '0.875rem',
               },
             }}
           >
             <Tab value="upcoming" label={`Upcoming (${upcoming.length})`} />
             <Tab value="completed" label={`Completed (${completed.length})`} />
+            <Tab value="incomplete" label={`Incomplete (${incomplete.length})`} />
           </Tabs>
         </Paper>
 
         {activeTab === 'completed' && (
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1.75 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2.5 }}>
             {(
               [
                 ['all', 'All', completed.length],
@@ -1419,18 +1527,23 @@ export const TeAdminInterviewsView: React.FC = () => {
                 <Chip
                   key={id}
                   clickable
+                  size="small"
                   label={`${label} · ${count}`}
+                  color={selected ? 'primary' : 'default'}
+                  variant={selected ? 'filled' : 'outlined'}
                   onClick={() => setCompletionFilter(id)}
                   sx={{
                     fontWeight: 700,
                     height: 30,
+                    borderRadius: '999px',
                     bgcolor: selected
-                      ? 'color-mix(in srgb, var(--color-primary) 14%, #fff)'
+                      ? 'color-mix(in srgb, var(--color-primary) 14%, var(--color-bg-card))'
                       : 'var(--color-bg-subtle)',
-                    border: selected
-                      ? '1px solid color-mix(in srgb, var(--color-primary) 40%, transparent)'
-                      : '1px solid var(--color-border-subtle)',
                     color: selected ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+                    border: selected
+                      ? '1px solid color-mix(in srgb, var(--color-primary) 35%, var(--color-border-subtle))'
+                      : '1px solid var(--color-border-subtle)',
+                    '& .MuiChip-label': { px: 1.25 },
                   }}
                 />
               );
@@ -1438,307 +1551,189 @@ export const TeAdminInterviewsView: React.FC = () => {
           </Box>
         )}
 
-        <Paper
+        <TableContainer
+          component={Paper}
           sx={{
-            border: '1px solid var(--color-border-subtle)',
-            borderRadius: '16px',
-            boxShadow: 'var(--color-glass-shadow)',
-            overflow: 'hidden',
+            border: '1px solid var(--color-border)',
+            borderRadius: '10px',
+            overflowX: 'auto',
           }}
         >
-          <Box sx={{ overflowX: 'auto' }}>
-            <Box
-              component="table"
-              sx={{
-                width: '100%',
-                minWidth: activeTab === 'upcoming' ? 1080 : 1180,
-                tableLayout: 'fixed',
-                borderCollapse: 'separate',
-                borderSpacing: 0,
-                '& th, & td': {
-                  px: 1.1,
-                  py: 1.15,
-                  textAlign: 'left',
-                  borderBottom: '1px solid var(--color-border-subtle)',
-                  verticalAlign: 'middle',
-                },
-                '& th': {
-                  fontSize: '0.68rem',
-                  fontWeight: 700,
-                  letterSpacing: '0.04em',
-                  textTransform: 'uppercase',
-                  color: 'var(--color-text-secondary)',
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 90%, #3B82F6 4%)',
-                  whiteSpace: 'nowrap',
-                },
-                '& tbody tr:hover': {
-                  backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg-hover))',
-                },
-                '& td:last-child, & th:last-child': {
-                  overflow: 'visible',
-                },
-              }}
-            >
-              <thead>
-                <tr>
-                  <th style={{ width: '14%' }}>Candidate</th>
-                  <th style={{ width: '15%' }}>Role / Skills</th>
-                  <th style={{ width: '11%' }}>Evaluator</th>
-                  <th style={{ width: '9%' }}>Date</th>
-                  {activeTab === 'upcoming' ? (
-                    <>
-                      <th style={{ width: '12%' }}>Start – End</th>
-                      <th style={{ width: '10%' }}>Status</th>
-                      <th style={{ width: '11%' }}>Interview Link</th>
-                      <th style={{ width: '18%', textAlign: 'right' }}>Actions</th>
-                    </>
-                  ) : (
-                    <>
-                      <th style={{ width: '12%' }}>Decision</th>
-                      <th style={{ width: '9%' }}>Eval Sheet</th>
-                      <th style={{ width: '8%' }}>Remarks</th>
-                      <th style={{ width: '22%', textAlign: 'right' }}>Actions</th>
-                    </>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={8}>
-                      <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
-                        {activeTab === 'upcoming'
-                          ? 'No upcoming interviews match the current filters.'
-                          : 'No completed interviews match the current filters.'}
-                      </Typography>
-                    </td>
-                  </tr>
-                ) : (
-                  rows.map((interview) => {
-                    const link = joinLink(interview);
-                    const joinable = canJoinInterview(interview);
-                    const zone = interview.timezone || timezone;
-                    const submission = submissionStatusLabel(interview);
-                    return (
-                      <tr key={interview.id}>
-                        <td>
-                          <Typography
-                            variant="body2"
-                            sx={{
-                              fontWeight: 700,
-                              lineHeight: 1.25,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                            title={interview.candidateName}
-                          >
+          <Table sx={{ minWidth: 860 }}>
+            <TableHead>
+              <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
+                <TableCell sx={{ fontWeight: 700, width: 70 }}>Sr. No.</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Candidate Name</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Job Role</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Client Name</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Recruiter</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Date and Time</TableCell>
+                <TableCell sx={{ fontWeight: 700 }} align="right">
+                  Actions
+                </TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} align="center" sx={{ py: 5, color: 'var(--color-text-secondary)' }}>
+                    {activeTab === 'upcoming'
+                      ? 'No upcoming evaluations scheduled right now.'
+                      : activeTab === 'incomplete'
+                        ? 'No incomplete evaluations recorded.'
+                        : completionFilter !== 'all'
+                          ? 'No completed evaluations match this filter.'
+                          : 'No completed evaluations yet.'}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                rows.map((interview, idx) => {
+                  const joinable = canJoinInterview(interview);
+                  const zone = interview.timezone || timezone;
+                  const submission = submissionStatusLabel(interview);
+                  return (
+                    <TableRow key={interview.id} hover>
+                      <TableCell>
+                        <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 600 }}>
+                          {idx + 1}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 700 }}>
                             {interview.candidateName || '—'}
                           </Typography>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                          >
-                            {interview.candidateId || '—'}
-                          </Typography>
-                        </td>
-                        <td>
-                          <Typography
-                            variant="body2"
-                            sx={{
-                              fontWeight: 600,
-                              lineHeight: 1.3,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                            title={interview.appliedPosition || undefined}
-                          >
-                            {interview.appliedPosition || '—'}
-                          </Typography>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                          >
-                            {(interview.requiredSkills || []).slice(0, 3).join(', ') || '—'}
-                          </Typography>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                          >
-                            <ClientName name={interview.clientName} />
-                          </Typography>
-                        </td>
-                        <td>
-                          <Typography
-                            variant="body2"
-                            sx={{
-                              fontWeight: 600,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                            title={interview.evaluatorName || undefined}
-                          >
-                            {interview.evaluatorName || '—'}
-                          </Typography>
-                        </td>
-                        <td>
-                          <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                            {interviewDateLabel(interview, zone)}
-                          </Typography>
-                        </td>
+                          {activeTab === 'upcoming' && <StatusBadge status={interview.status} />}
+                          {activeTab === 'completed' && (
+                            <Typography
+                              variant="caption"
+                              sx={{
+                                fontWeight: 700,
+                                color:
+                                  submission === 'Forwarded to Recruiter' || submission === 'Ready to Forward'
+                                    ? 'var(--color-success-text)'
+                                    : 'var(--color-text-secondary)',
+                              }}
+                            >
+                              {submission}
+                            </Typography>
+                          )}
+                          {activeTab === 'incomplete' && (
+                            <StatusBadge status={isRejectedDecision(interview) ? 'Rejected' : interview.status} />
+                          )}
+                          {activeTab === 'incomplete' && interview.incompleteReason && (
+                            <Typography variant="caption" color="warning.main" sx={{ fontWeight: 600 }}>
+                              Reason: {interview.incompleteReason}
+                            </Typography>
+                          )}
+                        </Box>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2">{interview.appliedPosition || '—'}</Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2">
+                          <ClientName name={interview.clientName} />
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2">{getRecruiterName(interview)}</Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2" className="font-mono-tabular">
+                          {interview.scheduledStart
+                            ? formatDateTime(interview.scheduledStart, zone)
+                            : 'Not Scheduled'}
+                        </Typography>
+                      </TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         {activeTab === 'upcoming' ? (
-                          <>
-                            <td>
-                              <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 600 }}>
-                                {timeOnly(interview.scheduledStart, zone)} – {timeOnly(interview.scheduledEnd, zone)}
-                              </Typography>
-                            </td>
-                            <td>
-                              <StatusBadge status={interview.status} />
-                            </td>
-                            <td>
-                              {link ? (
-                                <Tooltip title={link}>
-                                  <Link
-                                    href={link}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={(event) => {
-                                      event.preventDefault();
-                                      void handleJoin(interview);
-                                    }}
-                                    sx={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: 0.5,
-                                      maxWidth: 180,
-                                      fontSize: '0.78rem',
-                                      fontWeight: 700,
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                  >
-                                    Open link
-                                    <OpenInNewOutlinedIcon sx={{ fontSize: 14 }} />
-                                  </Link>
-                                </Tooltip>
-                              ) : (
-                                <Typography variant="caption" color="text.secondary">
-                                  No link
-                                </Typography>
-                              )}
-                            </td>
-                            <td style={{ textAlign: 'right' }}>
-                              <Box sx={UPCOMING_ACTIONS_ROW_SX}>
-                                <Tooltip title="Join Interview" arrow>
-                                  <span>
-                                    <Button
-                                      size="small"
-                                      variant={joinable ? 'contained' : 'outlined'}
-                                      disabled={!joinable}
-                                      startIcon={<OpenInNewOutlinedIcon sx={{ fontSize: 17 }} />}
-                                      onClick={() => void handleJoin(interview)}
-                                      sx={joinable ? FORWARD_BTN_SX : ACTION_BTN_SX}
-                                    >
-                                      Join
-                                    </Button>
-                                  </span>
-                                </Tooltip>
-                                <Tooltip title="Complete Interview" arrow>
-                                  <Button
-                                    size="small"
-                                    variant="outlined"
-                                    startIcon={<CheckCircleOutlineIcon sx={{ fontSize: 17 }} />}
-                                    onClick={() => {
-                                      setCompleteStep('outcome');
-                                      setRejectSectionOpen(false);
-                                      setRejectionRemarksDraft('');
-                                      setCompleteDialogId(interview.id);
-                                    }}
-                                    sx={ACTION_BTN_SX}
-                                  >
-                                    Complete
-                                  </Button>
-                                </Tooltip>
-                              </Box>
-                            </td>
-                          </>
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              flexWrap: 'nowrap',
+                              justifyContent: 'flex-end',
+                              alignItems: 'center',
+                              gap: 0.75,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            <Tooltip title="View Resume & JD">
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<DescriptionOutlinedIcon fontSize="small" />}
+                                sx={{ whiteSpace: 'nowrap' }}
+                                onClick={() => void openCandidateDocuments(interview)}
+                              >
+                                Resume &amp; JD
+                              </Button>
+                            </Tooltip>
+                            <Button
+                              size="small"
+                              variant="contained"
+                              disabled={!joinable}
+                              startIcon={<LaunchOutlinedIcon fontSize="small" />}
+                              sx={{ whiteSpace: 'nowrap' }}
+                              onClick={() => void handleJoin(interview)}
+                            >
+                              Join Interview
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<CheckCircleOutlineIcon fontSize="small" />}
+                              sx={{ whiteSpace: 'nowrap' }}
+                              onClick={() => {
+                                setCompleteStep('outcome');
+                                setRejectSectionOpen(false);
+                                setRejectionRemarksDraft('');
+                                setCompleteDialogId(interview.id);
+                              }}
+                            >
+                              Complete
+                            </Button>
+                          </Box>
                         ) : (
-                          <>
-                            <td>
-                              <Box>
-                                <Chip
-                                  size="small"
-                                  label={outcomeDisplayLabel(interview)}
-                                  sx={{
-                                    fontWeight: 700,
-                                    mb: 0.5,
-                                    bgcolor: isRejectedDecision(interview)
-                                      ? 'color-mix(in srgb, var(--color-error) 14%, #fff)'
-                                      : 'color-mix(in srgb, var(--color-success) 14%, #fff)',
-                                    color: isRejectedDecision(interview)
-                                      ? 'var(--color-error-text)'
-                                      : 'var(--color-success-text)',
-                                    border: '1px solid var(--color-border-subtle)',
-                                  }}
-                                />
-                                <Typography
-                                  variant="caption"
-                                  sx={{
-                                    display: 'block',
-                                    fontWeight: 700,
-                                    color:
-                                      submission === 'Forwarded to Recruiter' ||
-                                      submission === 'Ready to Forward'
-                                        ? 'var(--color-success-text)'
-                                        : 'var(--color-text-secondary)',
-                                  }}
-                                >
-                                  {submission}
-                                </Typography>
-                                {isRejectedDecision(interview) &&
-                                (interview.rejectionRemarks || interview.incompleteReason) ? (
-                                  <Typography
-                                    variant="caption"
-                                    color="text.secondary"
-                                    sx={{
-                                      display: 'block',
-                                      mt: 0.25,
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                    title={String(interview.rejectionRemarks || interview.incompleteReason || '')}
-                                  >
-                                    {interview.rejectionRemarks || interview.incompleteReason}
-                                  </Typography>
-                                ) : null}
-                              </Box>
-                            </td>
-                            <td>
-                              <StatusBadge status={adminEvalLabel(interview)} />
-                            </td>
-                            <td>
-                              <StatusBadge status={remarksLabel(interview)} />
-                            </td>
-                            <td style={{ textAlign: 'right' }}>{completedActionButtons(interview)}</td>
-                          </>
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              flexWrap: 'nowrap',
+                              justifyContent: 'flex-end',
+                              alignItems: 'center',
+                              gap: 0.75,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            <Tooltip title="View Resume & JD">
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<DescriptionOutlinedIcon fontSize="small" />}
+                                sx={{ whiteSpace: 'nowrap' }}
+                                onClick={() => void openCandidateDocuments(interview)}
+                              >
+                                Resume &amp; JD
+                              </Button>
+                            </Tooltip>
+                            {completedActionButtons(interview)}
+                          </Box>
                         )}
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </Box>
-          </Box>
-        </Paper>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
       </Box>
+
+      <TeAdminCandidateDetailsDrawer
+        open={Boolean(docsDrawerCandidate)}
+        candidate={docsDrawerCandidate}
+        onClose={() => setDocsDrawerCandidate(null)}
+      />
 
       <Dialog
         open={Boolean(formInterview)}
@@ -1836,7 +1831,7 @@ export const TeAdminInterviewsView: React.FC = () => {
       >
         {completeDialogInterview && completeStep === 'outcome' && (
           <>
-            <DialogTitle sx={{ fontWeight: 800 }}>Complete Interview</DialogTitle>
+            <DialogTitle sx={{ fontWeight: 800 }}>Complete Evaluation</DialogTitle>
             <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '12px !important' }}>
               <Alert severity="info" sx={{ borderRadius: '10px' }}>
                 Choose the final decision for{' '}
@@ -1884,7 +1879,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                     Rejection Remarks
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Candidate ID: {completeDialogInterview.candidateId || '—'} · Interview ID:{' '}
+                    Candidate ID: {completeDialogInterview.candidateId || '—'} · Evaluation ID:{' '}
                     {completeDialogInterview.id}
                   </Typography>
                   <TextField
@@ -1984,14 +1979,14 @@ export const TeAdminInterviewsView: React.FC = () => {
         >
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.25 }}>
-              Interview Transcript
+              Evaluation Transcript
             </Typography>
             <Typography variant="caption" color="text.secondary">
               {transcriptInterview?.candidateName || 'Candidate'} · Candidate ID:{' '}
               {transcriptInterview?.candidateId ||
                 transcriptRecord?.candidate_id ||
                 '—'}{' '}
-              · Interview ID: {transcriptInterviewId}
+              · Evaluation ID: {transcriptInterviewId}
             </Typography>
           </Box>
           <IconButton

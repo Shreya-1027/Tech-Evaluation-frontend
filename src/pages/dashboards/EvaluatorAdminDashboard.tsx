@@ -1,11 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
   CircularProgress,
   IconButton,
-  LinearProgress,
   MenuItem,
   Paper,
   Skeleton,
@@ -13,8 +12,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
+import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import HourglassEmptyOutlinedIcon from '@mui/icons-material/HourglassEmptyOutlined';
 import PersonAddAltOutlinedIcon from '@mui/icons-material/PersonAddAltOutlined';
 import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
@@ -23,12 +22,11 @@ import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlin
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
 import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import ArrowForwardOutlinedIcon from '@mui/icons-material/ArrowForwardOutlined';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
-import AssignmentIndOutlinedIcon from '@mui/icons-material/AssignmentIndOutlined';
-import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useNavigate } from 'react-router-dom';
 import { ClientName } from '../../components/ClientName';
 import { PageTransition } from '../../components/PageTransition';
+import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../context/ToastContext';
 import {
   candidatesApi,
@@ -39,16 +37,64 @@ import {
 } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { CandidateDto, ClientDto, EvaluatorProfileDto, InterviewDto } from '../../types';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateOnly } from '../../utils/formatters';
 
 type FeedbackRecord = Record<string, unknown>;
 type SheetRecord = Record<string, unknown>;
-type DateRangeKey = 'today' | 'last7' | 'last30' | 'month' | 'custom';
+type RecheckRecord = Record<string, unknown>;
+type DateRangeKey = 'today' | 'last7' | 'last30' | 'custom';
+
+type PendingSubmissionRow = {
+  id: string;
+  candidateId: string;
+  candidateName: string;
+  evaluatorName: string;
+  submissionType: 'Evaluation Sheet' | 'Incomplete Remark' | 'Rejection Remark' | 'Feedback Remarks';
+  pendingStatus: string;
+  focus: 'sheet' | 'feedback';
+  entityId: string;
+  evaluationId: string;
+};
 
 const ASSIGNABLE_STATUSES = ['Draft', 'Evaluation Requested', 'Pending Assignment'] as const;
-const ASSIGNED_INTERVIEW_STATUSES = ['Assigned', 'Scheduled', 'Upcoming', 'Rescheduled'] as const;
+const ASSIGNED_PENDING_STATUSES = [
+  'Assigned',
+  'Scheduled',
+  'In Progress',
+  'Awaiting Feedback',
+  'Correction Required',
+] as const;
 const DEFAULT_RANGE: DateRangeKey = 'last7';
 const DEFAULT_CLIENT = 'All';
+
+function isEvaluatorOwned(row: Record<string, unknown>): boolean {
+  return String(row.submissionSource || 'EVALUATOR') !== 'ADMIN';
+}
+
+function sheetAwaitingEvaluator(sheet: SheetRecord | undefined): boolean {
+  if (!sheet) return true;
+  const report = String(sheet.reportStatus || '');
+  const status = String(sheet.status || '');
+  if (report === 'Correction Required' || report === 'Returned for Correction') return true;
+  if (status === 'Draft' || report === 'Draft' || !sheet.submittedAt) return true;
+  return false;
+}
+
+function feedbackAwaitingEvaluator(feedback: FeedbackRecord | undefined): boolean {
+  if (!feedback) return true;
+  const status = String(feedback.status || '');
+  if (status === 'Correction Required' || status === 'Returned for Correction') return true;
+  if (status === 'Draft' || status === 'Report Pending' || !feedback.submittedAt) return true;
+  return false;
+}
+
+function remarkSubmissionType(interview: InterviewDto, feedback: FeedbackRecord | undefined): PendingSubmissionRow['submissionType'] {
+  const outcome = String(interview.completionOutcome || '');
+  const decision = String(interview.candidateDecision || feedback?.recommendation || feedback?.conclusion || '');
+  if (/incomplete/i.test(outcome)) return 'Incomplete Remark';
+  if (/reject/i.test(decision) || /reject/i.test(outcome)) return 'Rejection Remark';
+  return 'Feedback Remarks';
+}
 
 function startOfDay(d: Date): Date {
   const x = new Date(d);
@@ -62,7 +108,24 @@ function endOfDay(d: Date): Date {
   return x;
 }
 
-function resolveRange(key: DateRangeKey, customFrom: string, customTo: string): { start: Date; end: Date; label: string } {
+function toDateInputValue(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatCustomDayLabel(isoDate: string): string {
+  const parsed = isoDate ? new Date(`${isoDate}T00:00:00`) : new Date();
+  if (!Number.isFinite(parsed.getTime())) return 'Custom Date';
+  return parsed.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function resolveRange(key: DateRangeKey, customDate: string): { start: Date; end: Date; label: string } {
   const now = new Date();
   if (key === 'today') {
     return { start: startOfDay(now), end: endOfDay(now), label: 'Today' };
@@ -77,16 +140,12 @@ function resolveRange(key: DateRangeKey, customFrom: string, customTo: string): 
     start.setDate(start.getDate() - 29);
     return { start, end: endOfDay(now), label: 'Last 30 Days' };
   }
-  if (key === 'month') {
-    return {
-      start: startOfDay(new Date(now.getFullYear(), now.getMonth(), 1)),
-      end: endOfDay(now),
-      label: 'This Month',
-    };
-  }
-  const from = customFrom ? startOfDay(new Date(customFrom)) : startOfDay(now);
-  const to = customTo ? endOfDay(new Date(customTo)) : endOfDay(now);
-  return { start: from, end: to, label: 'Custom' };
+  const day = customDate ? startOfDay(new Date(`${customDate}T00:00:00`)) : startOfDay(now);
+  return {
+    start: day,
+    end: endOfDay(day),
+    label: formatCustomDayLabel(customDate || toDateInputValue(now)),
+  };
 }
 
 function inRange(iso: string | null | undefined, start: Date, end: Date): boolean {
@@ -123,34 +182,26 @@ function feedbackNeedsReview(feedback: FeedbackRecord): boolean {
 }
 
 const cardBaseSx = {
-  p: { xs: 1.5, md: 1.75 },
-  border: '1px solid #E6EDF5',
+  p: { xs: 1.75, md: 2 },
+  border: '1px solid var(--color-border-subtle)',
   borderRadius: '14px',
-  background: '#fff',
-  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.04)',
-  transition: 'border-color 180ms ease, box-shadow 180ms ease',
+  background: 'var(--color-bg-card)',
+  boxShadow: '0 1px 2px color-mix(in srgb, var(--color-text-primary) 4%, transparent)',
+  transition: 'border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease',
 } as const;
 
 const interactiveCardSx = {
   ...cardBaseSx,
   cursor: 'pointer',
   '&:hover': {
-    borderColor: '#C9D8F5',
-    boxShadow: '0 10px 28px rgba(37, 99, 235, 0.08)',
+    borderColor: 'color-mix(in srgb, var(--color-primary) 45%, var(--color-border-subtle))',
+    boxShadow: '0 8px 22px color-mix(in srgb, var(--color-primary) 12%, transparent)',
+    transform: 'translateY(-1px)',
   },
   '&:focus-visible': {
-    outline: '2px solid rgba(37, 99, 235, 0.4)',
+    outline: '2px solid color-mix(in srgb, var(--color-primary) 55%, transparent)',
     outlineOffset: 2,
   },
-} as const;
-
-const microLabelSx = {
-  fontSize: '0.68rem',
-  fontWeight: 700,
-  letterSpacing: '0.07em',
-  textTransform: 'uppercase',
-  color: '#94A3B8',
-  mb: 0.6,
 } as const;
 
 const SectionTitle: React.FC<{ title: string; subtitle?: string; action?: React.ReactNode }> = ({
@@ -160,11 +211,11 @@ const SectionTitle: React.FC<{ title: string; subtitle?: string; action?: React.
 }) => (
   <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
     <Box sx={{ minWidth: 0 }}>
-      <Typography sx={{ fontWeight: 800, fontSize: '0.95rem', letterSpacing: '-0.02em', lineHeight: 1.2, color: '#0F172A' }}>
+      <Typography sx={{ fontWeight: 700, fontSize: '0.95rem', letterSpacing: '-0.02em', lineHeight: 1.3 }}>
         {title}
       </Typography>
       {subtitle && (
-        <Typography sx={{ color: '#94A3B8', display: 'block', mt: 0.35, fontSize: '0.75rem', fontWeight: 600 }}>
+        <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mt: 0.25 }}>
           {subtitle}
         </Typography>
       )}
@@ -199,12 +250,12 @@ const KpiCard: React.FC<{
   >
     <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
       <Typography
+        variant="caption"
         sx={{
-          color: '#64748B',
-          fontWeight: 700,
-          fontSize: '0.75rem',
+          color: 'var(--color-text-secondary)',
+          fontWeight: 600,
           lineHeight: 1.35,
-          letterSpacing: '-0.01em',
+          letterSpacing: '0.01em',
         }}
       >
         {label}
@@ -213,19 +264,19 @@ const KpiCard: React.FC<{
         sx={{
           width: 32,
           height: 32,
-          borderRadius: '10px',
-          display: 'grid',
-          placeItems: 'center',
+          borderRadius: '9px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
           background: accentSoft,
           color: accent,
           flexShrink: 0,
-          boxShadow: 'inset 0 0 0 1px rgba(15, 23, 42, 0.04)',
         }}
       >
         {icon}
       </Box>
     </Box>
-    <Typography className="tabular-nums" sx={{ fontWeight: 800, fontSize: '1.55rem', lineHeight: 1, letterSpacing: '-0.03em', color: '#0F172A' }}>
+    <Typography className="tabular-nums" sx={{ fontWeight: 800, fontSize: '1.7rem', lineHeight: 1, letterSpacing: '-0.03em' }}>
       {value.toLocaleString()}
     </Typography>
   </Box>
@@ -244,17 +295,17 @@ export const EvaluatorAdminDashboard: React.FC = () => {
   const [feedbackRecords, setFeedbackRecords] = useState<FeedbackRecord[]>([]);
   const [sheetRecords, setSheetRecords] = useState<SheetRecord[]>([]);
   const [swapRequests, setSwapRequests] = useState<Array<Record<string, unknown>>>([]);
+  const [recheckRecords, setRecheckRecords] = useState<RecheckRecord[]>([]);
 
   const [rangeKey, setRangeKey] = useState<DateRangeKey>(DEFAULT_RANGE);
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
+  const [customDate, setCustomDate] = useState(() => toDateInputValue(new Date()));
   const [clientFilter, setClientFilter] = useState(DEFAULT_CLIENT);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [candRes, intRes, evalRes, clientRes, feedbackRes, sheetRes, swapRes] = await Promise.all([
+      const [candRes, intRes, evalRes, clientRes, feedbackRes, sheetRes, swapRes, recheckRes] = await Promise.all([
         candidatesApi.list(),
         interviewsApi.list(),
         evaluatorsApi.list(),
@@ -262,6 +313,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
         feedbackApi.list(),
         feedbackApi.listSheets(),
         interviewsApi.swapRequests().catch(() => ({ swapRequests: [] as Array<Record<string, unknown>> })),
+        feedbackApi.listRechecks().catch(() => ({ rechecks: [] as RecheckRecord[] })),
       ]);
       setCandidates(candRes.candidates || []);
       setInterviews(intRes.interviews || []);
@@ -270,6 +322,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
       setFeedbackRecords(feedbackRes.feedback || []);
       setSheetRecords(sheetRes.sheets || []);
       setSwapRequests(swapRes.swapRequests || []);
+      setRecheckRecords(Array.isArray(recheckRes.rechecks) ? recheckRes.rechecks : []);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load dashboard';
       setError(message);
@@ -288,25 +341,9 @@ export const EvaluatorAdminDashboard: React.FC = () => {
   });
 
   const range = useMemo(
-    () => resolveRange(rangeKey, customFrom, customTo),
-    [customFrom, customTo, rangeKey]
+    () => resolveRange(rangeKey, customDate),
+    [customDate, rangeKey]
   );
-
-  const filtersDirty = useMemo(
-    () =>
-      rangeKey !== DEFAULT_RANGE
-      || clientFilter !== DEFAULT_CLIENT
-      || Boolean(customFrom)
-      || Boolean(customTo),
-    [clientFilter, customFrom, customTo, rangeKey]
-  );
-
-  const resetFilters = () => {
-    setRangeKey(DEFAULT_RANGE);
-    setCustomFrom('');
-    setCustomTo('');
-    setClientFilter(DEFAULT_CLIENT);
-  };
 
   const clientOptions = useMemo(() => {
     const fromApi = clients.map((c) => ({ id: c.id, name: c.name }));
@@ -372,7 +409,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
     [clientFilter, interviews, swapRequests]
   );
 
-  // Date + client filtered working set for overview / in-progress KPI / activity
+  // Date + client filtered working set for in-progress KPI
   const rangedInterviews = useMemo(
     () =>
       interviews.filter(
@@ -404,236 +441,389 @@ export const EvaluatorAdminDashboard: React.FC = () => {
     [activeEvaluators]
   );
 
-  const overview = useMemo(() => {
-    const pending = candidatesReadyForAssignment;
-    const assigned = rangedInterviews.filter((i) =>
-      (ASSIGNED_INTERVIEW_STATUSES as readonly string[]).includes(i.status)
-    ).length;
-    const inProgress = evaluationsInProgress;
-    const completed = rangedInterviews.filter((i) => i.status === 'Completed').length;
-    const total = pending + assigned + inProgress + completed;
-    const rows = [
-      { key: 'Pending', value: pending, color: '#D97706', soft: '#FEF3C7' },
-      { key: 'Assigned', value: assigned, color: '#4068F0', soft: '#E8EEFF' },
-      { key: 'In Progress', value: inProgress, color: '#5C82FF', soft: '#EEF2FF' },
-      { key: 'Completed', value: completed, color: '#128A42', soft: '#E6F8ED' },
-    ];
-    return {
-      total,
-      rows: rows.map((row) => ({
-        ...row,
-        pct: total > 0 ? Math.round((row.value / total) * 100) : 0,
-      })),
-    };
-  }, [candidatesReadyForAssignment, evaluationsInProgress, rangedInterviews]);
-
   const pendingActions = useMemo(
     () =>
       [
         {
           label: 'Candidates waiting for evaluator assignment',
           count: candidatesReadyForAssignment,
-          href: '/matching',
+          href: '/candidates',
           icon: <PersonAddAltOutlinedIcon sx={{ fontSize: 18 }} />,
-          accent: '#D97706',
-          soft: '#FEF3C7',
+          accent: 'var(--color-pending-text)',
+          soft: 'var(--color-pending-soft)',
         },
         {
           label: 'Evaluations waiting for review and approval',
           count: pendingEvaluations,
           href: '/feedback-review',
           icon: <RateReviewOutlinedIcon sx={{ fontSize: 18 }} />,
-          accent: '#4068F0',
-          soft: '#E8EEFF',
+          accent: 'var(--color-primary)',
+          soft: 'var(--color-primary-soft-bg)',
         },
         {
           label: 'Evaluator switching requests awaiting approval',
           count: pendingSwaps,
-          href: '/interviews',
+          href: '/candidates',
           icon: <SwapHorizOutlinedIcon sx={{ fontSize: 18 }} />,
-          accent: '#5C82FF',
-          soft: '#EEF2FF',
+          accent: 'color-mix(in srgb, #3B82F6 80%, var(--color-text-primary))',
+          soft: 'color-mix(in srgb, #3B82F6 12%, var(--color-bg-card))',
         },
       ].filter((item) => item.count > 0),
     [candidatesReadyForAssignment, pendingEvaluations, pendingSwaps]
   );
 
-  const recentActivity = useMemo(() => {
-    type Activity = { id: string; title: string; detail: string; at: string; href: string; icon: React.ReactNode };
-    const rows: Activity[] = [];
+  const pendingRecheckRows = useMemo(() => {
+    const candidateById = new Map(candidates.map((c) => [c.id, c]));
+    const interviewById = new Map(interviews.map((i) => [i.id, i]));
+    return recheckRecords
+      .filter((row) => {
+        if (String(row.status || '') !== 'Recheck Pending') return false;
+        return matchesClient(recordClientId(row) || String(candidateById.get(String(row.candidateId || ''))?.clientId || ''), clientFilter);
+      })
+      .map((row) => {
+        const candidateId = String(row.candidateId || '');
+        const evaluationId = String(row.evaluationId || row.interviewId || '');
+        const candidate = candidateById.get(candidateId);
+        const interview = interviewById.get(evaluationId);
+        const evaluatorName =
+          String(row.evaluatorName || '')
+          || interview?.evaluatorName
+          || candidate?.assignedEvaluatorName
+          || '—';
+        return {
+          id: String(row.id || `${candidateId}-${evaluationId}`),
+          candidateId,
+          candidateName: String(row.candidateName || candidate?.name || '—'),
+          clientName: String(row.clientName || candidate?.clientName || interview?.clientName || '—'),
+          evaluatorName,
+          recheckDate: String(row.requestedAt || ''),
+          status: String(row.status || 'Recheck Pending'),
+        };
+      })
+      .sort((a, b) => Date.parse(b.recheckDate || '') - Date.parse(a.recheckDate || ''));
+  }, [candidates, clientFilter, interviews, recheckRecords]);
 
-    rangedInterviews.forEach((i) => {
-      if (i.evaluatorId && i.evaluatorName && (i.requestedAt || i.scheduledStart)) {
-        rows.push({
-          id: `assign-${i.id}`,
-          title: 'Evaluator assigned',
-          detail: `${i.candidateName} · ${i.evaluatorName}`,
-          at: i.requestedAt || i.scheduledStart || '',
-          href: '/matching',
-          icon: <AssignmentIndOutlinedIcon sx={{ fontSize: 16 }} />,
-        });
-      }
-      if (i.status === 'Completed' && i.completedAt) {
-        rows.push({
-          id: `complete-${i.id}`,
-          title: 'Evaluation completed',
-          detail: `${i.candidateName}${i.evaluatorName ? ` · ${i.evaluatorName}` : ''}`,
-          at: i.completedAt,
-          href: '/interviews',
-          icon: <CheckCircleOutlineIcon sx={{ fontSize: 16 }} />,
-        });
-      }
-    });
-
+  const pendingEvaluatorSubmissions = useMemo(() => {
+    const rows: PendingSubmissionRow[] = [];
+    const sheetsByEval = new Map<string, SheetRecord>();
     sheetRecords.forEach((sheet) => {
-      if (!matchesClient(recordClientId(sheet), clientFilter)) return;
-      const status = String(sheet.status || sheet.reportStatus || '');
-      const at = String(sheet.updatedAt || sheet.submittedAt || sheet.approvedAt || '');
-      if (!at || !inRange(at, range.start, range.end)) return;
-      if (/approv/i.test(status)) {
+      if (!isEvaluatorOwned(sheet)) return;
+      const key = String(sheet.evaluationId || sheet.evaluation_id || '');
+      if (!key) return;
+      const existing = sheetsByEval.get(key);
+      if (!existing || Date.parse(String(sheet.updatedAt || sheet.submittedAt || '')) >= Date.parse(String(existing.updatedAt || existing.submittedAt || ''))) {
+        sheetsByEval.set(key, sheet);
+      }
+    });
+    const feedbackByEval = new Map<string, FeedbackRecord>();
+    feedbackRecords.forEach((feedback) => {
+      if (!isEvaluatorOwned(feedback)) return;
+      const key = String(feedback.interviewId || feedback.evaluationId || '');
+      if (!key) return;
+      const existing = feedbackByEval.get(key);
+      if (!existing || Date.parse(String(feedback.updatedAt || feedback.submittedAt || '')) >= Date.parse(String(existing.updatedAt || existing.submittedAt || ''))) {
+        feedbackByEval.set(key, feedback);
+      }
+    });
+
+    interviews.forEach((interview) => {
+      if (!interview.evaluatorId && !interview.evaluatorName) return;
+      if (!matchesClient(interview.clientId, clientFilter)) return;
+      if (['Cancelled', 'Draft', 'Evaluation Requested', 'Pending Assignment'].includes(interview.status)) return;
+
+      const sheet = sheetsByEval.get(interview.id);
+      const feedback = feedbackByEval.get(interview.id);
+      const needsSheet = sheetAwaitingEvaluator(sheet);
+      const needsFeedback = feedbackAwaitingEvaluator(feedback);
+      if (!needsSheet && !needsFeedback) return;
+
+      const statusAllowsPending =
+        (ASSIGNED_PENDING_STATUSES as readonly string[]).includes(interview.status)
+        || needsSheet
+        || needsFeedback;
+      if (!statusAllowsPending) return;
+
+      const evaluatorName = interview.evaluatorName || '—';
+
+      if (needsSheet) {
+        const report = String(sheet?.reportStatus || sheet?.status || '');
+        const pendingStatus =
+          report === 'Correction Required' || report === 'Returned for Correction'
+            ? 'Correction Required'
+            : sheet?.status === 'Draft' || report === 'Draft'
+              ? 'Draft'
+              : 'Awaiting Submission';
         rows.push({
-          id: `sheet-approve-${String(sheet.id || sheet.evaluationId || at)}`,
-          title: 'Evaluation approved',
-          detail: `${String(sheet.candidateName || 'Candidate')}${sheet.evaluatorName ? ` · ${String(sheet.evaluatorName)}` : ''}`,
-          at,
-          href: '/feedback-review',
-          icon: <RateReviewOutlinedIcon sx={{ fontSize: 16 }} />,
+          id: `sheet-${interview.id}`,
+          candidateId: interview.candidateId,
+          candidateName: interview.candidateName,
+          evaluatorName,
+          submissionType: 'Evaluation Sheet',
+          pendingStatus,
+          focus: 'sheet',
+          entityId: String(sheet?.id || ''),
+          evaluationId: interview.id,
+        });
+      }
+
+      if (needsFeedback) {
+        const status = String(feedback?.status || '');
+        const pendingStatus =
+          status === 'Correction Required' || status === 'Returned for Correction'
+            ? 'Correction Required'
+            : status === 'Draft' || status === 'Report Pending'
+              ? 'Draft'
+              : 'Awaiting Submission';
+        rows.push({
+          id: `feedback-${interview.id}`,
+          candidateId: interview.candidateId,
+          candidateName: interview.candidateName,
+          evaluatorName,
+          submissionType: remarkSubmissionType(interview, feedback),
+          pendingStatus,
+          focus: 'feedback',
+          entityId: String(feedback?.id || ''),
+          evaluationId: interview.id,
         });
       }
     });
 
-    feedbackRecords.forEach((fb) => {
-      if (!matchesClient(recordClientId(fb), clientFilter)) return;
-      const status = String(fb.status || '');
-      const at = String(fb.updatedAt || fb.submittedAt || '');
-      if (!at || !inRange(at, range.start, range.end) || !/approv/i.test(status)) return;
-      rows.push({
-        id: `fb-approve-${String(fb.id || at)}`,
-        title: 'Feedback approved',
-        detail: `${String(fb.candidateName || 'Candidate')}${fb.evaluatorName ? ` · ${String(fb.evaluatorName)}` : ''}`,
-        at,
-        href: '/feedback-review',
-        icon: <RateReviewOutlinedIcon sx={{ fontSize: 16 }} />,
-      });
-    });
+    return rows.sort((a, b) => a.candidateName.localeCompare(b.candidateName));
+  }, [clientFilter, feedbackRecords, interviews, sheetRecords]);
 
-    return rows
-      .filter((row) => Number.isFinite(Date.parse(row.at)))
-      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-      .slice(0, 6);
-  }, [clientFilter, feedbackRecords, range.end, range.start, rangedInterviews, sheetRecords]);
+  const openRecheckInReview = (recheckId: string) => {
+    navigate(`/feedback-review?focus=recheck&id=${encodeURIComponent(recheckId)}`);
+  };
+
+  const openPendingSubmissionInReview = (row: PendingSubmissionRow) => {
+    const params = new URLSearchParams({
+      focus: row.focus,
+      evaluationId: row.evaluationId,
+    });
+    if (row.entityId) params.set('id', row.entityId);
+    if (row.pendingStatus === 'Correction Required') {
+      params.set('status', 'Returned for Correction');
+    } else if (row.entityId) {
+      params.set('status', 'Pending Review');
+    } else {
+      params.set('status', 'All');
+    }
+    navigate(`/feedback-review?${params.toString()}`);
+  };
+
+  const compactTableSx = {
+    width: '100%',
+    borderCollapse: 'collapse' as const,
+    '& th': {
+      fontSize: '0.65rem',
+      fontWeight: 600,
+      letterSpacing: '0.03em',
+      textTransform: 'uppercase',
+      color: 'var(--color-text-secondary)',
+      textAlign: 'left',
+      py: 0.65,
+      px: 0.75,
+      borderBottom: '1px solid color-mix(in srgb, var(--color-border) 55%, transparent)',
+      whiteSpace: 'nowrap',
+    },
+    '& td': {
+      fontSize: '0.78rem',
+      py: 0.7,
+      px: 0.75,
+      borderBottom: '1px solid color-mix(in srgb, var(--color-border) 35%, transparent)',
+      verticalAlign: 'middle',
+    },
+    '& tbody tr:last-of-type td': { borderBottom: 'none' },
+  } as const;
 
   const kpis = [
     {
       label: 'Pending Evaluations',
       value: pendingEvaluations,
       icon: <HourglassEmptyOutlinedIcon sx={{ fontSize: 18 }} />,
-      accent: '#D97706',
-      accentSoft: '#FEF3C7',
+      accent: 'var(--color-pending-text)',
+      accentSoft: 'var(--color-pending-soft)',
       onClick: () => navigate('/feedback-review'),
     },
     {
       label: 'Candidates Ready for Assignment',
       value: candidatesReadyForAssignment,
       icon: <PersonAddAltOutlinedIcon sx={{ fontSize: 18 }} />,
-      accent: '#4068F0',
-      accentSoft: '#E8EEFF',
-      onClick: () => navigate('/matching'),
+      accent: 'var(--color-primary)',
+      accentSoft: 'var(--color-primary-soft-bg)',
+      onClick: () => navigate('/candidates'),
     },
     {
       label: 'Evaluations In Progress',
       value: evaluationsInProgress,
       icon: <PlayArrowOutlinedIcon sx={{ fontSize: 18 }} />,
-      accent: '#4068F0',
-      accentSoft: '#EEF2FF',
+      accent: 'color-mix(in srgb, #3B82F6 80%, var(--color-text-primary))',
+      accentSoft: 'color-mix(in srgb, #3B82F6 12%, var(--color-bg-card))',
       onClick: () => navigate('/interviews'),
     },
     {
       label: 'Available Evaluators',
       value: availableEvaluators,
       icon: <HowToRegOutlinedIcon sx={{ fontSize: 18 }} />,
-      accent: '#128A42',
-      accentSoft: '#E6F8ED',
+      accent: 'var(--color-success-text)',
+      accentSoft: 'var(--color-success-soft)',
       onClick: () => navigate('/availability'),
     },
   ];
 
   const availabilityRows = [
-    { label: 'Available', value: availableEvaluators, color: '#128A42', soft: '#E6F8ED', fill: 'linear-gradient(180deg, #F7FDF9 0%, #E6F8ED 100%)', dot: '#22C55E' },
-    { label: 'Busy', value: busyEvaluators, color: '#E11D48', soft: '#FDECEC', fill: 'linear-gradient(180deg, #FFF8F8 0%, #FDECEC 100%)', dot: '#EF4444' },
-    { label: 'Unavailable', value: unavailableEvaluators, color: '#64748B', soft: '#F4F6F9', fill: 'linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%)', dot: '#94A3B8' },
+    { label: 'Available', value: availableEvaluators, color: 'var(--color-success-text)', soft: 'var(--color-success-soft)' },
+    { label: 'Busy', value: busyEvaluators, color: 'color-mix(in srgb, #3B82F6 80%, var(--color-text-primary))', soft: 'color-mix(in srgb, #3B82F6 12%, var(--color-bg-card))' },
+    { label: 'Unavailable', value: unavailableEvaluators, color: 'var(--color-text-secondary)', soft: 'var(--color-bg-subtle)' },
   ];
 
   const filterFieldSx = {
-    minWidth: { xs: '100%', sm: 168 },
+    minWidth: { xs: '100%', sm: 148 },
+    maxWidth: { sm: 168 },
+    '& .MuiOutlinedInput-root': {
+      borderRadius: '10px',
+      backgroundColor: 'var(--color-bg-card)',
+    },
+    '& .MuiInputLabel-root': {
+      fontSize: '0.8125rem',
+    },
+    '& .MuiSelect-select, & .MuiInputBase-input': {
+      fontSize: '0.8125rem',
+      py: '8.5px',
+    },
   } as const;
+
+  const handleRangeKeyChange = (next: DateRangeKey) => {
+    setRangeKey(next);
+    if (next === 'custom' && !customDate) {
+      setCustomDate(toDateInputValue(new Date()));
+    }
+  };
+
+  const resetFilters = () => {
+    setRangeKey(DEFAULT_RANGE);
+    setCustomDate(toDateInputValue(new Date()));
+    setClientFilter(DEFAULT_CLIENT);
+  };
 
   return (
     <PageTransition>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, width: '100%' }}>
         <Box
           sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) auto' },
-            alignItems: 'center',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: { xs: 'stretch', md: 'flex-start' },
+            justifyContent: 'space-between',
             gap: 1.5,
-            px: { xs: 1.5, md: 2 },
-            py: 1.25,
-            borderRadius: '22px',
-            border: '1px solid #E3ECF8',
-            backgroundColor: '#E7EEFE',
-            backgroundImage: 'linear-gradient(100deg, rgba(247,249,255,0.88) 0%, rgba(231,238,254,0.42) 58%, rgba(197,214,252,0.28) 100%), var(--color-bg-app-mesh)',
-            backgroundRepeat: 'no-repeat',
-            backgroundSize: 'cover',
-            backgroundPosition: 'right center',
-            boxShadow: '0 10px 30px rgba(37, 99, 235, 0.06)',
           }}
         >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75, minWidth: 0 }}>
-            <Box
+          <Box sx={{ minWidth: 0, flex: '1 1 220px' }}>
+            <Typography
+              variant="h4"
               sx={{
-                width: 36,
-                height: 36,
-                flex: '0 0 auto',
-                borderRadius: '12px',
-                display: 'grid',
-                placeItems: 'center',
-                color: '#4068F0',
-                backgroundColor: '#E8EEFF',
-                boxShadow: 'inset 0 0 0 1px rgba(37, 99, 235, 0.08)',
+                fontWeight: 800,
+                fontSize: { xs: '1.35rem', md: '1.55rem' },
+                letterSpacing: '-0.03em',
+                lineHeight: 1.2,
               }}
             >
-              <DashboardOutlinedIcon sx={{ fontSize: 20 }} />
-            </Box>
-            <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ ...microLabelSx, mb: 0.25, color: '#64748B' }}>
-                Technical Evaluator Admin
-              </Typography>
-              <Typography sx={{ fontWeight: 800, fontSize: '1.15rem', letterSpacing: '-0.03em', lineHeight: 1.2, color: '#0F172A' }}>
-                Technical Evaluator Admin Dashboard
-              </Typography>
-            </Box>
+              Dashboard
+            </Typography>
           </Box>
-          <Tooltip title="Refresh dashboard">
-            <span>
+
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: { xs: 'flex-start', md: 'flex-end' },
+              gap: 1,
+              flex: '1 1 280px',
+              maxWidth: { md: '100%' },
+            }}
+          >
+            <TextField
+              select
+              size="small"
+              label="Date Range"
+              value={rangeKey}
+              onChange={(event) => handleRangeKeyChange(event.target.value as DateRangeKey)}
+              sx={filterFieldSx}
+            >
+              <MenuItem value="today">Today</MenuItem>
+              <MenuItem value="last7">Last 7 Days</MenuItem>
+              <MenuItem value="last30">Last 30 Days</MenuItem>
+              <MenuItem value="custom">Custom Date</MenuItem>
+            </TextField>
+
+            {rangeKey === 'custom' && (
+              <TextField
+                size="small"
+                type="date"
+                label="Date"
+                value={customDate}
+                onChange={(event) => setCustomDate(event.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
+                sx={{ ...filterFieldSx, minWidth: { xs: '100%', sm: 156 }, maxWidth: { sm: 168 } }}
+              />
+            )}
+
+            <TextField
+              select
+              size="small"
+              label="Client"
+              value={clientFilter}
+              onChange={(event) => setClientFilter(event.target.value)}
+              sx={{ ...filterFieldSx, minWidth: { xs: '100%', sm: 156 }, maxWidth: { sm: 180 } }}
+            >
+              <MenuItem value="All">All Clients</MenuItem>
+              {clientOptions.map((client) => (
+                <MenuItem key={client.id} value={client.id}>
+                  <ClientName name={client.name} />
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <Tooltip title="Reset filters">
               <IconButton
-                onClick={() => void loadDashboard()}
-                disabled={loading}
-                aria-label="Refresh dashboard"
+                size="small"
+                aria-label="Reset filters"
+                onClick={resetFilters}
                 sx={{
-                  width: 32,
-                  height: 32,
+                  border: '1px solid var(--color-border-subtle)',
                   borderRadius: '10px',
-                  color: '#64748B',
-                  border: '1px solid #E6EDF5',
-                  backgroundColor: '#fff',
-                  '&:hover': { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+                  backgroundColor: 'var(--color-bg-card)',
+                  color: 'var(--color-text-secondary)',
+                  width: 34,
+                  height: 34,
+                  '&:hover': {
+                    backgroundColor: 'color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card))',
+                    color: 'var(--color-primary)',
+                  },
                 }}
               >
-                {loading ? <CircularProgress size={16} /> : <RefreshOutlinedIcon sx={{ fontSize: 18 }} />}
+                <SyncOutlinedIcon fontSize="small" />
               </IconButton>
-            </span>
-          </Tooltip>
+            </Tooltip>
+
+            <Tooltip title="Refresh dashboard">
+              <span>
+                <IconButton
+                  onClick={() => void loadDashboard()}
+                  disabled={loading}
+                  aria-label="Refresh dashboard"
+                  sx={{
+                    border: '1px solid var(--color-border-subtle)',
+                    borderRadius: '10px',
+                    backgroundColor: 'var(--color-bg-card)',
+                  }}
+                >
+                  {loading ? <CircularProgress size={18} /> : <RefreshOutlinedIcon fontSize="small" />}
+                </IconButton>
+              </span>
+            </Tooltip>
+          </Box>
         </Box>
 
         {error && (
@@ -644,112 +834,11 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                 Retry
               </Button>
             }
-            sx={{ borderRadius: '12px', border: '1px solid #FECACA' }}
+            sx={{ borderRadius: '12px' }}
           >
             {error}
           </Alert>
         )}
-
-        {/* Filters — Date Range + Client only */}
-        <Paper
-          elevation={0}
-          sx={{
-            ...cardBaseSx,
-            p: { xs: 1.25, md: 1.5 },
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'flex-end',
-            gap: 1.25,
-            '& .MuiOutlinedInput-root': {
-              height: 42,
-              borderRadius: '12px',
-              backgroundColor: '#F8FAFC',
-              transition: 'background-color 140ms ease, box-shadow 140ms ease',
-            },
-            '& .MuiOutlinedInput-input': { fontWeight: 600, color: '#0F172A' },
-            '& .MuiOutlinedInput-notchedOutline': { borderColor: '#E6EDF5' },
-            '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#CBD5E1' },
-            '& .MuiOutlinedInput-root.Mui-focused': {
-              backgroundColor: '#fff',
-              boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.12)',
-            },
-            '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
-              borderColor: '#4068F0',
-              borderWidth: '1.5px',
-            },
-          }}
-        >
-          <Box sx={{ display: 'flex', flexDirection: 'column', ...filterFieldSx }}>
-            <Typography sx={microLabelSx}>Date Range</Typography>
-            <TextField
-              select
-              size="small"
-              hiddenLabel
-              value={rangeKey}
-              onChange={(event) => setRangeKey(event.target.value as DateRangeKey)}
-            >
-              <MenuItem value="today">Today</MenuItem>
-              <MenuItem value="last7">Last 7 Days</MenuItem>
-              <MenuItem value="last30">Last 30 Days</MenuItem>
-              <MenuItem value="month">This Month</MenuItem>
-              <MenuItem value="custom">Custom Date Range</MenuItem>
-            </TextField>
-          </Box>
-
-          {rangeKey === 'custom' && (
-            <>
-              <Box sx={{ display: 'flex', flexDirection: 'column', ...filterFieldSx }}>
-                <Typography sx={microLabelSx}>From</Typography>
-                <TextField
-                  size="small"
-                  type="date"
-                  hiddenLabel
-                  value={customFrom}
-                  onChange={(event) => setCustomFrom(event.target.value)}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                />
-              </Box>
-              <Box sx={{ display: 'flex', flexDirection: 'column', ...filterFieldSx }}>
-                <Typography sx={microLabelSx}>To</Typography>
-                <TextField
-                  size="small"
-                  type="date"
-                  hiddenLabel
-                  value={customTo}
-                  onChange={(event) => setCustomTo(event.target.value)}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                />
-              </Box>
-            </>
-          )}
-
-          <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: { xs: '100%', sm: 220 }, flex: '1 1 220px' }}>
-            <Typography sx={microLabelSx}>Client</Typography>
-            <TextField
-              select
-              size="small"
-              hiddenLabel
-              value={clientFilter}
-              onChange={(event) => setClientFilter(event.target.value)}
-            >
-              <MenuItem value="All">All Clients</MenuItem>
-              {clientOptions.map((client) => (
-                <MenuItem key={client.id} value={client.id}>
-                  <ClientName name={client.name} />
-                </MenuItem>
-              ))}
-            </TextField>
-          </Box>
-
-          <Typography
-            sx={{ color: '#475569', flex: '1 1 160px', minWidth: 140, mb: '11px', fontSize: '0.8rem', fontWeight: 600 }}
-          >
-            Showing {range.label}
-            {clientFilter !== DEFAULT_CLIENT
-              ? ` · ${clientOptions.find((c) => c.id === clientFilter)?.name || 'Selected client'}`
-              : ''}
-          </Typography>
-        </Paper>
 
         {/* KPI Summary */}
         <Box
@@ -769,54 +858,11 @@ export const EvaluatorAdminDashboard: React.FC = () => {
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: { xs: '1fr', lg: '1.35fr 1fr' },
+            gridTemplateColumns: { xs: '1fr', lg: '1fr 1fr' },
             gap: 1.5,
             alignItems: 'stretch',
           }}
         >
-          {/* Evaluation Overview */}
-          <Paper elevation={0} sx={cardBaseSx}>
-            <SectionTitle
-              title="Evaluation Overview"
-              subtitle={`Pipeline for ${range.label}${clientFilter !== DEFAULT_CLIENT ? ' · filtered client' : ''}`}
-            />
-            {loading ? (
-              <Skeleton variant="rounded" height={168} sx={{ borderRadius: '12px' }} />
-            ) : overview.total === 0 ? (
-              <Typography sx={{ py: 3, textAlign: 'center', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>
-                No evaluation pipeline data yet.
-              </Typography>
-            ) : (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.35 }}>
-                {overview.rows.map((row) => (
-                  <Box key={row.key}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, mb: 0.55 }}>
-                      <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', color: '#0F172A' }}>{row.key}</Typography>
-                      <Typography className="tabular-nums" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.75rem' }}>
-                        {row.value} · {row.pct}%
-                      </Typography>
-                    </Box>
-                    <LinearProgress
-                      variant="determinate"
-                      value={row.pct}
-                      sx={{
-                        height: 8,
-                        borderRadius: 999,
-                        color: row.color,
-                        backgroundColor: row.soft,
-                        '& .MuiLinearProgress-bar': {
-                          borderRadius: 999,
-                          backgroundImage: 'none',
-                          backgroundColor: row.color,
-                        },
-                      }}
-                    />
-                  </Box>
-                ))}
-              </Box>
-            )}
-          </Paper>
-
           {/* Evaluator Availability */}
           <Paper elevation={0} sx={cardBaseSx}>
             <SectionTitle
@@ -827,15 +873,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                   size="small"
                   endIcon={<ArrowForwardOutlinedIcon sx={{ fontSize: 16 }} />}
                   onClick={() => navigate('/availability')}
-                  sx={{
-                    flexShrink: 0,
-                    textTransform: 'none',
-                    fontWeight: 700,
-                    height: 30,
-                    borderRadius: '8px',
-                    color: '#4068F0',
-                    '&:hover': { backgroundColor: '#EEF2FF' },
-                  }}
+                  sx={{ flexShrink: 0, textTransform: 'none', fontWeight: 700 }}
                 >
                   Manage
                 </Button>
@@ -863,36 +901,36 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                       justifyContent: 'space-between',
                       gap: 1.25,
                       px: 1.25,
-                      py: 1,
-                      borderRadius: '12px',
-                      border: '1px solid #E6EDF5',
-                      background: row.fill,
+                      py: 1.1,
+                      borderRadius: '11px',
+                      border: '1px solid var(--color-border-subtle)',
+                      backgroundColor: 'var(--color-bg-subtle)',
                       cursor: 'pointer',
-                      transition: 'border-color 180ms ease, box-shadow 180ms ease',
+                      transition: 'border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease',
                       '&:hover': {
-                        borderColor: '#C9D8F5',
-                        boxShadow: '0 8px 18px rgba(37, 99, 235, 0.06)',
+                        borderColor: 'color-mix(in srgb, var(--color-primary) 40%, var(--color-border-subtle))',
+                        boxShadow: '0 6px 16px color-mix(in srgb, var(--color-primary) 10%, transparent)',
+                        transform: 'translateY(-1px)',
                       },
                     }}
                   >
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-                      <Box sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: row.dot, boxShadow: `0 0 0 3px ${row.soft}`, flexShrink: 0 }} />
-                      <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', color: '#0F172A' }}>{row.label}</Typography>
+                      <Box sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: row.color, flexShrink: 0 }} />
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.label}</Typography>
                     </Box>
                     <Box
                       sx={{
-                        minWidth: 28,
-                        height: 24,
-                        px: 0.9,
-                        borderRadius: '999px',
+                        minWidth: 32,
+                        height: 28,
+                        px: 1,
+                        borderRadius: '8px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        backgroundColor: '#fff',
+                        backgroundColor: row.soft,
                         color: row.color,
                         fontWeight: 700,
-                        fontSize: '0.8rem',
-                        boxShadow: 'inset 0 0 0 1px rgba(15, 23, 42, 0.06)',
+                        fontSize: '0.85rem',
                       }}
                       className="tabular-nums"
                     >
@@ -907,14 +945,10 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                   onClick={() => navigate('/availability')}
                   sx={{
                     mt: 0.5,
-                    height: 36,
-                    borderRadius: '12px',
+                    borderRadius: '10px',
                     textTransform: 'none',
                     fontWeight: 700,
-                    color: '#4068F0',
-                    borderColor: '#E6EDF5',
-                    backgroundColor: '#fff',
-                    '&:hover': { borderColor: '#C9D8F5', backgroundColor: '#F8FBFF' },
+                    borderColor: 'var(--color-border-subtle)',
                   }}
                 >
                   Open Availability Management
@@ -922,23 +956,14 @@ export const EvaluatorAdminDashboard: React.FC = () => {
               </Box>
             )}
           </Paper>
-        </Box>
 
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', lg: '1.1fr 1fr' },
-            gap: 1.5,
-            alignItems: 'stretch',
-          }}
-        >
           {/* Pending Actions */}
           <Paper elevation={0} sx={cardBaseSx}>
             <SectionTitle title="Pending Actions" subtitle="Items that need your attention" />
             {loading ? (
               <Skeleton variant="rounded" height={180} sx={{ borderRadius: '12px' }} />
             ) : pendingActions.length === 0 ? (
-              <Typography sx={{ py: 3, textAlign: 'center', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
                 No pending admin actions right now.
               </Typography>
             ) : (
@@ -955,19 +980,19 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                       justifyContent: 'space-between',
                       gap: 1.25,
                       px: 1.25,
-                      py: 1,
-                      borderRadius: '12px',
-                      border: '1px solid #E6EDF5',
-                      backgroundColor: '#fff',
+                      py: 1.15,
+                      borderRadius: '11px',
+                      border: '1px solid var(--color-border-subtle)',
+                      backgroundColor: 'var(--color-bg-card)',
                       textAlign: 'left',
                       font: 'inherit',
                       color: 'inherit',
                       cursor: 'pointer',
-                      transition: 'border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease',
+                      transition: 'border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease',
                       '&:hover': {
-                        borderColor: '#C9D8F5',
-                        backgroundColor: '#F8FBFF',
-                        boxShadow: '0 8px 18px rgba(37, 99, 235, 0.06)',
+                        borderColor: 'color-mix(in srgb, var(--color-primary) 45%, var(--color-border-subtle))',
+                        boxShadow: '0 6px 16px color-mix(in srgb, var(--color-primary) 10%, transparent)',
+                        transform: 'translateY(-1px)',
                       },
                     }}
                   >
@@ -976,101 +1001,201 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                         sx={{
                           width: 32,
                           height: 32,
-                          borderRadius: '10px',
-                          display: 'grid',
-                          placeItems: 'center',
+                          borderRadius: '9px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
                           background: item.soft,
                           color: item.accent,
                           flexShrink: 0,
-                          boxShadow: 'inset 0 0 0 1px rgba(15, 23, 42, 0.04)',
                         }}
                       >
                         {item.icon}
                       </Box>
                       <Box sx={{ minWidth: 0 }}>
-                        <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', lineHeight: 1.3, color: '#0F172A' }}>
+                        <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
                           {item.label}
                         </Typography>
-                        <Typography sx={{ color: '#94A3B8', fontSize: '0.75rem', fontWeight: 600 }}>
+                        <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
                           {item.count} open
                         </Typography>
                       </Box>
                     </Box>
-                    <ArrowForwardOutlinedIcon sx={{ fontSize: 18, color: '#94A3B8', flexShrink: 0 }} />
+                    <ArrowForwardOutlinedIcon sx={{ fontSize: 18, color: 'var(--color-text-muted)', flexShrink: 0 }} />
                   </Box>
                 ))}
               </Box>
             )}
           </Paper>
+        </Box>
 
-          {/* Recent Activity */}
-          <Paper elevation={0} sx={cardBaseSx}>
-            <SectionTitle title="Recent Activity" subtitle="Assignments, completions, and approvals" />
+        {/* Recheck Requests + Pending Evaluator Submissions */}
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', lg: '1fr 1fr' },
+            gap: 1.5,
+            alignItems: 'stretch',
+          }}
+        >
+          <Paper elevation={0} sx={{ ...cardBaseSx, p: { xs: 1.5, md: 1.75 }, minWidth: 0 }}>
+            <SectionTitle
+              title="Recheck Requests"
+              subtitle={`${pendingRecheckRows.length} pending from Recruiters`}
+              action={
+                <Button
+                  size="small"
+                  endIcon={<ArrowForwardOutlinedIcon sx={{ fontSize: 15 }} />}
+                  onClick={() => navigate('/feedback-review?focus=recheck&status=Recheck')}
+                  sx={{ flexShrink: 0, textTransform: 'none', fontWeight: 600, fontSize: '0.75rem', minWidth: 0 }}
+                >
+                  Open
+                </Button>
+              }
+            />
             {loading ? (
-              <Skeleton variant="rounded" height={180} sx={{ borderRadius: '12px' }} />
-            ) : recentActivity.length === 0 ? (
-              <Typography sx={{ py: 3, textAlign: 'center', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>
-                No recent activity to show.
+              <Skeleton variant="rounded" height={140} sx={{ borderRadius: '10px' }} />
+            ) : pendingRecheckRows.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center', fontSize: '0.8rem' }}>
+                No pending recheck requests.
               </Typography>
             ) : (
-              <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                {recentActivity.map((item, index) => (
-                  <Box
-                    key={item.id}
-                    component="button"
-                    type="button"
-                    onClick={() => navigate(item.href)}
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: 1.1,
-                      px: 0.5,
-                      py: 1.1,
-                      border: 'none',
-                      borderTop: index === 0 ? 'none' : '1px solid #EEF2F6',
-                      background: 'transparent',
-                      textAlign: 'left',
-                      font: 'inherit',
-                      color: 'inherit',
-                      cursor: 'pointer',
-                      borderRadius: '10px',
-                      transition: 'background-color 160ms ease',
-                      '&:hover': {
-                        backgroundColor: '#F8FBFF',
-                      },
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: '8px',
-                        display: 'grid',
-                        placeItems: 'center',
-                        backgroundColor: '#EEF2FF',
-                        color: '#4068F0',
-                        flexShrink: 0,
-                        mt: 0.15,
-                      }}
-                    >
-                      {item.icon}
+              <Box sx={{ maxHeight: 168, overflowY: 'auto', pr: 0.25 }}>
+                <Box component="table" sx={compactTableSx}>
+                  <Box component="thead">
+                    <Box component="tr">
+                      <Box component="th">Candidate</Box>
+                      <Box component="th">Client</Box>
+                      <Box component="th">Evaluator</Box>
+                      <Box component="th">Date</Box>
+                      <Box component="th">Status</Box>
+                      <Box component="th" sx={{ textAlign: 'right !important' }}> </Box>
                     </Box>
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', lineHeight: 1.3, color: '#0F172A' }}>
-                        {item.title}
-                      </Typography>
-                      <Typography sx={{ color: '#64748B', display: 'block', fontSize: '0.75rem', fontWeight: 600 }} noWrap>
-                        {item.detail}
-                      </Typography>
-                    </Box>
-                    <Typography
-                      className="tabular-nums"
-                      sx={{ color: '#94A3B8', whiteSpace: 'nowrap', flexShrink: 0, mt: 0.2, fontSize: '0.72rem', fontWeight: 600 }}
-                    >
-                      {formatDateTime(item.at)}
-                    </Typography>
                   </Box>
-                ))}
+                  <Box component="tbody">
+                    {pendingRecheckRows.map((row) => (
+                      <Box component="tr" key={row.id}>
+                        <Box component="td">
+                          <Typography sx={{ fontWeight: 600, fontSize: '0.78rem', lineHeight: 1.25 }}>
+                            {row.candidateName}
+                          </Typography>
+                        </Box>
+                        <Box component="td">
+                          <Typography sx={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)' }}>
+                            <ClientName name={row.clientName} />
+                          </Typography>
+                        </Box>
+                        <Box component="td">
+                          <Typography sx={{ fontSize: '0.75rem' }}>{row.evaluatorName}</Typography>
+                        </Box>
+                        <Box component="td">
+                          <Typography sx={{ fontSize: '0.72rem', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
+                            {row.recheckDate ? formatDateOnly(row.recheckDate) : '—'}
+                          </Typography>
+                        </Box>
+                        <Box component="td">
+                          <StatusBadge status={row.status} />
+                        </Box>
+                        <Box component="td" sx={{ textAlign: 'right' }}>
+                          <Tooltip title="View in Evaluation Review & Approval">
+                            <IconButton
+                              size="small"
+                              aria-label={`View recheck for ${row.candidateName}`}
+                              onClick={() => openRecheckInReview(row.id)}
+                              sx={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: '6px',
+                                border: '1px solid var(--color-border-subtle)',
+                                color: 'var(--color-text-secondary)',
+                              }}
+                            >
+                              <VisibilityOutlinedIcon sx={{ fontSize: 15 }} />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                </Box>
+              </Box>
+            )}
+          </Paper>
+
+          <Paper elevation={0} sx={{ ...cardBaseSx, p: { xs: 1.5, md: 1.75 }, minWidth: 0 }}>
+            <SectionTitle
+              title="Pending Evaluator Submissions"
+              subtitle={`${pendingEvaluatorSubmissions.length} awaiting evaluator`}
+              action={
+                <Button
+                  size="small"
+                  endIcon={<ArrowForwardOutlinedIcon sx={{ fontSize: 15 }} />}
+                  onClick={() => navigate('/feedback-review')}
+                  sx={{ flexShrink: 0, textTransform: 'none', fontWeight: 600, fontSize: '0.75rem', minWidth: 0 }}
+                >
+                  Open
+                </Button>
+              }
+            />
+            {loading ? (
+              <Skeleton variant="rounded" height={140} sx={{ borderRadius: '10px' }} />
+            ) : pendingEvaluatorSubmissions.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center', fontSize: '0.8rem' }}>
+                No pending evaluator submissions.
+              </Typography>
+            ) : (
+              <Box sx={{ maxHeight: 168, overflowY: 'auto', pr: 0.25 }}>
+                <Box component="table" sx={compactTableSx}>
+                  <Box component="thead">
+                    <Box component="tr">
+                      <Box component="th">Candidate</Box>
+                      <Box component="th">Evaluator</Box>
+                      <Box component="th">Type</Box>
+                      <Box component="th">Status</Box>
+                      <Box component="th" sx={{ textAlign: 'right !important' }}> </Box>
+                    </Box>
+                  </Box>
+                  <Box component="tbody">
+                    {pendingEvaluatorSubmissions.map((row) => (
+                      <Box component="tr" key={row.id}>
+                        <Box component="td">
+                          <Typography sx={{ fontWeight: 600, fontSize: '0.78rem', lineHeight: 1.25 }}>
+                            {row.candidateName}
+                          </Typography>
+                        </Box>
+                        <Box component="td">
+                          <Typography sx={{ fontSize: '0.75rem' }}>{row.evaluatorName}</Typography>
+                        </Box>
+                        <Box component="td">
+                          <Typography sx={{ fontSize: '0.72rem', color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+                            {row.submissionType}
+                          </Typography>
+                        </Box>
+                        <Box component="td">
+                          <StatusBadge status={row.pendingStatus} />
+                        </Box>
+                        <Box component="td" sx={{ textAlign: 'right' }}>
+                          <Tooltip title="View in Evaluation Review & Approval">
+                            <IconButton
+                              size="small"
+                              aria-label={`View pending submission for ${row.candidateName}`}
+                              onClick={() => openPendingSubmissionInReview(row)}
+                              sx={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: '6px',
+                                border: '1px solid var(--color-border-subtle)',
+                                color: 'var(--color-text-secondary)',
+                              }}
+                            >
+                              <VisibilityOutlinedIcon sx={{ fontSize: 15 }} />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                </Box>
               </Box>
             )}
           </Paper>

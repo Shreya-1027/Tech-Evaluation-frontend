@@ -7,7 +7,6 @@ import {
   IconButton,
   MenuItem,
   Paper,
-  Rating,
   Tab,
   Tabs,
   TextField,
@@ -25,7 +24,6 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { feedbackApi } from '../services/apiClient';
 import {
-  RecommendationOption,
   TechEvaluationSheetCriterion,
   TechEvaluationSheetImage,
 } from '../types';
@@ -120,17 +118,9 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
   const [sheetComments, setSheetComments] = useState('');
   const [sheetBusy, setSheetBusy] = useState(false);
 
-  // —— Feedback state ——
+  // —— Feedback / remark state (Incomplete & Rejected only — Selected uses Evaluation Sheet) ——
   const [feedbackRecord, setFeedbackRecord] = useState<AdminFeedbackRecord | null>(null);
-  const [technicalSkills, setTechnicalSkills] = useState<number | null>(null);
-  const [problemSolving, setProblemSolving] = useState<number | null>(null);
-  const [communication, setCommunication] = useState<number | null>(null);
-  const [relevantExperience, setRelevantExperience] = useState<number | null>(null);
-  const [technicalKnowledge, setTechnicalKnowledge] = useState<number | null>(null);
-  const [recommendation, setRecommendation] = useState<RecommendationOption | ''>('');
-  const [fbStrengths, setFbStrengths] = useState('');
-  const [fbAreas, setFbAreas] = useState('');
-  const [fbComments, setFbComments] = useState('');
+  const [fbRemark, setFbRemark] = useState('');
   const [fbError, setFbError] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -150,11 +140,6 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
     || sheetRecord?.reportStatus === 'Forwarded to Recruiter'
     || Boolean(sheetRecord?.forwardedAt);
 
-  const ratingValues = [technicalSkills, problemSolving, communication, relevantExperience, technicalKnowledge];
-  const filledRatings = ratingValues.filter((v): v is number => typeof v === 'number' && v > 0);
-  const feedbackOverall = filledRatings.length
-    ? Number((filledRatings.reduce((sum, v) => sum + v, 0) / filledRatings.length).toFixed(1))
-    : 0;
   const feedbackSubmitted = Boolean(
     feedbackRecord &&
       feedbackRecord.status !== 'Draft' &&
@@ -185,17 +170,9 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
   }, []);
 
   const resetBlankFeedback = useCallback(() => {
-    setTechnicalSkills(null);
-    setProblemSolving(null);
-    setCommunication(null);
-    setRelevantExperience(null);
-    setTechnicalKnowledge(null);
-    setRecommendation('');
-    setFbStrengths('');
-    setFbAreas('');
-    setFbComments('');
+    setFbRemark(incompleteReason?.trim() || '');
     setFbError('');
-  }, []);
+  }, [incompleteReason]);
 
   const applySheetRecord = useCallback((record: AdminSheetRecord | null) => {
     if (!record || record.status === 'Draft') {
@@ -228,18 +205,19 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
       resetBlankFeedback();
       return;
     }
-    const ratings = Array.isArray(record.ratings) ? record.ratings : [];
-    const findRating = (name: string) => ratings.find((r) => r.skillName === name)?.rating ?? null;
-    setTechnicalSkills(findRating('Technical Skills'));
-    setProblemSolving(findRating('Problem-Solving Skills'));
-    setCommunication(findRating('Communication Skills'));
-    setRelevantExperience(findRating('Relevant Experience'));
-    setTechnicalKnowledge(findRating('Technical Knowledge'));
-    setRecommendation((record.recommendation || '') as RecommendationOption | '');
-    setFbStrengths(record.strengths || '');
-    setFbAreas(record.areasOfImprovement || '');
-    setFbComments(record.additionalComments || '');
-  }, [resetBlankFeedback]);
+    const remark = String(
+      (record as AdminFeedbackRecord & { rejectionRemarks?: string; incompleteReason?: string; remark?: string }).rejectionRemarks ||
+        (record as AdminFeedbackRecord & { incompleteReason?: string }).incompleteReason ||
+        (record as AdminFeedbackRecord & { remark?: string }).remark ||
+        record.additionalComments ||
+        record.areasOfImprovement ||
+        record.strengths ||
+        record.conclusion ||
+        incompleteReason ||
+        ''
+    );
+    setFbRemark(remark);
+  }, [incompleteReason, resetBlankFeedback]);
 
   const loadAdminRecords = useCallback(async () => {
     try {
@@ -344,15 +322,12 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
   };
 
   const requireFeedbackComplete = () => {
-    if (
-      technicalSkills == null ||
-      problemSolving == null ||
-      communication == null ||
-      relevantExperience == null ||
-      technicalKnowledge == null ||
-      !recommendation
-    ) {
-      setFbError('Please fill all competency ratings and a recommendation before continuing.');
+    if (!fbRemark.trim()) {
+      setFbError(
+        feedbackOnly
+          ? 'Please enter why the evaluation was not completed.'
+          : 'Please enter why the candidate was not selected.'
+      );
       return false;
     }
     return true;
@@ -367,36 +342,29 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
       candidateName: interview.candidateName,
       clientName: interview.clientName,
       appliedPosition: interview.appliedPosition,
-      ratings: [
-        { skillName: 'Technical Skills', rating: Number(technicalSkills) },
-        { skillName: 'Problem-Solving Skills', rating: Number(problemSolving) },
-        { skillName: 'Communication Skills', rating: Number(communication) },
-        { skillName: 'Relevant Experience', rating: Number(relevantExperience) },
-        { skillName: 'Technical Knowledge', rating: Number(technicalKnowledge) },
-      ],
-      overallRating: feedbackOverall,
-      recommendation: String(recommendation),
-      strengths: fbStrengths.trim(),
-      areasOfImprovement: fbAreas.trim(),
-      additionalComments: fbComments.trim(),
-      conclusion: String(recommendation),
+      documentKind: feedbackOnly ? 'incomplete_remarks' : 'rejection_remarks',
+      candidateDecision: feedbackOnly ? null : 'Rejected',
+      completionOutcome: feedbackOnly ? 'Incomplete' : 'Completed Successfully',
+      ratings: [],
+      overallRating: 0,
+      recommendation: feedbackOnly ? 'Incomplete' : 'Not Recommended',
+      strengths: '',
+      areasOfImprovement: '',
+      additionalComments: fbRemark.trim(),
+      rejectionRemarks: feedbackOnly ? '' : fbRemark.trim(),
+      incompleteReason: feedbackOnly ? fbRemark.trim() : '',
+      remark: fbRemark.trim(),
+      reason: fbRemark.trim(),
+      conclusion: fbRemark.trim(),
     }),
     [
-      communication,
       currentUser?.evaluatorId,
       currentUser?.name,
-      fbAreas,
-      fbComments,
-      fbStrengths,
-      feedbackOverall,
+      fbRemark,
+      feedbackOnly,
       interview.appliedPosition,
       interview.candidateName,
       interview.clientName,
-      problemSolving,
-      recommendation,
-      relevantExperience,
-      technicalKnowledge,
-      technicalSkills,
     ]
   );
 
@@ -418,34 +386,26 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
   const handleSubmitFeedback = async () => {
     if (feedbackLocked || feedbackSubmitted) return;
     if (!requireFeedbackComplete()) return;
-    if (!fbStrengths.trim() || !fbAreas.trim()) {
-      setFbError('Please provide both Strengths and Areas of Improvement before submitting.');
-      return;
-    }
     setFeedbackBusy(true);
     try {
       await feedbackApi.submit(interview.interviewId, feedbackPayload);
       setConfirmOpen(false);
       await loadAdminRecords();
       showToast(
-        'Feedback submitted. Use Send to Evaluation Review & Approval in Completed when ready.',
+        'Remark submitted. Use Forward / Send to Evaluation Review & Approval when ready.',
         'success'
       );
       onSubmitted?.('feedback');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to submit feedback', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed to submit remark', 'error');
     } finally {
       setFeedbackBusy(false);
     }
   };
 
-  const ratingRows = [
-    { label: 'Technical Skills Rating', val: technicalSkills, setter: setTechnicalSkills },
-    { label: 'Problem-Solving Ability', val: problemSolving, setter: setProblemSolving },
-    { label: 'Communication Skills', val: communication, setter: setCommunication },
-    { label: 'Relevant Experience', val: relevantExperience, setter: setRelevantExperience },
-    { label: 'Technical Knowledge', val: technicalKnowledge, setter: setTechnicalKnowledge },
-  ];
+  const remarkFieldLabel = feedbackOnly
+    ? 'Remark / Reason — why was the evaluation not completed?'
+    : 'Remark / Reason — why was the candidate not selected?';
 
   return (
     <Paper
@@ -454,7 +414,11 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
     >
       <Box sx={{ p: 2, borderBottom: '1px solid var(--color-border)', background: 'var(--color-bg-subtle)' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
-          {sheetOnly ? 'Technical Evaluation Sheet' : feedbackOnly ? 'Feedback Form' : 'Admin Evaluation Forms'}
+          {sheetOnly
+            ? 'Technical Evaluation Sheet'
+            : feedbackOnly
+              ? 'Remark / Reason'
+              : 'Admin Evaluation Forms'}
         </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.25 }}>
           {!feedbackOnly && (
@@ -471,9 +435,8 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
               {!feedbackOnly && <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />}
               <StatusBadge status={feedbackSubmitted ? String(feedbackRecord?.status) : feedbackRecord?.status === 'Draft' ? 'Draft' : 'Pending'} />
               <Typography variant="caption" color="text.secondary">
-                Feedback{feedbackRecord?.submittedBy ? ` · ${feedbackRecord.submittedBy}` : currentUser?.name ? ` · ${currentUser.name}` : ''}
+                Remark{feedbackRecord?.submittedBy ? ` · ${feedbackRecord.submittedBy}` : currentUser?.name ? ` · ${currentUser.name}` : ''}
                 {feedbackRecord?.submittedAt ? ` · ${formatDateTime(String(feedbackRecord.submittedAt))}` : ''}
-                {feedbackRecord?.currentVersion ? ` · v${feedbackRecord.currentVersion}` : ''}
               </Typography>
             </>
           )}
@@ -505,7 +468,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
             }}
           >
             <Tab value="sheet" icon={<TableChartOutlinedIcon fontSize="small" />} iconPosition="start" label="Technical Evaluation Sheet" />
-            <Tab value="feedback" icon={<RateReviewOutlinedIcon fontSize="small" />} iconPosition="start" label="Evaluator Feedback Form" />
+            <Tab value="feedback" icon={<RateReviewOutlinedIcon fontSize="small" />} iconPosition="start" label="Remark / Reason" />
           </Tabs>
         </Box>
       )}
@@ -513,17 +476,12 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
       <Box sx={{ p: 2 }}>
         {feedbackOnly && (
           <Alert severity="warning" sx={{ mb: 1.5, borderRadius: '10px' }}>
-            Interview Not Completed — Technical Evaluation Sheet is not required. Submit Feedback with the reason.
-            {incompleteReason ? (
-              <Typography variant="body2" sx={{ mt: 0.75, fontWeight: 700 }}>
-                Reason: {incompleteReason}
-              </Typography>
-            ) : null}
+            Evaluation Incomplete — Evaluation Sheet is not required. Enter a mandatory remark explaining why it was not completed.
           </Alert>
         )}
         {sheetOnly && (
           <Alert severity="info" sx={{ mb: 1.5, borderRadius: '10px' }}>
-            Candidate Selected — complete and submit the Technical Evaluation Sheet only. Feedback Form is not required.
+            Candidate Selected — complete and submit the Technical Evaluation Sheet only. No remark form is required.
           </Alert>
         )}
         <Box sx={{ mb: 2, p: 1.75, borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-success-soft)' }}>
@@ -531,8 +489,8 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
           <Typography variant="body2"><strong>Position:</strong> {interview.appliedPosition}</Typography>
           <Typography variant="body2"><strong>Client:</strong> <ClientName name={interview.clientName} /></Typography>
           <Typography variant="body2"><strong>Skills:</strong> {(interview.requiredSkills || []).join(', ') || '—'}</Typography>
-          <Typography variant="body2"><strong>Interview / Evaluation Date:</strong> {evaluationDate || '—'}</Typography>
-          <Typography variant="body2"><strong>Interview ID:</strong> {interview.interviewId}</Typography>
+          <Typography variant="body2"><strong>Evaluation Date:</strong> {evaluationDate || '—'}</Typography>
+          <Typography variant="body2"><strong>Evaluation ID:</strong> {interview.interviewId}</Typography>
         </Box>
 
         {formTab === 'sheet' && (
@@ -687,140 +645,33 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
           <Box>
             {feedbackSubmitted && (
               <Alert severity="success" sx={{ mb: 2 }}>
-                Submitted by {feedbackRecord?.submittedBy || currentUser?.name}
-                {feedbackRecord?.submittedAt ? ` on ${formatDateTime(String(feedbackRecord.submittedAt))}` : ''}
-                {feedbackRecord?.currentVersion ? ` · version ${feedbackRecord.currentVersion}` : ''}.
-                Review continues in Evaluation Review &amp; Approval → Evaluator Feedback.
+                Remark submitted by {feedbackRecord?.submittedBy || currentUser?.name}
+                {feedbackRecord?.submittedAt ? ` on ${formatDateTime(String(feedbackRecord.submittedAt))}` : ''}.
+                It appears in Evaluation Review &amp; Approval and Recruiter views after forward.
               </Alert>
             )}
 
             {fbError && <Alert severity="error" sx={{ mb: 2 }}>{fbError}</Alert>}
 
-            <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.5 }}>Competency Rubric Ratings</Typography>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.25, mb: 1.5 }}>
-              {ratingRows.map((row) => (
-                <Box
-                  key={row.label}
-                  sx={{
-                    p: 1.5,
-                    borderRadius: '8px',
-                    border: '1px solid var(--color-border-subtle)',
-                    backgroundColor: 'var(--color-bg-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 0.75,
-                    minHeight: 84,
-                  }}
-                >
-                  <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
-                    {row.label}
-                  </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                    <Rating
-                      value={row.val}
-                      disabled={feedbackLocked || feedbackSubmitted}
-                      onChange={(_, v) => {
-                        setFbError('');
-                        row.setter(v);
-                      }}
-                      sx={{ '& .MuiRating-iconFilled': { color: 'var(--color-primary)' } }}
-                    />
-                    <Typography variant="body2" sx={{ fontWeight: 800, color: 'var(--color-primary)', minWidth: 28, textAlign: 'right' }}>
-                      {row.val == null ? '—' : row.val}
-                    </Typography>
-                  </Box>
-                </Box>
-              ))}
-            </Box>
-
-            <Box
-              sx={{
-                p: 1.5,
-                mb: 2,
-                borderRadius: '8px',
-                border: '1px solid var(--color-border)',
-                background: 'var(--color-primary-soft-bg)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 1,
+            <TextField
+              label={remarkFieldLabel}
+              required
+              fullWidth
+              multiline
+              minRows={4}
+              disabled={feedbackLocked || feedbackSubmitted}
+              value={fbRemark}
+              onChange={(e) => {
+                setFbError('');
+                setFbRemark(e.target.value);
               }}
-            >
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>Calculated Overall Rating</Typography>
-              <Typography variant="h6" sx={{ fontWeight: 800, color: 'var(--color-primary)', m: 0 }}>
-                {feedbackOverall} / 5.0
-              </Typography>
-            </Box>
-
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <TextField
-                select
-                fullWidth
-                label="Final Recommendation"
-                value={recommendation}
-                disabled={feedbackLocked || feedbackSubmitted}
-                onChange={(e) => {
-                  setFbError('');
-                  setRecommendation(e.target.value as RecommendationOption | '');
-                }}
-                slotProps={{
-                  inputLabel: { shrink: true },
-                  select: {
-                    displayEmpty: true,
-                    renderValue: (selected) => {
-                      const value = String(selected || '');
-                      if (!value) {
-                        return (
-                          <Typography component="span" sx={{ color: 'var(--color-text-secondary)' }}>
-                            Select recommendation
-                          </Typography>
-                        );
-                      }
-                      return value;
-                    },
-                  },
-                }}
-              >
-                <MenuItem value="" disabled>
-                  <em>Select recommendation</em>
-                </MenuItem>
-                <MenuItem value="Recommended">Recommended</MenuItem>
-                <MenuItem value="Recommended with Conditions">Recommended with Conditions</MenuItem>
-                <MenuItem value="Not Recommended">Not Recommended</MenuItem>
-              </TextField>
-              <TextField
-                label="Strengths"
-                required
-                fullWidth
-                multiline
-                minRows={3}
-                disabled={feedbackLocked || feedbackSubmitted}
-                value={fbStrengths}
-                onChange={(e) => setFbStrengths(e.target.value)}
-                placeholder="Describe core technical strengths and interview evidence..."
-              />
-              <TextField
-                label="Areas of Improvement"
-                required
-                fullWidth
-                multiline
-                minRows={3}
-                disabled={feedbackLocked || feedbackSubmitted}
-                value={fbAreas}
-                onChange={(e) => setFbAreas(e.target.value)}
-                placeholder="Highlight gaps or topics requiring ramp-up..."
-              />
-              <TextField
-                label="Additional Comments"
-                fullWidth
-                multiline
-                minRows={2}
-                disabled={feedbackLocked || feedbackSubmitted}
-                value={fbComments}
-                onChange={(e) => setFbComments(e.target.value)}
-                placeholder="Optional context for reviewer or recruiter..."
-              />
-            </Box>
+              placeholder={
+                feedbackOnly
+                  ? 'e.g. Candidate no-show, connectivity failure, session cut short…'
+                  : 'e.g. Insufficient depth in core skills, role mismatch…'
+              }
+              helperText="Mandatory. Saved against this candidate for TE Admin and Recruiter review."
+            />
 
             {!feedbackLocked && !feedbackSubmitted && (
               <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 2.5 }}>
@@ -832,14 +683,10 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
                   onClick={() => {
                     setFbError('');
                     if (!requireFeedbackComplete()) return;
-                    if (!fbStrengths.trim() || !fbAreas.trim()) {
-                      setFbError('Please provide both Strengths and Areas of Improvement before submitting.');
-                      return;
-                    }
                     setConfirmOpen(true);
                   }}
                 >
-                  Submit Feedback
+                  Submit Remark
                 </Button>
               </Box>
             )}
@@ -849,9 +696,9 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
 
       <ConfirmDialog
         open={confirmOpen}
-        title="Confirm Admin Feedback Submission"
-        description={`Submit Admin feedback for ${interview.candidateName} with recommendation "${recommendation}" (${feedbackOverall}/5.0)? It will appear in Evaluation Review & Approval.`}
-        confirmLabel="Submit Feedback"
+        title="Confirm Remark Submission"
+        description={`Submit the remark for ${interview.candidateName}? It will appear in Evaluation Review & Approval.`}
+        confirmLabel="Submit Remark"
         onConfirm={() => void handleSubmitFeedback()}
         onCancel={() => setConfirmOpen(false)}
       />

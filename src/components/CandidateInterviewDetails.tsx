@@ -264,7 +264,8 @@ React.useEffect(() => {
           </Typography>
           {data.scheduledStart && (
             <Typography variant="caption" className="font-mono-tabular" sx={{ color: 'var(--color-primary)', fontWeight: 600, display: 'block', mt: 0.4 }}>
-              Interview Date & Time: {formatDateTime(data.scheduledStart, tz)}
+              {isEvaluatorAdmin ? 'Evaluation' : 'Interview'} Date & Time:{' '}
+              {formatDateTime(data.scheduledStart, tz)}
               {data.durationMins ? ` (${data.durationMins} mins)` : ''}
             </Typography>
           )}
@@ -374,7 +375,7 @@ React.useEffect(() => {
               }}
             >
               {[
-                ['Interview Status', 'Completed'],
+                [isEvaluatorAdmin ? 'Evaluation Status' : 'Interview Status', 'Completed'],
                 [
                   'Technical Evaluation',
                   data.adminEvaluationStatus === 'Submitted'
@@ -549,7 +550,8 @@ React.useEffect(() => {
         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1.5 }}>
           <Box sx={{ minWidth: 0, flex: '1 1 260px' }}>
             <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-primary)', display: 'block', mb: 0.25 }}>
-              Link to Join Interview {data.meetingPlatform ? `(${data.meetingPlatform})` : ''}
+              Link to Join {isEvaluatorAdmin ? 'Evaluation' : 'Interview'}{' '}
+              {data.meetingPlatform ? `(${data.meetingPlatform})` : ''}
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
               Invite Chain: {data.inviteSentBy || 'Recruiter'} → {data.inviteForwardedBy || 'Tech Evaluator Admin'} → You
@@ -589,7 +591,7 @@ React.useEffect(() => {
               onClick={handleJoinClick}
               sx={{ flexShrink: 0 }}
             >
-              Join Interview
+              {isEvaluatorAdmin ? 'Join Evaluation' : 'Join Interview'}
             </Button>
           )}
         </Box>
@@ -654,7 +656,8 @@ React.useEffect(() => {
               </Typography>
               {data.instructions && data.jobDescription && data.instructions !== data.jobDescription && (
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                  <strong>Interview Focus:</strong> {data.instructions}
+                  <strong>{isEvaluatorAdmin ? 'Evaluation Focus' : 'Interview Focus'}:</strong>{' '}
+                  {data.instructions}
                 </Typography>
               )}
               {data.requiredSkills.length > 0 && (
