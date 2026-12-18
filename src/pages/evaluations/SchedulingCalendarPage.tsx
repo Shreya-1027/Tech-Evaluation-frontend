@@ -1371,6 +1371,8 @@ export const SchedulingCalendarPage: React.FC = () => {
           {!isEvaluator && (
             <DateRangeFilter
               label="Schedule Date"
+              autoApply={isEvaluatorAdmin}
+              hideActionButtons={isEvaluatorAdmin}
               appliedFrom={appliedFromDate}
               appliedTo={appliedToDate}
               onApply={(from, to) => {

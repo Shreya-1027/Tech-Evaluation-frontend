@@ -1275,6 +1275,8 @@ export const EvaluatorMatchingPage: React.FC = () => {
         <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid var(--color-border-subtle)' }}>
           <DateRangeFilter
             label="Evaluation Request / Candidate Date"
+            autoApply={isTechEvaluatorAdmin}
+            hideActionButtons={isTechEvaluatorAdmin}
             appliedFrom={appliedFromDate}
             appliedTo={appliedToDate}
             onApply={(from, to) => {

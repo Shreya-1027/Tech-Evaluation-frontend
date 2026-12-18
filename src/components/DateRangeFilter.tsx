@@ -5,7 +5,13 @@ interface DateRangeFilterProps {
   appliedFrom?: string;
   appliedTo?: string;
   label?: string;
+  /** When true, date changes apply immediately and the Apply Filter button is hidden. */
   autoApply?: boolean;
+  /**
+   * When true, both Apply Filter and Clear Filter actions are hidden and date
+   * changes apply immediately. Use for TE Admin sections that must filter live.
+   */
+  hideActionButtons?: boolean;
   clearIcon?: React.ReactNode;
   clearTooltip?: string;
   onApply: (from: string, to: string) => void;
@@ -17,6 +23,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   appliedTo = '',
   label = 'Date Range',
   autoApply = false,
+  hideActionButtons = false,
   clearIcon,
   clearTooltip = 'Clear filter',
   onApply,
@@ -25,6 +32,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   const [from, setFrom] = useState(appliedFrom);
   const [to, setTo] = useState(appliedTo);
   const [error, setError] = useState('');
+  const instantApply = autoApply || hideActionButtons;
 
   useEffect(() => {
     setFrom(appliedFrom);
@@ -68,7 +76,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
         onChange={(e) => {
           const nextFrom = e.target.value;
           setFrom(nextFrom);
-          if (autoApply) validateAndSync(nextFrom, to, true);
+          if (instantApply) validateAndSync(nextFrom, to, true);
         }}
         slotProps={{ inputLabel: { shrink: true } }}
         sx={{ minWidth: 145 }}
@@ -81,27 +89,28 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
         onChange={(e) => {
           const nextTo = e.target.value;
           setTo(nextTo);
-          if (autoApply) validateAndSync(from, nextTo, true);
+          if (instantApply) validateAndSync(from, nextTo, true);
         }}
         slotProps={{ inputLabel: { shrink: true } }}
         sx={{ minWidth: 145 }}
       />
-      {!autoApply && (
+      {!instantApply && (
         <Button size="small" variant="contained" onClick={apply}>
           Apply Filter
         </Button>
       )}
-      {clearIcon ? (
-        <Tooltip title={clearTooltip}>
-          <IconButton size="small" aria-label={clearTooltip} onClick={clear}>
-            {clearIcon}
-          </IconButton>
-        </Tooltip>
-      ) : (
-        <Button size="small" variant={autoApply ? 'outlined' : 'text'} onClick={clear} disabled={!from && !to}>
-          Clear Filter
-        </Button>
-      )}
+      {!hideActionButtons &&
+        (clearIcon ? (
+          <Tooltip title={clearTooltip}>
+            <IconButton size="small" aria-label={clearTooltip} onClick={clear}>
+              {clearIcon}
+            </IconButton>
+          </Tooltip>
+        ) : (
+          <Button size="small" variant={instantApply ? 'outlined' : 'text'} onClick={clear} disabled={!from && !to}>
+            Clear Filter
+          </Button>
+        ))}
       {error && (
         <Alert severity="error" sx={{ py: 0, width: '100%' }}>
           {error}

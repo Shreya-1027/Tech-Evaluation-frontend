@@ -1279,6 +1279,8 @@ export const EvaluatorsPage: React.FC = () => {
           </Box>
           <DateRangeFilter
             label="Joining / Creation Date"
+            autoApply={isEvaluatorAdmin}
+            hideActionButtons={isEvaluatorAdmin}
             appliedFrom={appliedFromDate}
             appliedTo={appliedToDate}
             onApply={(from, to) => {

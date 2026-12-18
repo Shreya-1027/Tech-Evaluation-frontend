@@ -800,6 +800,8 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
             </Box>
             <DateRangeFilter
               label="Submitted"
+              autoApply
+              hideActionButtons
               appliedFrom={appliedFromDate}
               appliedTo={appliedToDate}
               onApply={(from, to) => {

@@ -636,6 +636,8 @@ const LegacyReportsPage: React.FC = () => {
             {periodFilter === 'Custom' && (
               <DateRangeFilter
                 label="Custom Report Date"
+                autoApply={currentUser?.role === UserRole.EVALUATOR_ADMIN}
+                hideActionButtons={currentUser?.role === UserRole.EVALUATOR_ADMIN}
                 appliedFrom={dateFrom}
                 appliedTo={dateTo}
                 onApply={(from, to) => {

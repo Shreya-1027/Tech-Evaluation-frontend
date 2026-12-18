@@ -763,6 +763,8 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
 
         <DateRangeFilter
           label="Availability / Blocked Slot Date"
+          autoApply={isTechEvaluatorAdmin}
+          hideActionButtons={isTechEvaluatorAdmin}
           appliedFrom={appliedFromDate}
           appliedTo={appliedToDate}
           onApply={(from, to) => {
