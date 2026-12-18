@@ -62,13 +62,14 @@ import {
 } from '../../types';
 import { formatDateOnly, formatDateTime, getLocalDateKey } from '../../utils/formatters';
 import {
-  buildEvaluationSheetDocxBytes,
   createDefaultEvaluationSheetRows,
-  downloadEvaluationSheetDocx,
   exportEvaluationSheetToExcel,
   isEvaluationSheetComplete,
 } from '../../utils/evaluationSheet';
-import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
+import {
+  buildEvaluationSheetPdfBytes,
+  triggerPdfDownload,
+} from '../../utils/pdfExport';
 import { TranscriptsPage } from './TranscriptsPage';
 import { ExportMenu } from '../../components/ExportMenu';
 import { exportRows } from '../../utils/exportData';
@@ -1253,9 +1254,8 @@ export const EvaluatorInterviewsView: React.FC = () => {
                                         <Button
                                           size="small"
                                           variant="outlined"
-                                          startIcon={<VisibilityOutlinedIcon fontSize="small" />}
                                           sx={{ whiteSpace: 'nowrap' }}
-                                          onClick={() => openEvaluatorSection(iv.id, 'submitted')}
+                                          onClick={() => openEvaluatorSection(iv.id, 'sheet')}
                                         >
                                           View
                                         </Button>
@@ -1440,7 +1440,11 @@ export const EvaluatorInterviewsView: React.FC = () => {
           <Dialog
             open={Boolean(activeInterview && rowModalSection)}
             onClose={closeDetailDialog}
-            maxWidth={rowModalSection === 'sheet' ? 'lg' : 'md'}
+            maxWidth={
+              rowModalSection === 'sheet' || (rowModalSection === 'submitted' && activeTab !== 'incomplete')
+                ? 'lg'
+                : 'md'
+            }
             fullWidth
           >
             {activeInterview && rowModalSection === 'submitted' && (() => {
@@ -1509,142 +1513,182 @@ export const EvaluatorInterviewsView: React.FC = () => {
                     </IconButton>
                   </DialogTitle>
                   <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5 }}>
-                      <Box>
-                        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                          {activeInterview.appliedPosition}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          Client: <strong><ClientName name={activeInterview.clientName} /></strong>
-                          {activeInterview.scheduledStart
-                            ? ` · ${formatDateTime(activeInterview.scheduledStart, activeInterview.timezone || evaluatorTz)}`
-                            : ''}
-                        </Typography>
-                        {(activeInterview.candidateEmail || activeInterview.candidatePhone) && (
-                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-                            {activeInterview.candidateEmail || ''}
-                            {activeInterview.candidateEmail && activeInterview.candidatePhone ? ' · ' : ''}
-                            {activeInterview.candidatePhone || ''}
-                          </Typography>
+                    {isIncompleteTabView ? (
+                      <>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5 }}>
+                          <Box>
+                            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                              {activeInterview.appliedPosition}
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary">
+                              Client: <strong><ClientName name={activeInterview.clientName} /></strong>
+                              {activeInterview.scheduledStart
+                                ? ` · ${formatDateTime(activeInterview.scheduledStart, activeInterview.timezone || evaluatorTz)}`
+                                : ''}
+                            </Typography>
+                            {(activeInterview.candidateEmail || activeInterview.candidatePhone) && (
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                                {activeInterview.candidateEmail || ''}
+                                {activeInterview.candidateEmail && activeInterview.candidatePhone ? ' · ' : ''}
+                                {activeInterview.candidatePhone || ''}
+                              </Typography>
+                            )}
+                          </Box>
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                            {activeInterview.completionOutcome && (
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                color={activeInterview.completionOutcome === 'Incomplete' ? 'warning' : 'success'}
+                                label={
+                                  activeInterview.completionOutcome === 'Incomplete'
+                                    ? `Incomplete${activeInterview.incompleteReason ? `: ${activeInterview.incompleteReason}` : ''}`
+                                    : activeInterview.candidateDecision
+                                      ? `Completed · ${activeInterview.candidateDecision}`
+                                      : 'Completed'
+                                }
+                              />
+                            )}
+                          </Box>
+                        </Box>
+
+                        {activeInterview.requiredSkills.length > 0 && (
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                            {activeInterview.requiredSkills.map((sk) => (
+                              <Chip key={sk} size="small" label={sk} />
+                            ))}
+                          </Box>
                         )}
-                      </Box>
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                        {activeInterview.completionOutcome && (
+
+                        <Paper variant="outlined" sx={{ p: 2, borderRadius: '10px' }}>
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                              Submitted Evaluation Outcome &amp; Comments
+                            </Typography>
+                            {(latestVersion?.submittedAt || typeof submittedBackendFb?.submittedAt === 'string') && (
+                              <Typography variant="caption" color="text.secondary">
+                                Submitted by{' '}
+                                {latestVersion?.submittedBy ||
+                                  submittedFeedback?.evaluatorName ||
+                                  String(submittedBackendFb?.evaluatorName || 'Evaluator')}{' '}
+                                on{' '}
+                                {formatDateTime(
+                                  latestVersion?.submittedAt || String(submittedBackendFb?.submittedAt),
+                                  evaluatorTz
+                                )}
+                              </Typography>
+                            )}
+                          </Box>
+
+                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
+                            <TextField
+                              label="Evaluation Outcome"
+                              value={activeInterview.completionOutcome === 'Incomplete' ? 'Incompleted' : 'Completed'}
+                              slotProps={{ input: { readOnly: true } }}
+                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                              size="small"
+                            />
+                            {activeInterview.completionOutcome === 'Incomplete' ? (
+                              <TextField
+                                label="Incomplete Reason"
+                                value={activeInterview.incompleteReason || '—'}
+                                slotProps={{ input: { readOnly: true } }}
+                                sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                                size="small"
+                              />
+                            ) : (
+                              <TextField
+                                label="Candidate Result"
+                                value={activeInterview.candidateDecision || 'Rejected'}
+                                slotProps={{ input: { readOnly: true } }}
+                                sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                                size="small"
+                              />
+                            )}
+                            <TextField
+                              label="Comments"
+                              value={recordedComments || '—'}
+                              slotProps={{ input: { readOnly: true } }}
+                              sx={{
+                                gridColumn: { xs: '1', sm: '1 / -1' },
+                                '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' },
+                              }}
+                              multiline
+                              minRows={3}
+                              size="small"
+                            />
+                          </Box>
+                        </Paper>
+
+                        <Paper
+                          variant="outlined"
+                          sx={{
+                            p: 1.5,
+                            borderRadius: '8px',
+                            backgroundColor: 'var(--color-primary-soft-bg)',
+                            borderColor: 'var(--color-primary-soft-border)',
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 1,
+                          }}
+                        >
+                          <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-primary)' }}>
+                            Selected Evaluation Status
+                          </Typography>
                           <Chip
                             size="small"
+                            color={
+                              activeInterview.completionOutcome === 'Incomplete'
+                                ? 'warning'
+                                : activeInterview.candidateDecision === 'Rejected'
+                                  ? 'error'
+                                  : 'success'
+                            }
                             variant="outlined"
-                            color={activeInterview.completionOutcome === 'Incomplete' ? 'warning' : 'success'}
+                            sx={{ fontWeight: 700 }}
                             label={
                               activeInterview.completionOutcome === 'Incomplete'
-                                ? `Incomplete${activeInterview.incompleteReason ? `: ${activeInterview.incompleteReason}` : ''}`
+                                ? `Incompleted${activeInterview.incompleteReason ? ` · ${activeInterview.incompleteReason}` : ''}`
                                 : activeInterview.candidateDecision
                                   ? `Completed · ${activeInterview.candidateDecision}`
                                   : 'Completed'
                             }
                           />
-                        )}
-                      </Box>
-                    </Box>
-
-                    {activeInterview.requiredSkills.length > 0 && (
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                        {activeInterview.requiredSkills.map((sk) => (
-                          <Chip key={sk} size="small" label={sk} />
-                        ))}
-                      </Box>
-                    )}
-
-                    {isIncompleteTabView ? (
-                      <Paper variant="outlined" sx={{ p: 2, borderRadius: '10px' }}>
-                        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1.5 }}>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                            Submitted Evaluation Outcome &amp; Comments
-                          </Typography>
-                          {(latestVersion?.submittedAt || typeof submittedBackendFb?.submittedAt === 'string') && (
-                            <Typography variant="caption" color="text.secondary">
-                              Submitted by{' '}
-                              {latestVersion?.submittedBy ||
-                                submittedFeedback?.evaluatorName ||
-                                String(submittedBackendFb?.evaluatorName || 'Evaluator')}{' '}
-                              on{' '}
-                              {formatDateTime(
-                                latestVersion?.submittedAt || String(submittedBackendFb?.submittedAt),
-                                evaluatorTz
-                              )}
-                            </Typography>
-                          )}
-                        </Box>
-
-                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
-                          <TextField
-                            label="Evaluation Outcome"
-                            value={activeInterview.completionOutcome === 'Incomplete' ? 'Incompleted' : 'Completed'}
-                            slotProps={{ input: { readOnly: true } }}
-                            sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-                            size="small"
-                          />
-                          {activeInterview.completionOutcome === 'Incomplete' ? (
-                            <TextField
-                              label="Incomplete Reason"
-                              value={activeInterview.incompleteReason || '—'}
-                              slotProps={{ input: { readOnly: true } }}
-                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-                              size="small"
-                            />
-                          ) : (
-                            <TextField
-                              label="Candidate Result"
-                              value={activeInterview.candidateDecision || 'Rejected'}
-                              slotProps={{ input: { readOnly: true } }}
-                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-                              size="small"
-                            />
-                          )}
-                          <TextField
-                            label="Comments"
-                            value={recordedComments || '—'}
-                            slotProps={{ input: { readOnly: true } }}
-                            sx={{
-                              gridColumn: { xs: '1', sm: '1 / -1' },
-                              '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' },
-                            }}
-                            multiline
-                            minRows={3}
-                            size="small"
-                          />
-                        </Box>
-                      </Paper>
+                        </Paper>
+                      </>
                     ) : submittedSheet ? (
-                      <Paper variant="outlined" sx={{ p: 2, borderRadius: '10px', backgroundColor: 'var(--color-bg-subtle)' }}>
+                      <>
                         <SheetCorrectionBanner sheetState={sheetState} timezone={evaluatorTz} />
-                        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1.5 }}>
-                          <Box>
-                            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                              Submitted Tech Evaluation Sheet
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              Submitted by {submittedSheet.submittedBy || submittedSheet.evaluatorName || 'Evaluator'}
-                              {submittedSheet.submittedAt ? ` on ${formatDateTime(submittedSheet.submittedAt, evaluatorTz)}` : ''}
-                            </Typography>
-                          </Box>
-                          <Chip
-                            size="small"
-                            color="primary"
-                            variant="outlined"
-                            label={`Overall Rating: ${submittedSheet.overallRating} / 5.0`}
-                            sx={{ fontWeight: 700 }}
-                          />
+
+                        <Box sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
+                          <Typography variant="h6" sx={{ fontWeight: 700, textAlign: 'center', mb: 1 }}>
+                            Technical Evaluation Sheet
+                          </Typography>
+                          <Typography variant="body2"><strong>Name of Candidate :</strong> {submittedSheet.candidateName || activeInterview.candidateName}</Typography>
+                          <Typography variant="body2"><strong>Skill :</strong> {(submittedSheet.skills.length > 0 ? submittedSheet.skills : activeInterview.requiredSkills).join(', ') || '—'}</Typography>
+                          <Typography variant="body2"><strong>Rating (1-5) :</strong> (1: Unsatisfactory, 2: Needs Improvement, 3: Meets Expectations, 4: Exceeds Expectations, 5: Outstanding)</Typography>
+                          <Typography variant="body2">
+                            <strong>Evaluation Date :</strong> {formatDateOnly(submittedSheet.evaluationDate || activeInterview.scheduledStart || activeInterview.requestedAt)}
+                          </Typography>
                         </Box>
 
                         {filledCriteria.length > 0 && (
-                          <TableContainer component={Paper} variant="outlined">
-                            <Table size="small">
+                          <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto' }}>
+                            <Table size="small" sx={{ minWidth: 680 }}>
                               <TableHead>
                                 <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
-                                  <TableCell sx={{ fontWeight: 700, width: 64 }}>Sr. No.</TableCell>
+                                  <TableCell sx={{ fontWeight: 700, width: 64 }}>Sr. No</TableCell>
                                   <TableCell sx={{ fontWeight: 700 }}>Criteria</TableCell>
-                                  <TableCell sx={{ fontWeight: 700, width: 120 }}>Evaluator&apos;s Rating</TableCell>
-                                  <TableCell sx={{ fontWeight: 700 }}>Remarks / Notes / Observation</TableCell>
+                                  <TableCell sx={{ fontWeight: 700, width: 135 }}>Evaluator&apos;s Rating</TableCell>
+                                  <TableCell sx={{ fontWeight: 700 }}>Remarks /Notes / Observation</TableCell>
+                                </TableRow>
+                                <TableRow>
+                                  <TableCell sx={{ fontWeight: 700 }}>Sr. No.</TableCell>
+                                  <TableCell sx={{ fontWeight: 700 }}>Key Area as per JD</TableCell>
+                                  <TableCell sx={{ fontWeight: 700 }}>Rating /5</TableCell>
+                                  <TableCell sx={{ fontWeight: 700 }}>Remark / Observation</TableCell>
                                 </TableRow>
                               </TableHead>
                               <TableBody>
@@ -1652,14 +1696,14 @@ export const EvaluatorInterviewsView: React.FC = () => {
                                   <TableRow key={row.id}>
                                     <TableCell className="font-mono-tabular">{rIdx + 1}</TableCell>
                                     <TableCell sx={{ fontWeight: 600 }}>{row.criterion}</TableCell>
-                                    <TableCell className="font-mono-tabular" sx={{ fontWeight: 700 }}>{row.rating} / 5</TableCell>
-                                    <TableCell>{row.remarks || '—'}</TableCell>
+                                    <TableCell className="font-mono-tabular" sx={{ fontWeight: 700 }}>{row.rating}</TableCell>
+                                    <TableCell sx={{ whiteSpace: 'pre-wrap' }}>{row.remarks || '—'}</TableCell>
                                   </TableRow>
                                 ))}
                                 <TableRow sx={{ background: 'var(--color-primary-soft-bg)' }}>
-                                  <TableCell colSpan={2} sx={{ fontWeight: 700 }}>Calculated Overall Rating</TableCell>
+                                  <TableCell colSpan={2} sx={{ fontWeight: 700 }}>Overall Rating</TableCell>
                                   <TableCell colSpan={2} sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
-                                    {submittedSheet.overallRating} / 5.0
+                                    {submittedSheet.overallRating} / 5
                                   </TableCell>
                                 </TableRow>
                               </TableBody>
@@ -1678,104 +1722,64 @@ export const EvaluatorInterviewsView: React.FC = () => {
                           )}
 
                         {submittedSheet.images && submittedSheet.images.length > 0 && (
-                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
-                            Attached Snapshots: {submittedSheet.images.map((img) => img.name).join(', ')}
-                          </Typography>
+                          <TechEvaluationSheetImageAttachments
+                            images={submittedSheet.images}
+                            readOnly
+                          />
                         )}
 
                         {(sheetConclusion || sheetStrengths || sheetImprovements || sheetComments) && (
-                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2 }}>
-                            <TextField
-                              label="Final Conclusion"
-                              value={sheetConclusion || '—'}
-                              slotProps={{ input: { readOnly: true } }}
-                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-                              size="small"
-                            />
-                            <TextField
-                              label="Strengths"
-                              value={sheetStrengths || '—'}
-                              slotProps={{ input: { readOnly: true } }}
-                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-                              multiline
-                              minRows={2}
-                              size="small"
-                            />
-                            <TextField
-                              label="Areas of Improvement"
-                              value={sheetImprovements || '—'}
-                              slotProps={{ input: { readOnly: true } }}
-                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-                              multiline
-                              minRows={2}
-                              size="small"
-                            />
-                            <TextField
-                              label="Additional Comments"
-                              value={sheetComments || '—'}
-                              slotProps={{ input: { readOnly: true } }}
-                              sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-                              multiline
-                              minRows={2}
-                              size="small"
-                            />
+                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5 }}>
+                            {sheetConclusion && (
+                              <TextField
+                                label="Recommendation"
+                                value={sheetConclusion}
+                                slotProps={{ input: { readOnly: true } }}
+                                sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                                size="small"
+                              />
+                            )}
+                            {sheetStrengths && (
+                              <TextField
+                                label="Strengths"
+                                value={sheetStrengths}
+                                slotProps={{ input: { readOnly: true } }}
+                                sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                                multiline
+                                minRows={2}
+                                size="small"
+                              />
+                            )}
+                            {sheetImprovements && (
+                              <TextField
+                                label="Weaknesses / Areas of Improvement"
+                                value={sheetImprovements}
+                                slotProps={{ input: { readOnly: true } }}
+                                sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                                multiline
+                                minRows={2}
+                                size="small"
+                              />
+                            )}
+                            {sheetComments && (
+                              <TextField
+                                label="Additional Comments"
+                                value={sheetComments}
+                                slotProps={{ input: { readOnly: true } }}
+                                sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                                multiline
+                                minRows={2}
+                                size="small"
+                              />
+                            )}
                           </Box>
                         )}
-                      </Paper>
+                      </>
                     ) : (
                       <Alert severity="info">
                         No Tech Evaluation Sheet has been submitted for this candidate yet.
                       </Alert>
                     )}
-
-                    {!isIncompleteTabView && activeInterview.notes && (
-                      <Paper variant="outlined" sx={{ p: 1.75, borderRadius: '8px' }}>
-                        <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mb: 0.5 }}>
-                          Evaluator Notes
-                        </Typography>
-                        <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>
-                          {activeInterview.notes}
-                        </Typography>
-                      </Paper>
-                    )}
-
-                    <Paper
-                      variant="outlined"
-                      sx={{
-                        p: 1.5,
-                        borderRadius: '8px',
-                        backgroundColor: 'var(--color-primary-soft-bg)',
-                        borderColor: 'var(--color-primary-soft-border)',
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 1,
-                      }}
-                    >
-                      <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                        Selected Evaluation Status
-                      </Typography>
-                      <Chip
-                        size="small"
-                        color={
-                          activeInterview.completionOutcome === 'Incomplete'
-                            ? 'warning'
-                            : activeInterview.candidateDecision === 'Rejected'
-                              ? 'error'
-                              : 'success'
-                        }
-                        variant="outlined"
-                        sx={{ fontWeight: 700 }}
-                        label={
-                          activeInterview.completionOutcome === 'Incomplete'
-                            ? `Incompleted${activeInterview.incompleteReason ? ` · ${activeInterview.incompleteReason}` : ''}`
-                            : activeInterview.candidateDecision
-                              ? `Completed · ${activeInterview.candidateDecision}`
-                              : 'Completed'
-                        }
-                      />
-                    </Paper>
                   </DialogContent>
                   <DialogActions sx={{ px: 3, pb: 2.5, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
                     <Button variant="outlined" onClick={closeDetailDialog}>
@@ -1901,6 +1905,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                     status: asDraft ? 'Draft' : 'Submitted',
                     criteria: sheetCriteria,
                     images: sheetImages.map((img) => ({ name: img.name, type: img.type })),
+                    problemStatements: sheetProblemStatements.filter((p) => p.topic.trim() || p.question.trim()),
                   });
                   if (!asDraft) {
                     await feedbackApi
@@ -1965,11 +1970,6 @@ export const EvaluatorInterviewsView: React.FC = () => {
                   </DialogTitle>
                   <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                     <SheetCorrectionBanner sheetState={sheetState} timezone={evaluatorTz} />
-                    {isSheetReadOnly && !sheetState.isCorrectionPending && (
-                      <Alert severity="info">
-                        This technical evaluation sheet has been submitted (view only). You can export Excel, PDF, or Word below, or request a correction from Technical Evaluator Admin.
-                      </Alert>
-                    )}
                     <Box sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
                       <Typography variant="h6" sx={{ fontWeight: 700, textAlign: 'center', mb: 1 }}>
                         Technical Evaluation Sheet
@@ -2199,32 +2199,6 @@ export const EvaluatorInterviewsView: React.FC = () => {
                       }}
                     >
                       Download PDF
-                    </Button>
-                    <Button
-                      variant="outlined"
-                      disabled={!sheetCheck.complete}
-                      onClick={() => {
-                        if (!sheetCheck.complete) return;
-                        const bytes = buildEvaluationSheetDocxBytes({
-                          candidateName: activeInterview.candidateName,
-                          evaluationId: activeInterview.id,
-                          skills: activeInterview.requiredSkills.join(', '),
-                          evaluationDate: formatDateOnly(activeInterview.scheduledStart || activeInterview.requestedAt),
-                          overallRating: sheetOverallRating,
-                          rows: sheetCheck.filledRows,
-                          recommendation: sheetConclusion,
-                          strengths: sheetStrengths,
-                          areasOfImprovement: sheetAreasOfImprovement,
-                          additionalComments: sheetAdditionalComments,
-                          submittedBy: currentUser?.name,
-                        });
-                        downloadEvaluationSheetDocx(
-                          bytes,
-                          `${activeInterview.candidateName.replace(/\s+/g, '_')}_${activeInterview.id}_evaluation_sheet.docx`
-                        );
-                      }}
-                    >
-                      Download Word
                     </Button>
                     {!isSheetReadOnly ? (
                       <>

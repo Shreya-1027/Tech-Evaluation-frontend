@@ -38,6 +38,7 @@ import { ColumnDef, DataTable } from '../../components/DataTable';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
 import {
+  TechEvaluationProblemStatement,
   TechEvaluationSheetCriterion,
   TechEvaluationSheetImage,
   TechEvaluationSheetRecord,
@@ -53,6 +54,7 @@ import {
 import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
+import { ProblemStatementsTable, createDefaultProblemStatements } from './ProblemStatementsTable';
 import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { feedbackApi } from '../../services/apiClient';
 import { ExportMenu } from '../../components/ExportMenu';
@@ -106,6 +108,9 @@ export const TechEvaluationSheetPage: React.FC = () => {
     createDefaultEvaluationSheetRows()
   );
   const [images, setImages] = useState<TechEvaluationSheetImage[]>([]);
+  const [problemStatements, setProblemStatements] = useState<TechEvaluationProblemStatement[]>(() =>
+    createDefaultProblemStatements()
+  );
   const [selectedSheet, setSelectedSheet] = useState<TechEvaluationSheetRecord | null>(null);
   const [submittedSheetsFromBackend, setSubmittedSheetsFromBackend] = useState<TechEvaluationSheetRecord[]>([]);
   const [conclusion, setConclusion] = useState<'Fit' | 'Borderline Fit' | 'Not Fit'>('Fit');
@@ -153,6 +158,9 @@ export const TechEvaluationSheetPage: React.FC = () => {
         strengths: String(sheet.strengths || ''),
         areasOfImprovement: String(sheet.areasOfImprovement || ''),
         additionalComments: String(sheet.additionalComments || ''),
+        problemStatements: Array.isArray(sheet.problemStatements)
+          ? (sheet.problemStatements as TechEvaluationProblemStatement[])
+          : undefined,
       }));
     setSubmittedSheetsFromBackend(mapped);
   }, [isTechAdmin]);
@@ -306,7 +314,12 @@ export const TechEvaluationSheetPage: React.FC = () => {
   const savedSheetFromState = techEvaluationSheets.find((sheet) => sheet.evaluationId === selectedEvalId);
   const savedSheetFromBackend = submittedSheetsFromBackend.find((sheet) => sheet.evaluationId === selectedEvalId);
   const savedSheet = savedSheetFromBackend
-    ? { ...savedSheetFromState, ...savedSheetFromBackend }
+    ? {
+        ...savedSheetFromState,
+        ...savedSheetFromBackend,
+        problemStatements:
+          savedSheetFromState?.problemStatements ?? savedSheetFromBackend.problemStatements,
+      }
     : savedSheetFromState;
   const sheetReportStatus = String(
     (savedSheet as (TechEvaluationSheetRecord & { reportStatus?: string; reviewComments?: string }) | undefined)?.reportStatus
@@ -325,6 +338,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
       // Admin blank form: template criteria only — never copy another evaluator's submitted sheet.
       setCriteria(createDefaultEvaluationSheetRows());
       setImages([]);
+      setProblemStatements(createDefaultProblemStatements());
       setConclusion('Fit');
       setStrengths('');
       setAreasOfImprovement('');
@@ -333,6 +347,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
     }
     setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
     setImages(savedSheet?.images || []);
+    setProblemStatements(
+      savedSheet?.problemStatements && savedSheet.problemStatements.length > 0
+        ? savedSheet.problemStatements
+        : createDefaultProblemStatements()
+    );
     setConclusion((savedSheet?.finalRecommendation as 'Fit' | 'Borderline Fit' | 'Not Fit') || 'Fit');
     setStrengths(savedSheet?.strengths || '');
     setAreasOfImprovement(savedSheet?.areasOfImprovement || '');
@@ -611,6 +630,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
         status: asDraft ? 'Draft' : 'Submitted',
         criteria,
         images: images.map((image) => ({ name: image.name, type: image.type })),
+        problemStatements: problemStatements.filter((p) => p.topic.trim() || p.question.trim()),
         overallRating,
         finalRecommendation: conclusion,
         strengths,
@@ -648,7 +668,13 @@ export const TechEvaluationSheetPage: React.FC = () => {
       return;
     }
     if (!adminBlankMode) {
-      saveTechEvaluationSheet(selectedEvaluation.id, criteria, images, asDraft);
+      saveTechEvaluationSheet(selectedEvaluation.id, criteria, images, asDraft, {
+        problemStatements: problemStatements.filter((p) => p.topic.trim() || p.question.trim()),
+        finalRecommendation: conclusion,
+        strengths,
+        areasOfImprovement,
+        additionalComments,
+      });
     }
     showToast(
       asDraft
@@ -714,28 +740,33 @@ export const TechEvaluationSheetPage: React.FC = () => {
       overallRating,
       rows: completenessCheck.filledRows,
       images,
+      recommendation: conclusion,
+      strengths,
+      areasOfImprovement,
+      additionalComments,
+      submittedBy: currentUser?.name,
     });
     const safeName = `${selectedEvaluation.candidateName.replace(/\s+/g, '_')}_${selectedEvaluation.id}_evaluation_sheet.pdf`;
     triggerPdfDownload(bytes, safeName);
     showToast('Tech evaluation sheet downloaded as PDF', 'success');
   };
 
-  const handleEvaluatorDownloadDocx = () => {
-    if (!selectedEvaluation || !completenessCheck.complete) return;
-    const bytes = buildEvaluationSheetDocxBytes({ candidateName: selectedEvaluation.candidateName, evaluationId: selectedEvaluation.id, skills: selectedEvaluation.requiredSkills.join(', '), evaluationDate: formatDateOnly(selectedEvaluation.scheduledStart || selectedEvaluation.requestedAt), overallRating, rows: completenessCheck.filledRows, recommendation: conclusion, strengths, areasOfImprovement, additionalComments, submittedBy: currentUser?.name });
-    downloadEvaluationSheetDocx(bytes, `${selectedEvaluation.candidateName.replace(/\s+/g, '_')}_${selectedEvaluation.id}_evaluation_sheet.docx`);
-  };
-
   const handleCancelSheet = () => {
     if (adminBlankMode) {
       setCriteria(createDefaultEvaluationSheetRows());
       setImages([]);
+      setProblemStatements(createDefaultProblemStatements());
       setStrengths('');
       setAreasOfImprovement('');
       setAdditionalComments('');
     } else {
       setCriteria(savedSheet?.criteria || createDefaultEvaluationSheetRows());
       setImages(savedSheet?.images || []);
+      setProblemStatements(
+        savedSheet?.problemStatements && savedSheet.problemStatements.length > 0
+          ? savedSheet.problemStatements
+          : createDefaultProblemStatements()
+      );
     }
     setSheetDialogOpen(false);
     showToast('Cancelled — unsaved changes discarded', 'info');
@@ -983,72 +1014,69 @@ export const TechEvaluationSheetPage: React.FC = () => {
 
       <Dialog open={sheetDialogOpen} onClose={() => setSheetDialogOpen(false)} maxWidth="lg" fullWidth>
         <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-          <span>
-            {selectedEvaluation
-              ? `${isSheetLocked ? 'View Tech Evaluation Sheet' : needsSheetCorrection ? 'Correct Tech Evaluation Sheet' : 'Tech Evaluation Sheet'} — ${selectedEvaluation.candidateName}`
-              : 'Add New Tech Evaluation Sheet'}
-          </span>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <span>
+              {selectedEvaluation
+                ? `${isSheetLocked ? 'View Tech Evaluation Sheet' : needsSheetCorrection ? 'Correct Tech Evaluation Sheet' : 'Tech Evaluation Sheet'} — ${selectedEvaluation.candidateName}`
+                : 'Add New Tech Evaluation Sheet'}
+            </span>
+            {savedSheet && (
+              <StatusBadge status={needsSheetCorrection ? sheetReportStatus : savedSheet.status} size="sm" />
+            )}
+          </Box>
           <IconButton size="small" aria-label="Close" onClick={() => setSheetDialogOpen(false)}>
             <CloseIcon fontSize="small" />
           </IconButton>
         </DialogTitle>
         <DialogContent dividers ref={sheetEditorRef} sx={{ pt: 2.5 }}>
-          {(allowCandidateSelectionInDialog || savedSheet) && (
+          {allowCandidateSelectionInDialog && (
             <Box
               sx={{
                 display: 'flex',
                 flexWrap: 'wrap',
-                justifyContent: allowCandidateSelectionInDialog ? 'space-between' : 'flex-end',
+                justifyContent: 'space-between',
                 alignItems: 'center',
                 gap: 2,
                 mb: 2,
               }}
             >
-              {allowCandidateSelectionInDialog && (
-                <Autocomplete
-                  size="small"
-                  options={myEvaluations}
-                  value={selectedEvaluation || null}
-                  onChange={(_, val) => {
-                    if (val) handleSelectEvaluation(val.id, false);
-                  }}
-                  getOptionLabel={(option) => `${option.id} — ${option.candidateName} (${option.clientName})`}
-                  isOptionEqualToValue={(option, value) => option.id === value.id}
-                  renderOption={(props, option) => (
-                    <Box component="li" {...props}>
-                      {option.id} — {option.candidateName} (<ClientName name={option.clientName} />)
-                    </Box>
-                  )}
-                  filterOptions={(options, { inputValue }) => {
-                    const q = inputValue.trim().toLowerCase();
-                    if (!q) return options;
-                    return options.filter(
-                      (o) =>
-                        o.candidateName.toLowerCase().includes(q) ||
-                        o.id.toLowerCase().includes(q) ||
-                        o.clientName.toLowerCase().includes(q) ||
-                        o.appliedPosition.toLowerCase().includes(q)
-                    );
-                  }}
-                  disableClearable={Boolean(selectedEvaluation)}
-                  disabled={myEvaluations.length === 0}
-                  sx={{ minWidth: { xs: '100%', sm: 420 } }}
-                  renderInput={(params) => (
-                    <TextField {...params} label="Search / Select Candidate Evaluation" placeholder="Type candidate name or ID..." />
-                  )}
-                />
-              )}
-              {savedSheet && <StatusBadge status={needsSheetCorrection ? sheetReportStatus : savedSheet.status} size="md" />}
+              <Autocomplete
+                size="small"
+                options={myEvaluations}
+                value={selectedEvaluation || null}
+                onChange={(_, val) => {
+                  if (val) handleSelectEvaluation(val.id, false);
+                }}
+                getOptionLabel={(option) => `${option.id} — ${option.candidateName} (${option.clientName})`}
+                isOptionEqualToValue={(option, value) => option.id === value.id}
+                renderOption={(props, option) => (
+                  <Box component="li" {...props}>
+                    {option.id} — {option.candidateName} (<ClientName name={option.clientName} />)
+                  </Box>
+                )}
+                filterOptions={(options, { inputValue }) => {
+                  const q = inputValue.trim().toLowerCase();
+                  if (!q) return options;
+                  return options.filter(
+                    (o) =>
+                      o.candidateName.toLowerCase().includes(q) ||
+                      o.id.toLowerCase().includes(q) ||
+                      o.clientName.toLowerCase().includes(q) ||
+                      o.appliedPosition.toLowerCase().includes(q)
+                  );
+                }}
+                disableClearable={Boolean(selectedEvaluation)}
+                disabled={myEvaluations.length === 0}
+                sx={{ minWidth: { xs: '100%', sm: 420 } }}
+                renderInput={(params) => (
+                  <TextField {...params} label="Search / Select Candidate Evaluation" placeholder="Type candidate name or ID..." />
+                )}
+              />
             </Box>
           )}
 
         {selectedEvaluation ? (
           <>
-            {isSheetLocked && (
-              <Alert severity="info" sx={{ mb: 2 }}>
-                This technical evaluation sheet has been submitted (view only). You can export Excel, PDF, or Word below.
-              </Alert>
-            )}
             {needsSheetCorrection && (
               <Alert severity="warning" sx={{ mb: 2 }}>
                 Returned for correction{sheetCorrectionComments ? `: ${sheetCorrectionComments}` : '.'} Update the sheet and resubmit to Technical Evaluator Admin.
@@ -1086,6 +1114,14 @@ export const TechEvaluationSheetPage: React.FC = () => {
               onRemove={(id) => setCriteria((current) => current.filter((criterion) => criterion.id !== id))}
             />
 
+            {currentUser?.role === UserRole.EVALUATOR && (
+              <ProblemStatementsTable
+                statements={problemStatements}
+                readOnly={isSheetLocked}
+                onChange={setProblemStatements}
+              />
+            )}
+
             <TechEvaluationSheetImageAttachments
               images={images}
               readOnly={isSheetLocked}
@@ -1121,9 +1157,6 @@ export const TechEvaluationSheetPage: React.FC = () => {
               </Button>
               <Button variant="outlined" onClick={handleEvaluatorDownloadPdf} disabled={!completenessCheck.complete}>
                 Download PDF
-              </Button>
-              <Button variant="outlined" onClick={handleEvaluatorDownloadDocx} disabled={!completenessCheck.complete}>
-                Download Word
               </Button>
               {!isSheetLocked ? (
                 <>
