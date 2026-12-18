@@ -289,9 +289,9 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
         {['All', ...Array.from(new Set(recruiterSheets.map((sheet) => sheet.market)))].map((market) => <MenuItem key={market} value={market}>{market}</MenuItem>)}
       </TextField>}
       <TextField select size="small" label="Recommendation" value={recruiterRecommendationFilter} onChange={(event) => setRecruiterRecommendationFilter(event.target.value)} sx={{ minWidth: 185 }}>
-        {(recruiterTab === 1
-          ? ['All', 'Recommended', 'Recommended with Conditions', 'Not Recommended']
-          : ['All', ...recruiterRecommendationOptions]
+        {(recruiterTab === 0
+          ? ['All', ...recruiterRecommendationOptions.filter((recommendation) => recommendation !== 'Not Recommended'), 'Not Recommended']
+          : ['All', 'Recommended', 'Recommended with Conditions', 'Not Recommended']
         ).map((recommendation) => <MenuItem key={recommendation} value={recommendation}>{recommendation}</MenuItem>)}
       </TextField>
       <TextField type="date" size="small" label="Evaluation from" value={recruiterDateFrom} onChange={(event) => setRecruiterDateFrom(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
