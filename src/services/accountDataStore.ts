@@ -714,6 +714,91 @@ function writeSwapRequestsSnapshot(data: AccountData, rows: Array<Record<string,
   data.snapshots[SWAP_REQUESTS_PATH] = { swapRequests: rows };
 }
 
+/** Publish TE Admin rejection/incomplete remarks to Recruiter immediately, using a stable id. */
+function publishAdminRemarkDocument(
+  data: AccountData,
+  interview: Record<string, unknown>,
+  kind: 'rejection' | 'incomplete',
+  remarks: string,
+  now: string
+): void {
+  const interviewId = String(interview.id || '');
+  const cleaned = String(remarks || '').trim();
+  if (!interviewId || !cleaned) return;
+
+  const preferredId = kind === 'rejection' ? `FDB-ADMIN-REJECT-${interviewId}` : `FDB-ADMIN-INCOMPLETE-${interviewId}`;
+  const remarkKind = kind === 'rejection' ? 'rejection_remarks' : 'incomplete_remarks';
+  const rows = listAccountEntities(data, 'feedback');
+  const existing =
+    rows.find((row) => String(row.id || '') === preferredId) ||
+    rows.find(
+      (row) =>
+        String(row.interviewId || row.evaluationId || '') === interviewId &&
+        String(row.submissionSource || '') === 'ADMIN' &&
+        (String(row.documentKind || '') === remarkKind ||
+          String(row.id || '').includes(kind === 'rejection' ? 'REJECT' : 'INCOMPLETE'))
+    ) ||
+    {};
+  const feedbackId = String(existing.id || preferredId);
+  const alreadySubmitted = Boolean(
+    existing.id &&
+      String(existing.status || '') &&
+      String(existing.status || '') !== 'Draft' &&
+      String(existing.status || '') !== 'Report Pending'
+  );
+
+  const entity: Record<string, unknown> = alreadySubmitted
+    ? {
+        ...existing,
+        id: feedbackId,
+        recruiterVisible: true,
+        isLocked: true,
+        updatedAt: now,
+      }
+    : {
+        ...existing,
+        id: feedbackId,
+        interviewId,
+        evaluationId: interviewId,
+        candidateId: String(interview.candidateId || existing.candidateId || ''),
+        candidateName: String(interview.candidateName || existing.candidateName || ''),
+        clientName: String(interview.clientName || existing.clientName || ''),
+        appliedPosition: String(interview.appliedPosition || existing.appliedPosition || ''),
+        submissionSource: 'ADMIN',
+        documentKind: kind === 'rejection' ? 'rejection_remarks' : 'incomplete_remarks',
+        recommendation: kind === 'rejection' ? 'Not Recommended' : 'Incomplete',
+        conclusion: kind === 'rejection' ? 'Rejected' : 'Incomplete',
+        additionalComments: cleaned,
+        remark: cleaned,
+        reason: cleaned,
+        rejectionRemarks: cleaned,
+        incompleteReason: kind === 'incomplete' ? String(interview.incompleteReason || cleaned) : '',
+        completionOutcome: kind === 'incomplete' ? 'Incomplete' : 'Completed Successfully',
+        candidateDecision: kind === 'rejection' ? 'Rejected' : null,
+        status: 'Submitted',
+        recruiterVisible: true,
+        isLocked: true,
+        submittedAt: existing.submittedAt || interview.rejectionRemarksSubmittedAt || now,
+        submittedBy:
+          existing.submittedBy ||
+          interview.rejectionRemarksSubmittedBy ||
+          getActiveApiAccountName() ||
+          'Technical Evaluator Admin',
+        updatedAt: now,
+        ...(existing.createdAt ? {} : { createdAt: now }),
+      };
+
+  upsertAccountSnapshotEntity(data, 'feedback', entity);
+  upsertSharedFeedback(entity);
+  data.mutations.push({
+    family: 'feedback',
+    path: `/feedback/${encodeURIComponent(feedbackId)}`,
+    method: existing.id ? 'PATCH' : 'POST',
+    entityId: feedbackId,
+    entity,
+  });
+}
+
 /** Persisted TE Admin evaluator switching requests (shared across Workload & Evaluation Request). */
 export function getPersistedSwapRequests(): { swapRequests: Array<Record<string, unknown>> } {
   if (!activeAccountId) {
@@ -1133,16 +1218,17 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
     const forwardedBy = getActiveApiAccountName() || 'Technical Evaluator Admin';
     const candidateId = String(interview.candidateId || '');
     const candidateName = String(interview.candidateName || '');
+    const incomplete = String(interview.completionOutcome || '') === 'Incomplete';
     const decision =
-      String(interview.candidateDecision || '') === 'Rejected'
-        ? 'Rejected'
-        : String(interview.candidateDecision || '') === 'Selected'
-          ? 'Selected'
-          : String(interview.completionOutcome || '') === 'Incomplete'
-            ? 'Rejected'
+      incomplete
+        ? 'Incomplete'
+        : String(interview.candidateDecision || '') === 'Rejected'
+          ? 'Rejected'
+          : String(interview.candidateDecision || '') === 'Selected'
+            ? 'Selected'
             : 'Selected';
     const rejectionRemarks = String(
-      interview.rejectionRemarks || interview.incompleteReason || ''
+      interview.rejectionRemarks || interview.notes || interview.incompleteReason || ''
     ).trim();
     const sheetRows = listAccountEntities(data, 'sheets');
 
@@ -1162,6 +1248,9 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
     }
     if (decision === 'Rejected' && !rejectionRemarks) {
       throw new Error('Submit Rejection Remarks before forwarding to the Recruiter.');
+    }
+    if (decision === 'Incomplete' && !rejectionRemarks) {
+      throw new Error('Submit Incomplete Remarks before forwarding to the Recruiter.');
     }
     if (adminSheet?.forwardedAt && decision === 'Selected') {
       throw new Error('This evaluation was already forwarded to the Recruiter.');
@@ -1245,12 +1334,55 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
       });
     }
 
-    const decisionStatus = decision === 'Rejected' ? 'Rejected' : 'Selected';
+    if (decision === 'Incomplete') {
+      const feedbackId = `FDB-ADMIN-INCOMPLETE-${interviewId}`;
+      feedbackIds.push(feedbackId);
+      const stampedIncomplete = {
+        id: feedbackId,
+        interviewId,
+        evaluationId: interviewId,
+        candidateId,
+        candidateName,
+        clientName: interview.clientName || '',
+        appliedPosition: interview.appliedPosition || '',
+        submissionSource: 'ADMIN',
+        documentKind: 'incomplete_remarks',
+        recommendation: 'Incomplete',
+        conclusion: 'Incomplete',
+        additionalComments: rejectionRemarks,
+        remark: rejectionRemarks,
+        reason: rejectionRemarks,
+        rejectionRemarks,
+        incompleteReason: interview.incompleteReason || rejectionRemarks,
+        completionOutcome: 'Incomplete',
+        candidateDecision: null,
+        status: 'Forwarded to Recruiter',
+        recruiterVisible: true,
+        isLocked: true,
+        submittedAt: interview.rejectionRemarksSubmittedAt || now,
+        submittedBy: interview.rejectionRemarksSubmittedBy || forwardedBy,
+        forwardedAt: now,
+        forwardedBy,
+        forwardHistory: [{ action: 'Forwarded to Recruiter', forwardedBy, forwardedAt: now }],
+        updatedAt: now,
+      };
+      upsertAccountSnapshotEntity(data, 'feedback', stampedIncomplete);
+      upsertSharedFeedback(stampedIncomplete);
+      data.mutations.push({
+        family: 'feedback',
+        path: `/feedback/${encodeURIComponent(feedbackId)}`,
+        method: 'PATCH',
+        entityId: feedbackId,
+        entity: stampedIncomplete,
+      });
+    }
+
+    const decisionStatus = decision === 'Incomplete' ? 'Incomplete' : decision === 'Rejected' ? 'Rejected' : 'Selected';
     if (candidateId) {
       patchSharedCandidate(candidateId, {
         evaluationStatus: decisionStatus,
-        candidateDecision: decision,
-        rejectionRemarks: decision === 'Rejected' ? rejectionRemarks : null,
+        candidateDecision: decision === 'Incomplete' ? null : decision,
+        rejectionRemarks: decision === 'Rejected' || decision === 'Incomplete' ? rejectionRemarks : null,
         updatedAt: now,
       });
     }
@@ -1258,8 +1390,10 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
       adminForwardedToRecruiter: true,
       adminForwardedToRecruiterAt: now,
       adminForwardedToRecruiterBy: forwardedBy,
-      candidateDecision: decision,
-      rejectionRemarks: decision === 'Rejected' ? rejectionRemarks : interview.rejectionRemarks || null,
+      candidateDecision: decision === 'Incomplete' ? null : decision,
+      completionOutcome: incomplete ? 'Incomplete' : interview.completionOutcome || 'Completed Successfully',
+      incompleteReason: incomplete ? interview.incompleteReason || null : null,
+      rejectionRemarks: decision === 'Rejected' || decision === 'Incomplete' ? rejectionRemarks : interview.rejectionRemarks || null,
     });
 
     const updatedInterview = {
@@ -1267,8 +1401,10 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
       id: interviewId,
       candidateId: candidateId || interview.candidateId,
       candidateName: candidateName || interview.candidateName,
-      candidateDecision: decision,
-      rejectionRemarks: decision === 'Rejected' ? rejectionRemarks : interview.rejectionRemarks || null,
+      candidateDecision: decision === 'Incomplete' ? null : decision,
+      completionOutcome: incomplete ? 'Incomplete' : interview.completionOutcome || 'Completed Successfully',
+      incompleteReason: incomplete ? interview.incompleteReason || null : interview.incompleteReason || null,
+      rejectionRemarks: decision === 'Rejected' || decision === 'Incomplete' ? rejectionRemarks : interview.rejectionRemarks || null,
       adminForwardedToRecruiter: true,
       adminForwardedToRecruiterAt: now,
       adminForwardedToRecruiterBy: forwardedBy,
@@ -1517,15 +1653,13 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
             : 'Approved'
           : 'Submitted'
         : existingSheet.reportStatus || undefined;
-    // Evaluator submit → Recruiter-eligible immediately. ADMIN own work waits for Forward.
+    // Evaluator and TE Admin submits are Recruiter-eligible immediately.
     // Correction resubmit stays hidden until TE Admin Approve.
     const recruiterVisible =
       status === 'Submitted'
-        ? source === 'ADMIN'
-          ? Boolean(existingSheet.recruiterVisible || existingSheet.forwardedAt)
-          : isCorrectionResubmit
-            ? false
-            : true
+        ? isCorrectionResubmit
+          ? false
+          : true
         : existingSheet.recruiterVisible !== false;
     const versionSnapshot =
       status === 'Submitted'
@@ -1603,6 +1737,7 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
         getActiveApiAccountName() ||
         (source === 'ADMIN' ? 'Technical Evaluator Admin' : 'Evaluator'),
       submittedAt,
+      isLocked: source === 'ADMIN' && status === 'Submitted' ? true : existingSheet.isLocked || false,
       updatedAt: now,
       ...(existingSheet.createdAt ? {} : { createdAt: now }),
     };
@@ -1687,11 +1822,9 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
       : currentVersion;
     const recruiterVisible =
       !isDraft && status !== 'Draft'
-        ? source === 'ADMIN'
-          ? Boolean(existingFeedback.recruiterVisible || existingFeedback.forwardedAt)
-          : isCorrectionResubmit
-            ? false
-            : true
+        ? isCorrectionResubmit
+          ? false
+          : true
         : existingFeedback.recruiterVisible !== false;
     const versions =
       !isDraft && status !== 'Draft'
@@ -1758,7 +1891,7 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
         (source === 'ADMIN' ? 'Technical Evaluator Admin' : 'Evaluator'),
       submittedAt,
       currentVersion: nextVersion || existingFeedback.currentVersion || (status === 'Draft' ? 0 : 1),
-      isLocked: status === 'Approved',
+      isLocked: status === 'Approved' || (source === 'ADMIN' && !isDraft && status !== 'Draft'),
       versions,
       updatedAt: now,
       ...(existingFeedback.createdAt ? {} : { createdAt: now }),
@@ -1939,16 +2072,21 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
         payload.candidateDecision !== undefined
           ? payload.candidateDecision
           : entity.candidateDecision ?? null;
+      const incompleteRemark = String(
+        payload.rejectionRemarks ?? payload.notes ?? entity.rejectionRemarks ?? ''
+      ).trim();
       const rejectionRemarks =
         decision === 'Rejected'
           ? String(payload.rejectionRemarks ?? payload.incompleteReason ?? entity.rejectionRemarks ?? '').trim() || null
-          : null;
+          : outcome === 'Incomplete'
+            ? incompleteRemark || null
+            : null;
       Object.assign(entity, {
         id: entityId,
         status: 'Completed',
         completedAt: now,
         completionOutcome: outcome,
-        candidateDecision: decision,
+        candidateDecision: outcome === 'Incomplete' ? null : decision,
         incompleteReason:
           outcome === 'Incomplete'
             ? payload.incompleteReason ?? entity.incompleteReason ?? null
@@ -1960,20 +2098,38 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
           : entity.rejectionRemarksSubmittedBy ?? null,
         notes: payload.notes !== undefined ? payload.notes : entity.notes,
       });
+      if (activeAccountId === 'USR-03') {
+        if (outcome === 'Incomplete' && rejectionRemarks) {
+          publishAdminRemarkDocument(data, entity, 'incomplete', String(rejectionRemarks), now);
+        } else if (decision === 'Rejected' && rejectionRemarks) {
+          publishAdminRemarkDocument(data, entity, 'rejection', String(rejectionRemarks), now);
+        }
+      }
     }
     if (cleanPath.endsWith('/rejection-remarks')) {
       const remarks = String(payload.rejectionRemarks || '').trim();
       if (!remarks) throw new Error('Rejection remarks are required.');
+      if (
+        String(entity.rejectionRemarks || '').trim() &&
+        entity.rejectionRemarksSubmittedAt &&
+        String(entity.rejectionRemarks || '').trim() !== remarks
+      ) {
+        throw new Error('This remark is already submitted and is read-only.');
+      }
       Object.assign(entity, {
         id: entityId,
         candidateDecision: 'Rejected',
-        rejectionRemarks: remarks,
-        rejectionRemarksSubmittedAt: now,
-        rejectionRemarksSubmittedBy: getActiveApiAccountName() || 'Technical Evaluator Admin',
+        rejectionRemarks: String(entity.rejectionRemarks || '').trim() || remarks,
+        rejectionRemarksSubmittedAt: entity.rejectionRemarksSubmittedAt || now,
+        rejectionRemarksSubmittedBy:
+          entity.rejectionRemarksSubmittedBy || getActiveApiAccountName() || 'Technical Evaluator Admin',
         status: entity.status || 'Completed',
         completedAt: entity.completedAt || now,
         completionOutcome: entity.completionOutcome || 'Completed Successfully',
       });
+      if (activeAccountId === 'USR-03') {
+        publishAdminRemarkDocument(data, entity, 'rejection', String(entity.rejectionRemarks || remarks), now);
+      }
     }
     if (cleanPath.endsWith('/incomplete')) Object.assign(entity, { status: 'Incomplete', incompleteReason: payload.reason });
     if (cleanPath.endsWith('/cancel')) Object.assign(entity, { status: 'Cancelled', cancellationReason: payload.reason });
@@ -2207,6 +2363,9 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
           rejectionRemarks: mutationEntity.rejectionRemarks || null,
           rejectionRemarksSubmittedAt: mutationEntity.rejectionRemarksSubmittedAt || null,
           rejectionRemarksSubmittedBy: mutationEntity.rejectionRemarksSubmittedBy || null,
+          completionOutcome: mutationEntity.completionOutcome || null,
+          incompleteReason: mutationEntity.incompleteReason || null,
+          notes: mutationEntity.notes || null,
           status: 'Completed',
           completedAt: mutationEntity.completedAt || now,
         });

@@ -628,7 +628,8 @@ export const EvaluatorMatchingPage: React.FC = () => {
           'Missing Skills': recommendation.missingSkills || [],
           'Next Available Slot': recommendation.nextAvailableSlot,
         })),
-        format
+        format,
+        isTechEvaluatorAdmin ? { structuredPdf: true, pdfOrientation: 'landscape' } : undefined
       );
       showToast(`Exported ${recommendations.length} evaluator recommendations`, 'success');
     } catch (error) {

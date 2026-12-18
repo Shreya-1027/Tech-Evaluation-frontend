@@ -51,7 +51,7 @@ import {
   downloadEvaluationSheetDocx,
   isEvaluationSheetComplete,
 } from '../../utils/evaluationSheet';
-import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
+import { buildEvaluationSheetPdfBytes, buildTeAdminEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
 import { ProblemStatementsTable, createDefaultProblemStatements } from './ProblemStatementsTable';
@@ -732,7 +732,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
       );
       return;
     }
-    const bytes = buildEvaluationSheetPdfBytes({
+    const sheetPdfParams = {
       candidateName: selectedEvaluation.candidateName,
       evaluationId: selectedEvaluation.id,
       skills: selectedEvaluation.requiredSkills.join(', '),
@@ -745,7 +745,23 @@ export const TechEvaluationSheetPage: React.FC = () => {
       areasOfImprovement,
       additionalComments,
       submittedBy: currentUser?.name,
-    });
+    };
+    const bytes = isTechAdmin
+      ? buildTeAdminEvaluationSheetPdfBytes({
+        ...sheetPdfParams,
+        candidateId: selectedEvaluation.candidateId,
+        position: selectedEvaluation.appliedPosition,
+        clientName: selectedEvaluation.clientName,
+        market: selectedEvaluation.market,
+        evaluatorName: savedSheet?.evaluatorName || selectedEvaluation.evaluatorName || currentUser?.name,
+        recruiterName: selectedEvaluation.recruiterName,
+        submittedBy: savedSheet?.submittedBy || currentUser?.name,
+        submittedAt: savedSheet?.submittedAt ? formatDateTime(savedSheet.submittedAt) : undefined,
+        status: String((savedSheet as (TechEvaluationSheetRecord & { reportStatus?: string }) | undefined)?.reportStatus
+          || savedSheet?.status
+          || selectedEvaluation.status),
+      })
+      : buildEvaluationSheetPdfBytes(sheetPdfParams);
     const safeName = `${selectedEvaluation.candidateName.replace(/\s+/g, '_')}_${selectedEvaluation.id}_evaluation_sheet.pdf`;
     triggerPdfDownload(bytes, safeName);
     showToast('Tech evaluation sheet downloaded as PDF', 'success');

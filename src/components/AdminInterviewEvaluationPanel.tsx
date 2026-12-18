@@ -310,7 +310,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
       showToast(
         asDraft
           ? 'Admin evaluation sheet saved as draft'
-          : 'Evaluation Sheet submitted. Feedback is still required before you can send for review.',
+          : 'Evaluation Sheet submitted to the Recruiter.',
         asDraft ? 'info' : 'success'
       );
       if (!asDraft) onSubmitted?.('sheet');
@@ -391,10 +391,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
       await feedbackApi.submit(interview.interviewId, feedbackPayload);
       setConfirmOpen(false);
       await loadAdminRecords();
-      showToast(
-        'Remark submitted. Use Forward / Send to Evaluation Review & Approval when ready.',
-        'success'
-      );
+      showToast('Remark submitted to the Recruiter.', 'success');
       onSubmitted?.('feedback');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to submit remark', 'error');
@@ -499,9 +496,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
               <Alert severity="success" sx={{ mb: 2 }}>
                 Submitted by {sheetRecord?.submittedBy || currentUser?.name}
                 {sheetRecord?.submittedAt ? ` on ${formatDateTime(sheetRecord.submittedAt)}` : ''}.
-                {sheetOnly
-                  ? ' Forward to Recruiter is now available in Completed.'
-                  : ' Review and approval continue in Evaluation Review & Approval.'}
+                {' '}It is now available to the Recruiter and is read-only.
               </Alert>
             )}
 
@@ -647,7 +642,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
               <Alert severity="success" sx={{ mb: 2 }}>
                 Remark submitted by {feedbackRecord?.submittedBy || currentUser?.name}
                 {feedbackRecord?.submittedAt ? ` on ${formatDateTime(String(feedbackRecord.submittedAt))}` : ''}.
-                It appears in Evaluation Review &amp; Approval and Recruiter views after forward.
+                It is now available to the Recruiter and is read-only.
               </Alert>
             )}
 
@@ -697,7 +692,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
       <ConfirmDialog
         open={confirmOpen}
         title="Confirm Remark Submission"
-        description={`Submit the remark for ${interview.candidateName}? It will appear in Evaluation Review & Approval.`}
+        description={`Submit the remark for ${interview.candidateName}? It will be sent to the Recruiter and locked as read-only.`}
         confirmLabel="Submit Remark"
         onConfirm={() => void handleSubmitFeedback()}
         onCancel={() => setConfirmOpen(false)}

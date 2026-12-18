@@ -197,9 +197,10 @@ function estimatePdfTextWidth(text: string, fontSize: number, bold = false): num
   return units * fontSize * (bold ? 1.06 : 1.0);
 }
 
-function buildVectorPdfBytes(pageStreams: string[]): Uint8Array {
+function buildVectorPdfBytes(pageStreams: string[], orientation: 'portrait' | 'landscape' = 'portrait'): Uint8Array {
   const encoder = new TextEncoder();
   const safePages = pageStreams.length > 0 ? pageStreams : [''];
+  const pageSize = orientation === 'landscape' ? [792, 612] : [612, 792];
   const objects: string[] = [];
   objects.push('1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj');
   const pageObjStart = 5;
@@ -217,7 +218,7 @@ function buildVectorPdfBytes(pageStreams: string[]): Uint8Array {
     const streamStr = safePages[p];
     const streamLen = encoder.encode(streamStr).length;
     objects.push(
-      `${pageObjId} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObjId} 0 R >> endobj`
+      `${pageObjId} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageSize[0]} ${pageSize[1]}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObjId} 0 R >> endobj`
     );
     objects.push(`${contentObjId} 0 obj << /Length ${streamLen} >> stream\n${streamStr}\nendstream endobj`);
   }
@@ -236,6 +237,272 @@ function buildVectorPdfBytes(pageStreams: string[]): Uint8Array {
   pdf += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
 
   return encoder.encode(pdf);
+}
+
+export interface PdfReportTable {
+  title?: string;
+  columns: string[];
+  rows: Array<Array<unknown>>;
+}
+
+export interface StructuredPdfOptions {
+  orientation?: 'portrait' | 'landscape';
+}
+
+function pdfValue(value: unknown): string {
+  if (value === null || value === undefined) return '—';
+  if (Array.isArray(value)) return value.map((item) => String(item ?? '')).filter(Boolean).join(', ') || '—';
+  if (typeof value === 'object') return JSON.stringify(value);
+  const text = String(value).trim();
+  return text || '—';
+}
+
+function escapeStructuredPdfText(text: string): string {
+  return escapePdfText(text.normalize('NFKD').replace(/\p{M}/gu, ''));
+}
+
+function wrapPdfCell(value: unknown, maxChars: number): string[] {
+  const text = pdfValue(value).replace(/\r/g, '');
+  const paragraphs = text.split('\n');
+  const result: string[] = [];
+  for (const paragraph of paragraphs) {
+    const words = paragraph.split(/\s+/).filter(Boolean);
+    if (!words.length) {
+      result.push('');
+      continue;
+    }
+    let line = '';
+    for (const originalWord of words) {
+      let word = originalWord;
+      while (word.length > maxChars) {
+        const piece = word.slice(0, maxChars);
+        if (line) result.push(line);
+        result.push(piece);
+        line = '';
+        word = word.slice(maxChars);
+      }
+      if (!word) continue;
+      if (!line) line = word;
+      else if (line.length + word.length + 1 <= maxChars) line += ` ${word}`;
+      else {
+        result.push(line);
+        line = word;
+      }
+    }
+    if (line) result.push(line);
+  }
+  return result.length ? result : ['—'];
+}
+
+/** Build a paginated report with real table cells, repeating headers, and page numbering. */
+export function buildStructuredReportPdfBytes(
+  title: string,
+  tables: PdfReportTable[],
+  options: StructuredPdfOptions = {}
+): Uint8Array {
+  const orientation = options.orientation || 'landscape';
+  const pageWidth = orientation === 'landscape' ? 792 : 612;
+  const pageHeight = orientation === 'landscape' ? 612 : 792;
+  const margin = 34;
+  const contentWidth = pageWidth - margin * 2;
+  const headerBottom = pageHeight - 78;
+  const bottomLimit = 40;
+  const generatedAt = new Date().toLocaleString();
+  const pageOps: string[][] = [];
+  let pageIndex = -1;
+  let cursorY = 0;
+  let rowNumber = 0;
+  let activeTable: PdfReportTable | null = null;
+  let activeWidths: number[] = [];
+  let activeFont = 7.5;
+
+  const startPage = () => {
+    pageIndex += 1;
+    pageOps.push([]);
+    cursorY = headerBottom;
+    const ops = pageOps[pageIndex];
+    ops.push(`q 0.02 0.38 0.43 rg ${margin} ${pageHeight - 40} ${contentWidth} 3 re f Q`);
+    ops.push(`BT 0.03 0.20 0.27 rg /F2 16 Tf 1 0 0 1 ${margin} ${pageHeight - 31} Tm (${escapeStructuredPdfText(title)}) Tj ET`);
+    ops.push(`BT 0.25 0.32 0.38 rg /F1 8 Tf 1 0 0 1 ${margin} ${pageHeight - 54} Tm (Generated ${escapeStructuredPdfText(generatedAt)}) Tj ET`);
+  };
+
+  const sectionHeading = (label: string) => {
+    if (!label) return;
+    if (cursorY - 25 < bottomLimit) startPage();
+    const ops = pageOps[pageIndex];
+    ops.push(`q 0.91 0.96 0.97 rg ${margin} ${(cursorY - 22).toFixed(2)} ${contentWidth} 22 re f Q`);
+    ops.push(`BT 0.03 0.20 0.27 rg /F2 9.5 Tf 1 0 0 1 ${(margin + 7).toFixed(2)} ${(cursorY - 15).toFixed(2)} Tm (${escapeStructuredPdfText(label)}) Tj ET`);
+    cursorY -= 22;
+  };
+
+  const drawTableHeader = (table: PdfReportTable, widths: number[]) => {
+    activeTable = table;
+    activeWidths = widths;
+    const columnCount = Math.max(1, table.columns.length);
+    activeFont = columnCount > 12 ? 5.2 : columnCount > 8 ? 5.8 : 7.5;
+    const headerCells = table.columns.map((name, index) => {
+      const chars = Math.max(5, Math.floor((widths[index] - 9) / (activeFont * 0.55)));
+      return wrapPdfCell(name, chars);
+    });
+    const lineStep = activeFont + 2.1;
+    const rowHeight = Math.max(24, ...headerCells.map((lines) => lines.length * lineStep + 8));
+    const ops = pageOps[pageIndex];
+    let x = margin;
+    for (let i = 0; i < table.columns.length; i++) {
+      const width = widths[i];
+      const y = cursorY - rowHeight;
+      ops.push(`q 0.02 0.39 0.46 rg ${x.toFixed(2)} ${y.toFixed(2)} ${width.toFixed(2)} ${rowHeight.toFixed(2)} re f Q`);
+      ops.push(`q 0.50 0.70 0.73 RG 0.55 w ${x.toFixed(2)} ${y.toFixed(2)} ${width.toFixed(2)} ${rowHeight.toFixed(2)} re S Q`);
+      let textY = cursorY - 6 - activeFont;
+      for (const line of headerCells[i]) {
+        ops.push(`BT 1 1 1 rg /F2 ${activeFont} Tf 1 0 0 1 ${(x + 4).toFixed(2)} ${textY.toFixed(2)} Tm (${escapeStructuredPdfText(line)}) Tj ET`);
+        textY -= lineStep;
+      }
+      x += width;
+    }
+    cursorY -= rowHeight;
+  };
+
+  const continueTableOnNextPage = () => {
+    startPage();
+    if (activeTable) {
+      sectionHeading(activeTable.title || '');
+      drawTableHeader(activeTable, activeWidths);
+    }
+  };
+
+  const drawRowSegment = (cells: string[][], height: number, isContinuation: boolean) => {
+    const ops = pageOps[pageIndex];
+    const y = cursorY - height;
+    let x = margin;
+    const lineStep = activeFont + 2.2;
+    for (let index = 0; index < activeWidths.length; index++) {
+      const width = activeWidths[index];
+      const fill = rowNumber % 2 === 0 ? '1 1 1' : '0.95 0.98 0.99';
+      ops.push(`q ${fill} rg ${x.toFixed(2)} ${y.toFixed(2)} ${width.toFixed(2)} ${height.toFixed(2)} re f Q`);
+      ops.push(`q 0.78 0.84 0.86 RG 0.45 w ${x.toFixed(2)} ${y.toFixed(2)} ${width.toFixed(2)} ${height.toFixed(2)} re S Q`);
+      const lines = cells[index] || [];
+      let textY = cursorY - 5 - activeFont;
+      for (const line of lines) {
+        ops.push(`BT 0.08 0.15 0.19 rg ${index === 0 && !isContinuation ? '/F2' : '/F1'} ${activeFont} Tf 1 0 0 1 ${(x + 4).toFixed(2)} ${textY.toFixed(2)} Tm (${escapeStructuredPdfText(line)}) Tj ET`);
+        textY -= lineStep;
+      }
+      x += width;
+    }
+    cursorY -= height;
+  };
+
+  startPage();
+  for (const table of tables) {
+    if (!table.columns.length) continue;
+    sectionHeading(table.title || '');
+    const count = table.columns.length;
+    const weights = table.columns.map((column, index) => {
+      const longestValue = Math.max(
+        column.length,
+        ...table.rows.slice(0, 30).map((row) => pdfValue(row[index]).length)
+      );
+      return Math.min(3.5, Math.max(0.75, longestValue / 18));
+    });
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+    const widths = weights.map((weight) => contentWidth * weight / totalWeight);
+    activeTable = table;
+    activeWidths = widths;
+    drawTableHeader(table, widths);
+    for (const row of table.rows) {
+      const wrapped = table.columns.map((_, index) => {
+        const chars = Math.max(5, Math.floor((widths[index] - 9) / (activeFont * 0.55)));
+        return wrapPdfCell(row[index], chars);
+      });
+      let remaining = wrapped.map((cell) => [...cell]);
+      let continuation = false;
+      while (remaining.some((cell) => cell.length > 0)) {
+        const lineStep = activeFont + 2.2;
+        const maxLines = Math.max(1, Math.floor((cursorY - bottomLimit - 10) / lineStep));
+        const segment = remaining.map((cell) => cell.splice(0, maxLines));
+        const height = Math.max(20, ...segment.map((cell) => cell.length * lineStep + 10));
+        if (cursorY - height < bottomLimit) continueTableOnNextPage();
+        drawRowSegment(segment, height, continuation);
+        continuation = true;
+      }
+      rowNumber += 1;
+    }
+    cursorY -= 12;
+  }
+
+  const pageCount = pageOps.length;
+  pageOps.forEach((ops, index) => {
+    ops.push(`q 0.78 0.84 0.86 RG 0.6 w ${margin} 28 m ${(pageWidth - margin).toFixed(2)} 28 l S Q`);
+    ops.push(`BT 0.28 0.35 0.41 rg /F1 8 Tf 1 0 0 1 ${margin} 16 Tm (Page ${index + 1} of ${pageCount}) Tj ET`);
+  });
+
+  return buildVectorPdfBytes(pageOps.map((ops) => ops.join('\n')), orientation);
+}
+
+export interface TeAdminEvaluationSheetPdfParams {
+  candidateName: string;
+  candidateId?: string;
+  position?: string;
+  clientName?: string;
+  market?: string;
+  evaluationId: string;
+  evaluationDate: string;
+  evaluatorName?: string;
+  recruiterName?: string;
+  submittedBy?: string;
+  submittedAt?: string;
+  status?: string;
+  skills: string;
+  overallRating: number;
+  rows: TechEvaluationSheetCriterion[];
+  images?: TechEvaluationSheetImage[];
+  recommendation?: string;
+  strengths?: string;
+  areasOfImprovement?: string;
+  additionalComments?: string;
+}
+
+export function buildTeAdminEvaluationSheetPdfBytes(params: TeAdminEvaluationSheetPdfParams): Uint8Array {
+  const details = ([
+    ['Candidate', params.candidateName],
+    ['Candidate ID', params.candidateId],
+    ['Position', params.position],
+    ['Client', params.clientName],
+    ['Market', params.market],
+    ['Evaluation ID', params.evaluationId],
+    ['Evaluation Date', params.evaluationDate],
+    ['Evaluator', params.evaluatorName],
+    ['Recruiter', params.recruiterName],
+    ['Submitted By', params.submittedBy],
+    ['Submitted At', params.submittedAt],
+    ['Status', params.status],
+    ['Overall Rating', `${params.overallRating} / 5`],
+    ['Skills', params.skills],
+  ] as Array<[string, unknown]>).filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '');
+
+  const summary = ([
+    ['Recommendation', params.recommendation],
+    ['Strengths', params.strengths],
+    ['Areas of Improvement', params.areasOfImprovement],
+    ['Additional Comments', params.additionalComments],
+  ] as Array<[string, unknown]>).filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '');
+
+  const tables: PdfReportTable[] = [
+    { title: 'Candidate and Submission Details', columns: ['Field', 'Details'], rows: details },
+    {
+      title: 'Evaluation Criteria',
+      columns: ['#', 'Criteria', 'Score', 'Remarks / Notes / Observation'],
+      rows: params.rows.map((row, index) => [index + 1, row.criterion, row.rating, row.remarks]),
+    },
+    ...(summary.length ? [{ title: 'Assessment Summary', columns: ['Section', 'Details'], rows: summary }] : []),
+    ...(params.images?.length ? [{
+      title: 'Supporting Images',
+      columns: ['#', 'Image'],
+      rows: params.images.map((image, index) => [index + 1, image.name]),
+    }] : []),
+  ];
+
+  return buildStructuredReportPdfBytes('Technical Evaluation Sheet', tables, { orientation: 'portrait' });
 }
 
 interface PdfTableCellSpec {

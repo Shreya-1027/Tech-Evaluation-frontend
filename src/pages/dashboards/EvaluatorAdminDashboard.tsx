@@ -42,7 +42,6 @@ import { formatDateOnly } from '../../utils/formatters';
 type FeedbackRecord = Record<string, unknown>;
 type SheetRecord = Record<string, unknown>;
 type RecheckRecord = Record<string, unknown>;
-type DateRangeKey = 'today' | 'last7' | 'last30' | 'custom';
 
 type PendingSubmissionRow = {
   id: string;
@@ -64,7 +63,6 @@ const ASSIGNED_PENDING_STATUSES = [
   'Awaiting Feedback',
   'Correction Required',
 ] as const;
-const DEFAULT_RANGE: DateRangeKey = 'last7';
 const DEFAULT_CLIENT = 'All';
 
 function isEvaluatorOwned(row: Record<string, unknown>): boolean {
@@ -115,37 +113,9 @@ function toDateInputValue(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-function formatCustomDayLabel(isoDate: string): string {
-  const parsed = isoDate ? new Date(`${isoDate}T00:00:00`) : new Date();
-  if (!Number.isFinite(parsed.getTime())) return 'Custom Date';
-  return parsed.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
-function resolveRange(key: DateRangeKey, customDate: string): { start: Date; end: Date; label: string } {
-  const now = new Date();
-  if (key === 'today') {
-    return { start: startOfDay(now), end: endOfDay(now), label: 'Today' };
-  }
-  if (key === 'last7') {
-    const start = startOfDay(now);
-    start.setDate(start.getDate() - 6);
-    return { start, end: endOfDay(now), label: 'Last 7 Days' };
-  }
-  if (key === 'last30') {
-    const start = startOfDay(now);
-    start.setDate(start.getDate() - 29);
-    return { start, end: endOfDay(now), label: 'Last 30 Days' };
-  }
-  const day = customDate ? startOfDay(new Date(`${customDate}T00:00:00`)) : startOfDay(now);
-  return {
-    start: day,
-    end: endOfDay(day),
-    label: formatCustomDayLabel(customDate || toDateInputValue(now)),
-  };
+function resolveDay(isoDate: string): { start: Date; end: Date } {
+  const day = isoDate ? startOfDay(new Date(`${isoDate}T00:00:00`)) : startOfDay(new Date());
+  return { start: day, end: endOfDay(day) };
 }
 
 function inRange(iso: string | null | undefined, start: Date, end: Date): boolean {
@@ -297,8 +267,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
   const [swapRequests, setSwapRequests] = useState<Array<Record<string, unknown>>>([]);
   const [recheckRecords, setRecheckRecords] = useState<RecheckRecord[]>([]);
 
-  const [rangeKey, setRangeKey] = useState<DateRangeKey>(DEFAULT_RANGE);
-  const [customDate, setCustomDate] = useState(() => toDateInputValue(new Date()));
+  const [selectedDate, setSelectedDate] = useState(() => toDateInputValue(new Date()));
   const [clientFilter, setClientFilter] = useState(DEFAULT_CLIENT);
 
   const loadDashboard = useCallback(async () => {
@@ -341,8 +310,8 @@ export const EvaluatorAdminDashboard: React.FC = () => {
   });
 
   const range = useMemo(
-    () => resolveRange(rangeKey, customDate),
-    [customDate, rangeKey]
+    () => resolveDay(selectedDate),
+    [selectedDate]
   );
 
   const clientOptions = useMemo(() => {
@@ -693,16 +662,8 @@ export const EvaluatorAdminDashboard: React.FC = () => {
     },
   } as const;
 
-  const handleRangeKeyChange = (next: DateRangeKey) => {
-    setRangeKey(next);
-    if (next === 'custom' && !customDate) {
-      setCustomDate(toDateInputValue(new Date()));
-    }
-  };
-
   const resetFilters = () => {
-    setRangeKey(DEFAULT_RANGE);
-    setCustomDate(toDateInputValue(new Date()));
+    setSelectedDate(toDateInputValue(new Date()));
     setClientFilter(DEFAULT_CLIENT);
   };
 
@@ -744,30 +705,14 @@ export const EvaluatorAdminDashboard: React.FC = () => {
             }}
           >
             <TextField
-              select
               size="small"
-              label="Date Range"
-              value={rangeKey}
-              onChange={(event) => handleRangeKeyChange(event.target.value as DateRangeKey)}
-              sx={filterFieldSx}
-            >
-              <MenuItem value="today">Today</MenuItem>
-              <MenuItem value="last7">Last 7 Days</MenuItem>
-              <MenuItem value="last30">Last 30 Days</MenuItem>
-              <MenuItem value="custom">Custom Date</MenuItem>
-            </TextField>
-
-            {rangeKey === 'custom' && (
-              <TextField
-                size="small"
-                type="date"
-                label="Date"
-                value={customDate}
-                onChange={(event) => setCustomDate(event.target.value)}
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ ...filterFieldSx, minWidth: { xs: '100%', sm: 156 }, maxWidth: { sm: 168 } }}
-              />
-            )}
+              type="date"
+              label="Date"
+              value={selectedDate}
+              onChange={(event) => setSelectedDate(event.target.value || toDateInputValue(new Date()))}
+              slotProps={{ inputLabel: { shrink: true } }}
+              sx={{ ...filterFieldSx, minWidth: { xs: '100%', sm: 156 }, maxWidth: { sm: 168 } }}
+            />
 
             <TextField
               select

@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { buildSimplePdfBytes, triggerPdfDownload } from './pdfExport';
+import { buildSimplePdfBytes, buildStructuredReportPdfBytes, triggerPdfDownload } from './pdfExport';
 import { buildWordDocxBytes, downloadWordDocx } from './evaluationSheet';
 import type { ExportFormat } from '../components/ExportMenu';
 
@@ -20,7 +20,12 @@ function serializeValue(value: unknown): string {
   return String(value);
 }
 
-export function exportRows(title: string, rows: ExportRow[], format: ExportFormat): void {
+export interface ExportRowsOptions {
+  structuredPdf?: boolean;
+  pdfOrientation?: 'portrait' | 'landscape';
+}
+
+export function exportRows(title: string, rows: ExportRow[], format: ExportFormat, options: ExportRowsOptions = {}): void {
   if (rows.length === 0) {
     throw new Error('No filtered records are available to export.');
   }
@@ -39,6 +44,15 @@ export function exportRows(title: string, rows: ExportRow[], format: ExportForma
     '',
   ]);
   if (format === 'pdf') {
+    if (options.structuredPdf) {
+      const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+      const tableRows = rows.map((row) => columns.map((column) => serializeValue(row[column])));
+      triggerPdfDownload(
+        buildStructuredReportPdfBytes(title, [{ columns, rows: tableRows }], { orientation: options.pdfOrientation || 'landscape' }),
+        `${base}.pdf`
+      );
+      return;
+    }
     triggerPdfDownload(
       buildSimplePdfBytes([
         { text: title, bold: true, size: 14 },

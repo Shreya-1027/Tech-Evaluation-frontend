@@ -30,7 +30,6 @@ import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
-import PauseCircleOutlinedIcon from '@mui/icons-material/PauseCircleOutlined';
 import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined';
 import { useLocation as useRouterLocation, useNavigate } from 'react-router-dom';
@@ -2205,48 +2204,6 @@ export const CandidatesPage: React.FC = () => {
               </IconButton>
             </Tooltip>
 
-            {r.submissionHeld ? (
-              <Tooltip title="Release Hold" arrow>
-                <IconButton
-                  size="small"
-                  aria-label={`Release hold for ${r.name}`}
-                  onClick={() => void handleRelease(r)}
-                  sx={{
-                    ...actionIconSx,
-                    color: 'var(--color-success-text)',
-                    '&:hover': {
-                      backgroundColor: 'var(--color-success-soft)',
-                      color: 'var(--color-success-text)',
-                      borderColor: 'var(--color-success-border)',
-                    },
-                  }}
-                >
-                  <PlayArrowOutlinedIcon sx={{ fontSize: 16 }} />
-                </IconButton>
-              </Tooltip>
-            ) : (
-              <Tooltip title="Hold Submission" arrow>
-                <IconButton
-                  size="small"
-                  aria-label={`Hold submission for ${r.name}`}
-                  onClick={() => {
-                    setHoldReason(r.holdReason || '');
-                    setHoldCandidate(r);
-                  }}
-                  sx={{
-                    ...actionIconSx,
-                    '&:hover': {
-                      backgroundColor: 'var(--color-error-soft)',
-                      color: 'var(--color-error-text)',
-                      borderColor: 'var(--color-error-border)',
-                    },
-                  }}
-                >
-                  <PauseCircleOutlinedIcon sx={{ fontSize: 16 }} />
-                </IconButton>
-              </Tooltip>
-            )}
-
             {canAssign ? (
               <Tooltip title="Assign selected evaluator" arrow>
                 <span>
@@ -2612,27 +2569,39 @@ export const CandidatesPage: React.FC = () => {
 
   const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
     try {
+      const rows = visibleCandidates.map((candidate) => ({
+        'Candidate ID': candidate.id,
+        Candidate: candidate.name,
+        Email: candidate.email,
+        Phone: candidate.phone,
+        Position: candidate.appliedPosition,
+        Client: candidate.clientName,
+        ...(isMainAdmin ? { Team: candidate.team } : { Department: candidate.department }),
+        Location: candidate.location,
+        Recruiter: candidate.recruiterName,
+        'Primary Skills': candidate.primarySkills,
+        'Secondary Skills': candidate.secondarySkills,
+        'Required Experience (Years)': candidate.requiredExperienceYears,
+        [isEvaluatorAdmin ? 'Evaluation Duration (Minutes)' : 'Interview Duration (Minutes)']:
+          candidate.interviewDurationMins,
+        Status: toTeAdminCandidateStatus(candidate),
+        'Created Date': candidate.createdDate,
+      }));
+      const pdfRows = isEvaluatorAdmin && format === 'pdf'
+        ? visibleCandidates.map((candidate, index) => ({
+          ...rows[index],
+          'Technical Requirements': [...(candidate.primarySkills || []), ...(candidate.secondarySkills || [])],
+          'Assigned Evaluator': candidate.assignedEvaluatorName,
+          'Scheduled Date and Time': candidate.scheduledStart
+            ? formatDateTime(candidate.scheduledStart, candidate.timeZone || 'Asia/Kolkata')
+            : 'Not scheduled',
+        }))
+        : rows;
       exportRows(
         'Evaluation Request',
-        visibleCandidates.map((candidate) => ({
-          'Candidate ID': candidate.id,
-          Candidate: candidate.name,
-          Email: candidate.email,
-          Phone: candidate.phone,
-          Position: candidate.appliedPosition,
-          Client: candidate.clientName,
-          ...(isMainAdmin ? { Team: candidate.team } : { Department: candidate.department }),
-          Location: candidate.location,
-          Recruiter: candidate.recruiterName,
-          'Primary Skills': candidate.primarySkills,
-          'Secondary Skills': candidate.secondarySkills,
-          'Required Experience (Years)': candidate.requiredExperienceYears,
-          [isEvaluatorAdmin ? 'Evaluation Duration (Minutes)' : 'Interview Duration (Minutes)']:
-            candidate.interviewDurationMins,
-          Status: toTeAdminCandidateStatus(candidate),
-          'Created Date': candidate.createdDate,
-        })),
-        format
+        pdfRows,
+        format,
+        isEvaluatorAdmin ? { structuredPdf: true, pdfOrientation: 'landscape' } : undefined
       );
       showToast(`Exported ${visibleCandidates.length} filtered candidates`, 'success');
     } catch (error) {

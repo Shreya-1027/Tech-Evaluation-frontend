@@ -121,12 +121,12 @@ export const FeedbackSubmitPage: React.FC = () => {
 
   const getFeedbackApiRecord = useCallback(
     (evaluationId: string) =>
-      adminBackendFeedback.find(
-        (feedback) =>
-          String(feedback.interviewId || feedback.evaluationId || '') === evaluationId &&
-          String(feedback.submissionSource || 'EVALUATOR') !== 'ADMIN'
-      ),
-    [adminBackendFeedback]
+      adminBackendFeedback.find((feedback) => {
+        if (String(feedback.interviewId || feedback.evaluationId || '') !== evaluationId) return false;
+        const source = String(feedback.submissionSource || 'EVALUATOR');
+        return isTechEvaluatorAdmin ? source === 'ADMIN' : source !== 'ADMIN';
+      }),
+    [adminBackendFeedback, isTechEvaluatorAdmin]
   );
 
   const needsCorrectionFeedbackRows = useMemo(() => {
@@ -223,11 +223,11 @@ export const FeedbackSubmitPage: React.FC = () => {
   };
   const selectedEval = evaluations.find((e) => e.id === selectedEvalId);
   const existingFbFromState = feedbacks.find((f) => f.evaluationId === selectedEvalId);
-  const existingFbFromApi = adminBackendFeedback.find(
-    (feedback) =>
-      String(feedback.interviewId || feedback.evaluationId || '') === selectedEvalId &&
-      String(feedback.submissionSource || 'EVALUATOR') !== 'ADMIN'
-  );
+  const existingFbFromApi = adminBackendFeedback.find((feedback) => {
+    if (String(feedback.interviewId || feedback.evaluationId || '') !== selectedEvalId) return false;
+    const source = String(feedback.submissionSource || 'EVALUATOR');
+    return isTechEvaluatorAdmin ? source === 'ADMIN' : source !== 'ADMIN';
+  });
   const apiStatus = existingFbFromApi ? String(existingFbFromApi.status || '') : '';
   const apiReviewComments = existingFbFromApi
     ? String(
@@ -315,11 +315,18 @@ export const FeedbackSubmitPage: React.FC = () => {
             feedback.status === 'Draft' &&
             (!adminBlankMode || String(feedback.submissionSource || '') === 'ADMIN')
         );
+  const adminOwnSubmitted = Boolean(
+    isTechEvaluatorAdmin &&
+      adminOwnFeedback &&
+      String(adminOwnFeedback.status || '') &&
+      !['Draft', 'Report Pending'].includes(String(adminOwnFeedback.status || ''))
+  );
   const isLocked = adminBlankMode
-    ? Boolean(adminOwnFeedback && (adminOwnFeedback.isLocked || adminOwnFeedback.status === 'Approved'))
-    : Boolean(existingFb?.isLocked);
+    ? Boolean(adminOwnFeedback && (adminOwnFeedback.isLocked || adminOwnFeedback.status === 'Approved' || adminOwnSubmitted))
+    : Boolean(existingFb?.isLocked || adminOwnSubmitted);
   const isViewOnly = Boolean(
     isLocked ||
+      adminOwnSubmitted ||
       (existingFb &&
         ![
 'Draft', 'Correction Required', 'Additional Information Requested'
@@ -354,6 +361,11 @@ export const FeedbackSubmitPage: React.FC = () => {
       return;
     }
 
+    if (isTechEvaluatorAdmin && adminOwnFeedback) {
+      setRemark(extractRemark(adminOwnFeedback));
+      return;
+    }
+
     if (existingFb && existingFb.versions.length > 0) {
       const latest = existingFb.versions[existingFb.versions.length - 1];
       setRemark(
@@ -370,7 +382,7 @@ export const FeedbackSubmitPage: React.FC = () => {
     } else {
       setRemark(String(selectedEval?.incompleteReason || selectedEval?.rejectionRemarks || ''));
     }
-  }, [selectedEvalId, existingFb, backendDraft, adminBlankMode, selectedEval]);
+  }, [selectedEvalId, existingFb, backendDraft, adminBlankMode, selectedEval, isTechEvaluatorAdmin, adminOwnFeedback]);
 
   const isIncompleteEval =
     String(selectedEval?.completionOutcome || '') === 'Incomplete' ||
@@ -421,9 +433,11 @@ export const FeedbackSubmitPage: React.FC = () => {
     if (!selectedEval || isLocked) return;
     if (!requireCompleteRatings()) return;
     if (isTechEvaluatorAdmin) {
+      if (adminOwnSubmitted) return;
       try {
         const payload = buildPayload();
         await feedbackApi.saveDraft(selectedEval.id, {
+          submissionSource: 'ADMIN',
           ratings: [],
           overallRating: 0,
           recommendation: String(payload.recommendation),
@@ -508,7 +522,7 @@ export const FeedbackSubmitPage: React.FC = () => {
       setFormOpen(false);
       showToast(
         isTechEvaluatorAdmin
-          ? `Remark submitted for ${selectedEval.candidateName} — available in Evaluation Review`
+          ? `Remark submitted for ${selectedEval.candidateName} — sent to the Recruiter`
           : wasCorrection
             ? `Corrected remark resubmitted to Technical Evaluator Admin for ${selectedEval.candidateName}`
             : `Remark submitted to Tech Evaluator Admin for ${selectedEval.candidateName}`,
@@ -821,13 +835,17 @@ export const FeedbackSubmitPage: React.FC = () => {
 
         {isLocked && (
           <Alert severity="success" icon={<CheckCircleOutlineIcon fontSize="small" />} sx={{ mb: 2.5 }}>
-            This remark has been approved and locked.
+            {isTechEvaluatorAdmin
+              ? 'This remark has been submitted to the Recruiter and is read-only.'
+              : 'This remark has been approved and locked.'}
           </Alert>
         )}
 
         {!isLocked && isViewOnly && (
           <Alert severity="info" sx={{ mb: 2.5 }}>
-            This remark has been submitted to Tech Evaluator Admin (view only). Editing is re-enabled only if corrections are requested.
+            {isTechEvaluatorAdmin
+              ? 'This remark has been submitted to the Recruiter (view only).'
+              : 'This remark has been submitted to Tech Evaluator Admin (view only). Editing is re-enabled only if corrections are requested.'}
           </Alert>
         )}
 
@@ -893,7 +911,11 @@ export const FeedbackSubmitPage: React.FC = () => {
       <ConfirmDialog
         open={confirmOpen}
         title="Confirm Remark Submission"
-        description={`Submit the remark for ${selectedEval?.candidateName}? It will enter reviewer approval.`}
+        description={
+          isTechEvaluatorAdmin
+            ? `Submit the remark for ${selectedEval?.candidateName}? It will be sent to the Recruiter and locked as read-only.`
+            : `Submit the remark for ${selectedEval?.candidateName}? It will enter reviewer approval.`
+        }
         confirmLabel={submitting ? 'Submitting...' : 'Submit Remark'}
         onConfirm={() => void handleFinalSubmit()}
         onCancel={() => {

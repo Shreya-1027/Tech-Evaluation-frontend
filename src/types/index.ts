@@ -905,6 +905,9 @@ export interface InterviewDto {
   adminEvaluationStatus?: 'Pending' | 'Draft' | 'Submitted' | string;
   /** Admin Evaluator Feedback Form status (independent of interview completion). */
   adminFeedbackStatus?: 'Pending' | 'Draft' | 'Submitted' | string;
+  /** TE Admin submitted Review Sheet (legacy feedback form that is not a remark). */
+  adminReviewSheetSubmitted?: boolean;
+  adminReviewSheetSubmittedAt?: string | null;
   /** TE Admin only — true after Send to Evaluation Review & Approval. */
   adminSentToReview?: boolean;
   adminSentToReviewAt?: string | null;

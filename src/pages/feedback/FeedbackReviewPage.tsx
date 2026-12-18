@@ -44,7 +44,7 @@ import { formatDateTime } from '../../utils/formatters';
 import { formatDateOnly } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { buildEvaluationSheetDocxBytes, downloadEvaluationSheetDocx, exportEvaluationSheetToExcel, isEvaluationSheetComplete } from '../../utils/evaluationSheet';
-import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
+import { buildEvaluationSheetPdfBytes, buildTeAdminEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { candidatesApi, feedbackApi, interviewsApi } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
@@ -372,7 +372,36 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   const downloadSubmittedSheetPdf = (sheet: TechEvaluationSheetRecord) => {
     const check = isEvaluationSheetComplete(sheet.criteria);
     if (!check.complete) { showToast('The submitted sheet is incomplete and cannot be exported.', 'error'); return; }
-    triggerPdfDownload(buildEvaluationSheetPdfBytes({ candidateName: sheet.candidateName, evaluationId: sheet.evaluationId, skills: sheet.skills.join(', '), evaluationDate: formatDateOnly(sheet.evaluationDate), overallRating: sheet.overallRating, rows: check.filledRows, images: sheet.images || [], recommendation: sheet.finalRecommendation, strengths: sheet.strengths, areasOfImprovement: sheet.areasOfImprovement, additionalComments: sheet.additionalComments, submittedBy: sheet.submittedBy || sheet.evaluatorName }), `${sheet.candidateName.replace(/\s+/g, '_')}_${sheet.evaluationId}_evaluation_sheet.pdf`);
+    const reportStatus = String((sheet as unknown as Record<string, unknown>).reportStatus || sheet.status || 'Submitted');
+    const common = {
+      candidateName: sheet.candidateName,
+      evaluationId: sheet.evaluationId,
+      skills: sheet.skills.join(', '),
+      evaluationDate: formatDateOnly(sheet.evaluationDate),
+      overallRating: sheet.overallRating,
+      rows: check.filledRows,
+      images: sheet.images || [],
+      recommendation: sheet.finalRecommendation,
+      strengths: sheet.strengths,
+      areasOfImprovement: sheet.areasOfImprovement,
+      additionalComments: sheet.additionalComments,
+      submittedBy: sheet.submittedBy || sheet.evaluatorName,
+    };
+    const bytes = isEvaluatorAdmin
+      ? buildTeAdminEvaluationSheetPdfBytes({
+        ...common,
+        candidateId: sheet.candidateId,
+        position: String((sheet as unknown as Record<string, unknown>).appliedPosition || ''),
+        clientName: sheet.clientName,
+        market: sheet.market,
+        evaluatorName: sheet.evaluatorName,
+        recruiterName: recruiterNamesByCandidateId.get(String(sheet.candidateId))
+          || String((sheet as unknown as Record<string, unknown>).recruiterName || ''),
+        submittedAt: sheet.submittedAt ? formatDateTime(sheet.submittedAt) : '',
+        status: reportStatus,
+      })
+      : buildEvaluationSheetPdfBytes(common);
+    triggerPdfDownload(bytes, `${sheet.candidateName.replace(/\s+/g, '_')}_${sheet.evaluationId}_evaluation_sheet.pdf`);
   };
 
   const downloadSubmittedSheetDocx = (sheet: TechEvaluationSheetRecord) => {
@@ -411,7 +440,8 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           'Submitted At': record.submittedAt,
           'Forwarded At': record.forwardedAt,
         }],
-        format
+        format,
+        isEvaluatorAdmin ? { structuredPdf: true, pdfOrientation: 'landscape' } : undefined
       );
       showToast('Exported evaluator feedback', 'success');
     } catch (error) {
@@ -439,7 +469,8 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           Status: (sheet as unknown as Record<string, unknown>).reportStatus,
           'Submitted At': sheet.submittedAt,
         })),
-        format
+        format,
+        isEvaluatorAdmin ? { structuredPdf: true, pdfOrientation: 'landscape' } : undefined
       );
       showToast(`Exported ${visibleSubmittedSheets.length} filtered evaluation sheets`, 'success');
     } catch (error) {
@@ -465,7 +496,8 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           Status: record.status,
           'Submitted At': record.submittedAt,
         })),
-        format
+        format,
+        isEvaluatorAdmin ? { structuredPdf: true, pdfOrientation: 'landscape' } : undefined
       );
       showToast(`Exported ${visibleSubmittedFeedback.length} filtered feedback records`, 'success');
     } catch (error) {
@@ -951,7 +983,6 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                 ['Pending Review', 'Pending'],
                 ['Returned for Correction', 'Returned'],
                 ['Recheck', 'Recheck'],
-                ['Approved', 'Approved'],
               ].map(([value, label]) => (
                 <Chip
                   key={value}
@@ -1064,7 +1095,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                         return (
                           <Box sx={{ minWidth: 0 }}>
                             <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {sheet.submittedBy || sheet.evaluatorName}
+                              {String(sheet.submittedBy || sheet.evaluatorName || '')}
                             </Typography>
                             {mine ? (
                               <Chip
@@ -1598,12 +1629,6 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               <Typography variant="body2"><strong>Candidate:</strong> {String(selectedFeedback.candidateName)} · {String(selectedFeedback.candidateId)} · {String(selectedFeedback.appliedPosition)} · <ClientName name={String(selectedFeedback.clientName)} /></Typography>
               <Typography variant="body2"><strong>Submitted by:</strong> {String(selectedFeedback.submittedBy || selectedFeedback.evaluatorName)}{mine ? ' · My Submission' : ''}</Typography>
               <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation' : 'Interview'}:</strong> {String(selectedFeedback.interviewId)} · {selectedFeedback.interviewDate ? formatDateTime(String(selectedFeedback.interviewDate)) : 'Date unavailable'}</Typography>
-              <Typography variant="body2" sx={{ mt: 0.5 }}>
-                <strong>Outcome:</strong>{' '}
-                {isIncomplete ? 'Incomplete' : isRejected ? 'Rejected' : String(selectedFeedback.status || '—')}
-                {' · '}
-                <strong>Status:</strong> {String(selectedFeedback.status)}
-              </Typography>
             </Paper>
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1 }}>

@@ -222,7 +222,6 @@ export function clearSharedWorkflowStore(): void {
 }
 
 export function isRecruiterDocumentVisible(record: Record<string, unknown>): boolean {
-  if (record.recruiterVisible === false) return false;
   const status = String(record.reportStatus || record.status || '');
   if (
     status === 'Correction Required'
@@ -233,14 +232,25 @@ export function isRecruiterDocumentVisible(record: Record<string, unknown>): boo
   ) {
     return false;
   }
-  // Explicit visibility from Evaluator submit, TE Admin Approve, or Forward.
-  if (record.recruiterVisible === true) return true;
 
   const source = String(record.submissionSource || 'EVALUATOR');
-  // TE Admin own My Evaluations docs stay hidden until Forward / Approve.
+  // TE Admin own My Evaluations docs are visible to Recruiter as soon as they are submitted.
+  // Older submitted ADMIN records may still have recruiterVisible false from the previous Forward step.
   if (source === 'ADMIN') {
-    return status === 'Approved' || status === 'Forwarded to Recruiter' || Boolean(record.forwardedAt);
+    if (record.recruiterVisible === true) return true;
+    return (
+      status === 'Submitted'
+      || status === 'Approved'
+      || status === 'Forwarded to Recruiter'
+      || status === 'Feedback Submitted'
+      || Boolean(record.submittedAt)
+      || Boolean(record.forwardedAt)
+    );
   }
+
+  if (record.recruiterVisible === false) return false;
+  // Explicit visibility from Evaluator submit, TE Admin Approve, or Forward.
+  if (record.recruiterVisible === true) return true;
 
   // Evaluator submissions are eligible once submitted (and not returned).
   return (
