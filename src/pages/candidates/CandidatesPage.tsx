@@ -2974,7 +2974,7 @@ export const CandidatesPage: React.FC = () => {
                   <MenuItem value="">Unassigned</MenuItem>
                   {[...new Set([...teams, team])].filter(Boolean).map(t => <MenuItem key={t} value={t}>{t}</MenuItem>)}
                 </TextField>
-              ) : (
+              ) : (!isRecruiter || editing) ? (
               <TextField
                 select
                 label="Department"
@@ -2987,7 +2987,7 @@ export const CandidatesPage: React.FC = () => {
                 <MenuItem value=""><em>Select department</em></MenuItem>
                 {departmentOptions.map((option) => <MenuItem key={option} value={option}>{option}</MenuItem>)}
               </TextField>
-              )}
+              ) : null}
               <TextField
                 label="Location"
                 value={location}

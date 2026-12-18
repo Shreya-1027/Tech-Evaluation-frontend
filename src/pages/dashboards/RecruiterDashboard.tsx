@@ -8,7 +8,6 @@ import {
   Typography,
 } from '@mui/material';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
-import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import HourglassTopOutlinedIcon from '@mui/icons-material/HourglassTopOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
@@ -43,6 +42,21 @@ const SUBMITTED_EVALUATION_STATUSES = new Set([
   'Completed',
 ]);
 
+const toDateOnly = (value?: string | null) => {
+  if (!value) return '';
+  const isoDate = value.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  if (isoDate) return isoDate;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : '';
+};
+
+const isWithinDateRange = (value: string | null | undefined, from: string, to: string) => {
+  if (!from && !to) return true;
+  const date = toDateOnly(value);
+  if (!date) return false;
+  return (!from || date >= from) && (!to || date <= to);
+};
+
 export const RecruiterDashboard: React.FC = () => {
   const { currentUser } = useAuth();
   const navigate = useNavigate();
@@ -53,6 +67,11 @@ export const RecruiterDashboard: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [feedbackLoading, setFeedbackLoading] = useState(true);
   const [feedbackLoadError, setFeedbackLoadError] = useState<string | null>(null);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
+  const [dateRangeError, setDateRangeError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -123,19 +142,36 @@ export const RecruiterDashboard: React.FC = () => {
     return Array.from(uniqueEvaluations.values());
   }, [recruiterEvaluations]);
 
+  const filteredRecruiterCandidates = useMemo(
+    () => recruiterCandidates.filter((candidate) =>
+      isWithinDateRange(candidate.createdDate, appliedFromDate, appliedToDate)
+    ),
+    [recruiterCandidates, appliedFromDate, appliedToDate]
+  );
+
+  const filteredSubmittedEvaluations = useMemo(
+    () => submittedEvaluations.filter((evaluation) =>
+      isWithinDateRange(evaluation.requestedAt, appliedFromDate, appliedToDate)
+    ),
+    [submittedEvaluations, appliedFromDate, appliedToDate]
+  );
+
   const recentRequests = useMemo(() => {
     return recruiterEvaluations
-      .filter((evaluation) => Number.isFinite(Date.parse(evaluation.requestedAt)))
+      .filter((evaluation) => Number.isFinite(Date.parse(evaluation.requestedAt))
+        && isWithinDateRange(evaluation.requestedAt, appliedFromDate, appliedToDate))
       .sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt))
       .slice(0, 5);
-  }, [recruiterEvaluations]);
+  }, [recruiterEvaluations, appliedFromDate, appliedToDate]);
 
-  const totalCandidates = new Set(recruiterCandidates.map((candidate) => candidate.id)).size;
+  const totalCandidates = new Set(filteredRecruiterCandidates.map((candidate) => candidate.id)).size;
   const completedEvaluations = submittedEvaluations.filter((evaluation) =>
     evaluation.status === 'Completed'
+    && isWithinDateRange(evaluation.completedAt || evaluation.scheduledStart || evaluation.requestedAt, appliedFromDate, appliedToDate)
   ).length;
   const pendingEvaluations = submittedEvaluations.filter((evaluation) =>
     evaluation.status !== 'Completed'
+    && isWithinDateRange(evaluation.scheduledStart || evaluation.requestedAt, appliedFromDate, appliedToDate)
   ).length;
   const feedbackReceived = useMemo(() => {
     const candidateIds = new Set(recruiterCandidates.map((candidate) => candidate.id));
@@ -149,6 +185,26 @@ export const RecruiterDashboard: React.FC = () => {
       );
     }).length;
   }, [feedbackRecords, recruiterCandidates]);
+
+  const updateDateRange = (nextFrom: string, nextTo: string) => {
+    setFromDate(nextFrom);
+    setToDate(nextTo);
+    if (nextFrom && nextTo && nextFrom > nextTo) {
+      setDateRangeError('From date must be on or before To date.');
+      return;
+    }
+    setDateRangeError('');
+    setAppliedFromDate(nextFrom);
+    setAppliedToDate(nextTo);
+  };
+
+  const resetDateRange = () => {
+    setFromDate('');
+    setToDate('');
+    setAppliedFromDate('');
+    setAppliedToDate('');
+    setDateRangeError('');
+  };
 
   const metricValue = (value: number) => loading || loadError ? '—' : value;
 
@@ -184,7 +240,7 @@ export const RecruiterDashboard: React.FC = () => {
         </Alert>
       )}
 
-      <Box className="metric-grid metrics-6">
+      <Box className="metric-grid metrics-4">
         <StatCard
           label="Total Candidates"
           value={metricValue(totalCandidates)}
@@ -195,21 +251,11 @@ export const RecruiterDashboard: React.FC = () => {
         />
         <StatCard
           label="Total Submitted Requests"
-          value={metricValue(submittedEvaluations.length)}
+          value={metricValue(filteredSubmittedEvaluations.length)}
           helper="Successfully submitted requests"
           icon={<HourglassTopOutlinedIcon fontSize="small" />}
           accentTone="pending"
           onClick={() => navigate('/evaluation-requests')}
-        />
-        <StatCard
-          label="Upcoming Evaluations"
-          value={metricValue(recruiterEvaluations.filter(evaluation =>
-            ['Scheduled', 'Upcoming', 'Rescheduled'].includes(evaluation.status)
-          ).length)}
-          helper="Scheduled sessions"
-          icon={<CalendarMonthOutlinedIcon fontSize="small" />}
-          accentTone="info"
-          onClick={() => navigate('/calendar')}
         />
         <StatCard
           label="Completed Evaluations"
@@ -222,13 +268,6 @@ export const RecruiterDashboard: React.FC = () => {
           label="Pending Evaluations"
           value={metricValue(pendingEvaluations)}
           helper="Submitted, not yet completed"
-          icon={<RateReviewOutlinedIcon fontSize="small" />}
-          accentTone="success"
-        />
-        <StatCard
-          label="Feedback Received"
-          value={loading || loadError || feedbackLoading || feedbackLoadError ? '—' : feedbackReceived}
-          helper="Shared by evaluator or admin"
           icon={<RateReviewOutlinedIcon fontSize="small" />}
           accentTone="success"
         />
