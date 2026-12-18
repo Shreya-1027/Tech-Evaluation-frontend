@@ -345,7 +345,7 @@ export const EvaluatorHistoryPage: React.FC = () => {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-            Evaluation History &amp; Appraisal Reports
+            Evaluation History
           </Typography>
           <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
             Filter by date range, month, year, client, or outcome and download your evaluation report as PDF

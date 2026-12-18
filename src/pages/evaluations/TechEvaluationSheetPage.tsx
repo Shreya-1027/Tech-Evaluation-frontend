@@ -101,6 +101,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
   );
   const [selectedEvalId, setSelectedEvalId] = useState('');
   const [sheetDialogOpen, setSheetDialogOpen] = useState(() => Boolean(searchParams.get('evalId')));
+  const [allowCandidateSelectionInDialog, setAllowCandidateSelectionInDialog] = useState(false);
   const [criteria, setCriteria] = useState<TechEvaluationSheetCriterion[]>(() =>
     createDefaultEvaluationSheetRows()
   );
@@ -284,6 +285,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
       }
     }
     if (openDialog) {
+      setAllowCandidateSelectionInDialog(false);
       setSheetDialogOpen(true);
     }
   };
@@ -296,6 +298,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
     if (firstPending) {
       setSelectedEvalId(firstPending.id);
     }
+    setAllowCandidateSelectionInDialog(true);
     setSheetDialogOpen(true);
   };
 
@@ -990,41 +993,54 @@ export const TechEvaluationSheetPage: React.FC = () => {
           </IconButton>
         </DialogTitle>
         <DialogContent dividers ref={sheetEditorRef} sx={{ pt: 2.5 }}>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
-          <Autocomplete
-            size="small"
-            options={myEvaluations}
-            value={selectedEvaluation || null}
-            onChange={(_, val) => {
-              if (val) handleSelectEvaluation(val.id, false);
-            }}
-            getOptionLabel={(option) => `${option.id} — ${option.candidateName} (${option.clientName})`}
-            isOptionEqualToValue={(option, value) => option.id === value.id}
-            renderOption={(props, option) => (
-              <Box component="li" {...props}>
-                {option.id} — {option.candidateName} (<ClientName name={option.clientName} />)
-              </Box>
-            )}
-            filterOptions={(options, { inputValue }) => {
-              const q = inputValue.trim().toLowerCase();
-              if (!q) return options;
-              return options.filter(
-                (o) =>
-                  o.candidateName.toLowerCase().includes(q) ||
-                  o.id.toLowerCase().includes(q) ||
-                  o.clientName.toLowerCase().includes(q) ||
-                  o.appliedPosition.toLowerCase().includes(q)
-              );
-            }}
-            disableClearable={Boolean(selectedEvaluation)}
-            disabled={myEvaluations.length === 0}
-            sx={{ minWidth: { xs: '100%', sm: 420 } }}
-            renderInput={(params) => (
-              <TextField {...params} label="Search / Select Candidate Evaluation" placeholder="Type candidate name or ID..." />
-            )}
-          />
-          {savedSheet && <StatusBadge status={needsSheetCorrection ? sheetReportStatus : savedSheet.status} size="md" />}
-        </Box>
+          {(allowCandidateSelectionInDialog || savedSheet) && (
+            <Box
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: allowCandidateSelectionInDialog ? 'space-between' : 'flex-end',
+                alignItems: 'center',
+                gap: 2,
+                mb: 2,
+              }}
+            >
+              {allowCandidateSelectionInDialog && (
+                <Autocomplete
+                  size="small"
+                  options={myEvaluations}
+                  value={selectedEvaluation || null}
+                  onChange={(_, val) => {
+                    if (val) handleSelectEvaluation(val.id, false);
+                  }}
+                  getOptionLabel={(option) => `${option.id} — ${option.candidateName} (${option.clientName})`}
+                  isOptionEqualToValue={(option, value) => option.id === value.id}
+                  renderOption={(props, option) => (
+                    <Box component="li" {...props}>
+                      {option.id} — {option.candidateName} (<ClientName name={option.clientName} />)
+                    </Box>
+                  )}
+                  filterOptions={(options, { inputValue }) => {
+                    const q = inputValue.trim().toLowerCase();
+                    if (!q) return options;
+                    return options.filter(
+                      (o) =>
+                        o.candidateName.toLowerCase().includes(q) ||
+                        o.id.toLowerCase().includes(q) ||
+                        o.clientName.toLowerCase().includes(q) ||
+                        o.appliedPosition.toLowerCase().includes(q)
+                    );
+                  }}
+                  disableClearable={Boolean(selectedEvaluation)}
+                  disabled={myEvaluations.length === 0}
+                  sx={{ minWidth: { xs: '100%', sm: 420 } }}
+                  renderInput={(params) => (
+                    <TextField {...params} label="Search / Select Candidate Evaluation" placeholder="Type candidate name or ID..." />
+                  )}
+                />
+              )}
+              {savedSheet && <StatusBadge status={needsSheetCorrection ? sheetReportStatus : savedSheet.status} size="md" />}
+            </Box>
+          )}
 
         {selectedEvaluation ? (
           <>

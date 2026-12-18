@@ -330,23 +330,25 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
               Structured Evaluator Question & Candidate Answer records with follow-up hierarchy, timestamps, edit history, and PDF/DOCX export
             </Typography>
           </Box>
-          <TextField
-            size="small"
-            placeholder="Search questions, answers, candidate, client..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            sx={{ minWidth: 290 }}
-          />
+          {!isEvaluator && (
+            <TextField
+              size="small"
+              placeholder="Search questions, answers, candidate, client..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              sx={{ minWidth: 290 }}
+            />
+          )}
         </Box>
       )}
 
       {!embeddedInterviewId && (
-        <Box sx={{ mb: 2 }}>
+        <Box sx={{ mb: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }}>
           <DateRangeFilter
             autoApply={isEvaluator}
             clearIcon={isEvaluator ? <SyncOutlinedIcon fontSize="small" /> : undefined}
             clearTooltip="Reset Date Filter"
-            label={isEvaluator ? 'Evaluator / Transcript Date' : 'Interview / Transcript Date'}
+            label={isEvaluator ? '' : 'Interview / Transcript Date'}
             appliedFrom={appliedFromDate}
             appliedTo={appliedToDate}
             onApply={(from, to) => {
@@ -358,15 +360,31 @@ export const TranscriptsPage: React.FC<TranscriptsPageProps> = ({ embeddedInterv
               setAppliedToDate('');
             }}
           />
+          {isEvaluator && filteredTranscripts.length > 0 && (
+            <TextField
+              select
+              size="small"
+              label="Select Evaluator Transcript"
+              value={activeTranscript?.interview_id || ''}
+              onChange={(e) => setSelectedInterviewId(e.target.value)}
+              sx={{ minWidth: 340, flex: '1 1 320px', maxWidth: 460 }}
+            >
+              {filteredTranscripts.map((t) => (
+                <MenuItem key={t.interview_id} value={t.interview_id}>
+                  {t.interview_id} — {t.candidate_name} (<ClientName name={t.client_name} />) · {t.questions.length} Qs [{t.status}]
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
         </Box>
       )}
 
-      {!embeddedInterviewId && filteredTranscripts.length > 0 && (
+      {!embeddedInterviewId && !isEvaluator && filteredTranscripts.length > 0 && (
         <Paper sx={{ p: 2, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
           <TextField
             select
             size="small"
-            label={isEvaluator ? 'Select Evaluator Transcript' : 'Select Interview Transcript'}
+            label="Select Interview Transcript"
             value={activeTranscript?.interview_id || ''}
             onChange={(e) => setSelectedInterviewId(e.target.value)}
             sx={{ minWidth: 360 }}

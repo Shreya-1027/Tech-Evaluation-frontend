@@ -796,7 +796,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
           <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: isEvaluatorAdmin ? 1.25 : 1, flexShrink: 0 }}>
             <DateRangeFilter
               autoApply
-              label={isEvaluatorAdmin ? 'Interview Date' : 'Evaluation Date'}
+              label={isEvaluatorAdmin ? 'Interview Date' : ''}
               clearIcon={isEvaluatorAdmin ? undefined : <SyncOutlinedIcon fontSize="small" />}
               clearTooltip="Reset Date Filter"
               appliedFrom={appliedFromDate}
@@ -2186,6 +2186,11 @@ export const EvaluatorInterviewsView: React.FC = () => {
                           overallRating: sheetOverallRating,
                           rows: sheetCheck.filledRows,
                           images: sheetImages,
+                          recommendation: sheetConclusion,
+                          strengths: sheetStrengths,
+                          areasOfImprovement: sheetAreasOfImprovement,
+                          additionalComments: sheetAdditionalComments,
+                          submittedBy: currentUser?.name,
                         });
                         triggerPdfDownload(
                           bytes,

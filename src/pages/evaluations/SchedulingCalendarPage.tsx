@@ -11,12 +11,15 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  IconButton,
   MenuItem,
   Paper,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
+import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import FullCalendar from '@fullcalendar/react';
 import classicThemePlugin from '@fullcalendar/react/themes/classic';
 import dayGridPlugin from '@fullcalendar/react/daygrid';
@@ -1321,7 +1324,7 @@ export const SchedulingCalendarPage: React.FC = () => {
             ))}
           </TextField>
 
-          <TextField select size="small" label="Interview Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 165 }}>
+          <TextField select size="small" label={isEvaluator ? 'Evaluation Status' : 'Interview Status'} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 165 }}>
             {(isEvaluator
               ? ['All', 'Scheduled', 'In Progress', 'Completed', 'Rescheduled', 'Cancelled', 'Unavailable']
               : ['All', 'Scheduled', 'In Progress', 'Completed', 'Rescheduled', 'Cancelled', 'Buffer', 'Available', 'Unavailable']
@@ -1393,6 +1396,26 @@ export const SchedulingCalendarPage: React.FC = () => {
               <MenuItem key={tz.iana} value={tz.iana}>{tz.label}</MenuItem>
             ))}
           </TextField>
+
+          {isEvaluator && (
+            <Tooltip title="Clear Filters">
+              <IconButton
+                size="small"
+                aria-label="Clear Filters"
+                onClick={() => {
+                  setClientFilter('All');
+                  setStatusFilter('All');
+                  setDateFilter('');
+                  setAppliedFromDate('');
+                  setAppliedToDate('');
+                  timezoneManuallySetRef.current = false;
+                  setTimezone(evaluatorProfile?.timezone || currentUser?.timezone || 'UTC');
+                }}
+              >
+                <SyncOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
         </Box>
 
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>

@@ -112,7 +112,7 @@ export const EvaluatorDashboard: React.FC = () => {
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1.5 }}>
           <DateRangeFilter
             autoApply
-            label="Interview Date"
+            label=""
             clearIcon={<SyncOutlinedIcon fontSize="small" />}
             clearTooltip="Reset Date Filter"
             appliedFrom={appliedFromDate}
