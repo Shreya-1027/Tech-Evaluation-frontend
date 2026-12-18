@@ -5,13 +5,13 @@ import {
   Button,
   Divider,
   Paper,
+  TextField,
   Typography,
 } from '@mui/material';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import HourglassTopOutlinedIcon from '@mui/icons-material/HourglassTopOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
-import AddIcon from '@mui/icons-material/Add';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { StatCard } from '../../components/StatCard';
@@ -219,13 +219,30 @@ export const RecruiterDashboard: React.FC = () => {
             Track recruiter-owned candidate requests and evaluation progress
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25 }}>
           <Button variant="outlined" onClick={() => navigate('/availability')}>
             Check Evaluator Availability
           </Button>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/candidates')}>
-            Add Candidate
-          </Button>
+          <TextField
+            type="date"
+            size="small"
+            label="From Date"
+            value={fromDate}
+            onChange={(event) => updateDateRange(event.target.value, toDate)}
+            slotProps={{ inputLabel: { shrink: true } }}
+            sx={{ minWidth: 145 }}
+          />
+          <TextField
+            type="date"
+            size="small"
+            label="To Date"
+            value={toDate}
+            onChange={(event) => updateDateRange(fromDate, event.target.value)}
+            slotProps={{ inputLabel: { shrink: true } }}
+            error={Boolean(dateRangeError)}
+            helperText={dateRangeError || undefined}
+            sx={{ minWidth: 145 }}
+          />
         </Box>
       </Box>
 
