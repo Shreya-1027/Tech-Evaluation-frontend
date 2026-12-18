@@ -11,6 +11,7 @@ function hydrateFeedback(feedbackId: string) {
   const row = db
     .prepare(`
       SELECT f.*, i.applied_position, i.scheduled_start, i.duration_mins, i.status as interview_status,
+             i.completion_outcome, i.candidate_decision,
              i.incomplete_reason, i.incomplete_remarks, c.name as candidate_name, c.id as candidate_id,
              cl.name as client_name, ep.name as evaluator_name
       FROM evaluation_feedback f
@@ -42,6 +43,8 @@ function hydrateFeedback(feedbackId: string) {
     interviewDate: row.scheduled_start ? String(row.scheduled_start) : null,
     durationMins: Number(row.duration_mins),
     interviewStatus: String(row.interview_status),
+    completionOutcome: row.completion_outcome ? String(row.completion_outcome) : null,
+    candidateDecision: row.candidate_decision ? String(row.candidate_decision) : null,
     incompleteReason: row.incomplete_reason ? String(row.incomplete_reason) : null,
     incompleteRemarks: row.incomplete_remarks ? String(row.incomplete_remarks) : null,
     status: String(row.status),
@@ -82,7 +85,14 @@ feedbackRouter.get('/', requireAuth, (req, res) => {
     ids = db.prepare(`
       SELECT f.id FROM evaluation_feedback f
       JOIN candidates c ON c.id = f.candidate_id
-      WHERE c.recruiter_id = ? AND f.status = 'Approved'
+      WHERE c.recruiter_id = ? AND (
+        f.status = 'Approved'
+        OR (
+          f.status = 'Feedback Submitted'
+          AND i.status = 'Completed'
+          AND (i.candidate_decision = 'Rejected' OR i.completion_outcome = 'Incomplete')
+        )
+      )
       ORDER BY f.updated_at DESC
     `).all(user.id) as Array<{ id: string }>;
   } else if (isAdminRole(user.role)) {

@@ -10,7 +10,6 @@ import {
   DialogTitle,
   Divider,
   IconButton,
-  Menu,
   Paper,
   MenuItem,
   TextField,
@@ -21,6 +20,7 @@ import {
   TableCell,
   TableContainer,
   TableHead,
+  TableFooter,
   TableRow,
   Tooltip,
   Typography,
@@ -29,19 +29,21 @@ import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import CloseIcon from '@mui/icons-material/Close';
 import { ColumnDef, DataTable } from './DataTable';
 import { StatusBadge } from './StatusBadge';
-import { feedbackApi } from '../services/apiClient';
+import { feedbackApi, interviewsApi } from '../services/apiClient';
 import { ClientName } from './ClientName';
 import { useToast } from '../context/ToastContext';
+import { useAppState } from '../context/AppStateContext';
 import { TechEvaluationSheetCriterion, TechEvaluationSheetImage, TechEvaluationSheetRecord } from '../types';
 import { formatDateOnly, formatDateTime } from '../utils/formatters';
 import { exportEvaluationSheetToExcel, isEvaluationSheetComplete } from '../utils/evaluationSheet';
 import { buildEvaluationSheetPdfBytes, buildSimplePdfBytes, triggerPdfDownload } from '../utils/pdfExport';
-import * as XLSX from 'xlsx';
 import { recruiterDemoFeedback, recruiterDemoSheets } from '../mocks/recruiterEvaluationMocks';
 import { isRecruiterDocumentVisible, listSharedCandidates } from '../services/sharedWorkflowStore';
 import { useSharedWorkflowSync } from '../hooks/useSharedWorkflowSync';
+import { TechEvaluationSheetImageAttachments } from '../pages/evaluations/TechEvaluationSheetImageAttachments';
 
 interface SharedFeedbackItem {
   id: string;
@@ -60,6 +62,14 @@ interface SharedFeedbackItem {
   areasOfImprovement: string;
   additionalComments: string;
   submittedAt: string | null;
+  submittedBy?: string | null;
+  durationMins?: number;
+  interviewStatus?: string;
+  completionOutcome?: string | null;
+  candidateDecision?: string | null;
+  conclusion?: string;
+  incompleteRemarks?: string | null;
+  versions?: Array<Record<string, unknown>>;
   ratings: Array<{ skillName: string; rating: number; remarks: string }>;
   isDemo?: boolean;
 }
@@ -75,6 +85,8 @@ interface SubmittedEvaluationOutputsProps {
 
 type SharedTechSheet = TechEvaluationSheetRecord & {
   appliedPosition?: string;
+  candidateEmail?: string;
+  candidatePhone?: string;
   isDemo?: boolean;
   recruiterVisible?: boolean;
   reviewComments?: string;
@@ -86,10 +98,22 @@ type SharedFeedbackRow = SharedFeedbackItem & {
   correctionInProgress?: boolean;
   candidateDecision?: string | null;
 };
-type RecruiterDownloadTarget =
-  | { type: 'sheet'; record: SharedTechSheet }
-  | { type: 'feedback'; record: SharedFeedbackItem };
 
+const getRecruiterFeedbackOutcome = (feedback: SharedFeedbackItem) => {
+  if (feedback.completionOutcome === 'Incomplete') {
+    return { status: 'Pending', label: 'Incompleted' };
+  }
+  if (feedback.candidateDecision === 'Rejected') {
+    return { status: 'Rejected', label: 'Completed · Rejected' };
+  }
+  if (feedback.candidateDecision === 'Selected') {
+    return { status: 'Selected', label: 'Completed · Selected' };
+  }
+  return { status: feedback.status, label: feedback.status };
+};
+
+const isOutcomeOnlyFeedback = (feedback: SharedFeedbackItem) =>
+  feedback.completionOutcome === 'Incomplete' || feedback.candidateDecision === 'Rejected';
 export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProps> = ({
   candidateId,
   compact = false,
@@ -99,6 +123,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
   recruiterTabbedView = false,
 }) => {
   const { showToast } = useToast();
+  const { candidates } = useAppState();
   const [sheets, setSheets] = useState<SharedTechSheet[]>([]);
   const [feedbacks, setFeedbacks] = useState<SharedFeedbackRow[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<SharedTechSheet | null>(null);
@@ -124,18 +149,26 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
           .map((s): SharedTechSheet => {
             const reportStatus = String(s.reportStatus || s.status || 'Submitted');
             const visible = isRecruiterDocumentVisible(s);
+            const candidateId = String(s.candidate_id || s.candidateId || '');
+            const candidate = candidates.find((item) => item.id === candidateId);
             return {
               id: String(s.id || s.evaluation_id || ''),
               evaluationId: String(s.evaluation_id || s.evaluationId || ''),
-              candidateId: String(s.candidate_id || s.candidateId || ''),
+              candidateId,
               candidateName: String(s.candidate_name || s.candidateName || ''),
+              candidateEmail: candidate?.email,
+              candidatePhone: candidate?.phone,
               evaluatorId: String(s.evaluator_id || s.evaluatorId || ''),
               evaluatorName: String(s.evaluator_name || s.evaluatorName || ''),
               department: String(s.department || 'Backend Engineering'),
               market: (s.market as TechEvaluationSheetRecord['market']) || 'Domestic',
               clientName: String(s.client_name || s.clientName || ''),
               appliedPosition: String(s.applied_position || s.appliedPosition || ''),
-              skills: Array.isArray(s.skills) ? (s.skills as string[]) : [],
+              skills: candidate?.skills?.length
+                ? candidate.skills
+                : Array.isArray(s.skills)
+                  ? (s.skills as string[])
+                  : [],
               evaluationDate: String(s.evaluation_date || s.evaluationDate || s.scheduled_start || s.updated_at || ''),
               criteria: Array.isArray(s.criteria) ? (s.criteria as TechEvaluationSheetCriterion[]) : [],
               images: Array.isArray(s.images) ? (s.images as TechEvaluationSheetImage[]) : [],
@@ -146,6 +179,11 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
                 ? String(s.submitted_at)
                 : s.submittedAt
                   ? String(s.submittedAt)
+                  : undefined,
+              submittedBy: s.submitted_by
+                ? String(s.submitted_by)
+                : s.submittedBy
+                  ? String(s.submittedBy)
                   : undefined,
               reportStatus,
               recruiterVisible: s.recruiterVisible !== false && visible,
@@ -161,10 +199,13 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
       })
       .catch(() => {});
 
-    feedbackApi
-      .list()
-      .then((res) => {
-        const mapped = (res.feedback || []).map((f) => {
+    const feedbackRequest = feedbackApi.list().catch(() => ({ feedback: [] }));
+    const outcomesRequest = recruiterTabbedView
+      ? interviewsApi.list().catch(() => ({ interviews: [] }))
+      : Promise.resolve({ interviews: [] });
+    Promise.all([feedbackRequest, outcomesRequest])
+      .then(([feedbackResult, outcomesResult]) => {
+        const mapped = (feedbackResult.feedback || []).map((f) => {
           const visible = isRecruiterDocumentVisible(f);
           const status = String(f.status || 'Submitted');
           return {
@@ -173,7 +214,51 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
             correctionInProgress: !visible && (status === 'Correction Required' || f.recruiterVisible === false),
           } as SharedFeedbackRow;
         });
-        setFeedbacks(mapped);
+        const byInterviewId = new Map<string, SharedFeedbackRow>(
+          mapped.map((item) => [item.interviewId, item] as const)
+        );
+        outcomesResult.interviews
+          .filter((interview) => interview.status === 'Completed' && (
+            interview.completionOutcome === 'Incomplete' || interview.candidateDecision === 'Rejected'
+          ))
+          .forEach((interview) => {
+            const isIncomplete = interview.completionOutcome === 'Incomplete';
+            const outcomeLabel = isIncomplete
+              ? `Incompleted · ${interview.incompleteReason || 'Reason not provided'}`
+              : 'Completed · Rejected';
+            const existing = byInterviewId.get(interview.id);
+            const outcomeRecord: SharedFeedbackRow = {
+              ...(existing || {} as SharedFeedbackRow),
+              id: existing?.id || `OUTCOME-${interview.id}`,
+              interviewId: interview.id,
+              candidateId: interview.candidateId,
+              candidateName: interview.candidateName,
+              clientName: interview.clientName,
+              appliedPosition: interview.appliedPosition,
+              interviewDate: interview.scheduledStart,
+              evaluatorName: interview.evaluatorName || '—',
+              incompleteReason: isIncomplete ? interview.incompleteReason || null : null,
+              incompleteRemarks: interview.notes || null,
+              completionOutcome: interview.completionOutcome || null,
+              candidateDecision: interview.candidateDecision || null,
+              interviewStatus: interview.status,
+              durationMins: interview.durationMins,
+              status: existing?.status || 'Feedback Submitted',
+              overallRating: existing?.overallRating || 0,
+              recommendation: existing?.recommendation || 'Not Recommended',
+              strengths: existing?.strengths || '',
+              areasOfImprovement: existing?.areasOfImprovement || '',
+              additionalComments: existing?.additionalComments || interview.notes || '',
+              conclusion: existing?.conclusion || outcomeLabel,
+              submittedAt: existing?.submittedAt || interview.completedAt,
+              submittedBy: existing?.submittedBy || interview.evaluatorName || null,
+              ratings: existing?.ratings || [],
+              recruiterVisible: true,
+              correctionInProgress: false,
+            };
+            byInterviewId.set(interview.id, outcomeRecord);
+          });
+        setFeedbacks(Array.from(byInterviewId.values()));
       })
       .catch(() => {});
 
@@ -208,7 +293,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
         });
         setCandidateDecisions(map);
       });
-  }, []);
+  }, [candidates, recruiterTabbedView]);
 
   useEffect(() => {
     reloadOutputs();
@@ -261,8 +346,6 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
   const [recruiterDateFrom, setRecruiterDateFrom] = useState('');
   const [recruiterDateTo, setRecruiterDateTo] = useState('');
   const [recruiterSearchResetKey, setRecruiterSearchResetKey] = useState(0);
-  const [recruiterDownloadAnchor, setRecruiterDownloadAnchor] = useState<HTMLElement | null>(null);
-  const [recruiterDownloadTarget, setRecruiterDownloadTarget] = useState<RecruiterDownloadTarget | null>(null);
 
   const visibleRecruiterSheets = recruiterSheets.filter((sheet) => {
     const date = sheet.evaluationDate.slice(0, 10);
@@ -334,29 +417,6 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
       showToast('Incomplete sheet cannot be exported.', 'error');
       return;
     }
-    if (recruiterTabbedView) {
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet([{
-        Candidate: sheet.candidateName,
-        Role: (sheet as SharedTechSheet).appliedPosition || '',
-        Client: sheet.clientName,
-        Evaluator: sheet.evaluatorName,
-        EvaluationDate: formatDateOnly(sheet.evaluationDate),
-        SubmissionDate: formatDateTime(sheet.submittedAt || sheet.updatedAt),
-        OverallRating: sheet.overallRating,
-        FinalRecommendation: sheet.finalRecommendation || '',
-        Status: 'Approved and forwarded',
-        Strengths: sheet.strengths || '',
-        ImprovementAreas: sheet.areasOfImprovement || '',
-        OverallRemarks: sheet.additionalComments || '',
-        SkillsAssessed: sheet.skills.join(', '),
-        RecordType: (sheet as SharedTechSheet).isDemo ? 'DEMO DATA' : 'Approved recruiter record',
-      }]), 'Summary');
-      XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(check.filledRows.map((row) => ({ Criterion: row.criterion, Rating: row.rating, Remarks: row.remarks }))), 'Criteria');
-      XLSX.writeFile(workbook, `${sheet.candidateName.replace(/[^a-z0-9_-]+/gi, '_')}_${sheet.evaluationId}_evaluation_sheet.xlsx`);
-      showToast(`Exported evaluation sheet for ${sheet.candidateName}`, 'success');
-      return;
-    }
     await exportEvaluationSheetToExcel({
       candidateName: sheet.candidateName,
       evaluationId: sheet.evaluationId,
@@ -364,6 +424,12 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
       evaluationDate: formatDateOnly(sheet.evaluationDate),
       rows: check.filledRows,
       images: sheet.images || [],
+      overallRating: sheet.overallRating,
+      recommendation: sheet.finalRecommendation,
+      strengths: sheet.strengths,
+      areasOfImprovement: sheet.areasOfImprovement,
+      additionalComments: sheet.additionalComments,
+      submittedBy: sheet.submittedBy || sheet.evaluatorName,
     });
     showToast(`Exported evaluation sheet for ${sheet.candidateName}`, 'success');
   };
@@ -374,23 +440,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
       showToast('Incomplete sheet cannot be downloaded as PDF.', 'error');
       return;
     }
-    const bytes = recruiterTabbedView
-      ? buildSimplePdfBytes([
-          { text: 'TECHNICAL EVALUATION SHEET', bold: true, size: 14 },
-          ...((sheet as SharedTechSheet).isDemo ? [{ text: 'DEMO DATA — Simulated as approved and forwarded', bold: true, size: 10 }] : []),
-          { text: `Candidate: ${sheet.candidateName} | Role: ${(sheet as SharedTechSheet).appliedPosition || ''}`, bold: true, size: 10 },
-          { text: `Client: ${sheet.clientName} | Evaluator: ${sheet.evaluatorName}`, size: 9 },
-          { text: `Evaluation: ${formatDateOnly(sheet.evaluationDate)} | Submitted: ${formatDateTime(sheet.submittedAt || sheet.updatedAt)}`, size: 9 },
-          { text: 'Approval status: Approved and forwarded', size: 9 },
-          { text: `Skills: ${sheet.skills.join(', ')}`, size: 9 },
-          { text: `Overall rating: ${sheet.overallRating} / 5 | Recommendation: ${sheet.finalRecommendation || '—'}`, bold: true, size: 10 },
-          { text: 'Evaluation criteria and remarks', bold: true, size: 11 },
-          ...check.filledRows.map((row) => ({ text: `${row.criterion}: ${row.rating} / 5 — ${row.remarks || '—'}`, size: 9 })),
-          { text: `Strengths: ${sheet.strengths || '—'}`, size: 9 },
-          { text: `Improvement areas: ${sheet.areasOfImprovement || '—'}`, size: 9 },
-          { text: `Overall remarks: ${sheet.additionalComments || '—'}`, size: 9 },
-        ])
-      : buildEvaluationSheetPdfBytes({
+    const bytes = buildEvaluationSheetPdfBytes({
       candidateName: sheet.candidateName,
       evaluationId: sheet.evaluationId,
       skills: `${(sheet as SharedTechSheet).isDemo ? 'DEMO DATA | ' : ''}${sheet.skills.join(', ')}`,
@@ -398,14 +448,27 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
       overallRating: sheet.overallRating,
       rows: check.filledRows,
       images: sheet.images || [],
-      });
+      recommendation: sheet.finalRecommendation,
+      strengths: sheet.strengths,
+      areasOfImprovement: sheet.areasOfImprovement,
+      additionalComments: sheet.additionalComments,
+      submittedBy: sheet.submittedBy || sheet.evaluatorName,
+    });
     const safeName = `${sheet.candidateName.replace(/\s+/g, '_')}_${sheet.evaluationId}_evaluation_sheet.pdf`;
     triggerPdfDownload(bytes, safeName);
     showToast(`Downloaded evaluation sheet PDF for ${sheet.candidateName}`, 'success');
   };
 
   const downloadFeedbackPdf = (feedback: SharedFeedbackItem) => {
-    const lines = [
+    const lines = isOutcomeOnlyFeedback(feedback)
+      ? [
+          { text: 'EVALUATION FEEDBACK OUTCOME', bold: true, size: 14 },
+          { text: `Candidate: ${feedback.candidateName}`, bold: true, size: 11 },
+          { text: `Evaluation status: ${feedback.completionOutcome === 'Incomplete' ? 'Incompleted' : 'Completed'}`, size: 10 },
+          { text: feedback.completionOutcome === 'Incomplete' ? `Incomplete reason: ${feedback.incompleteReason || 'Reason not provided'}` : 'Candidate status: Rejected', size: 10 },
+          { text: `Reason / comments: ${feedback.additionalComments || feedback.incompleteRemarks || 'No reason provided'}`, size: 9 },
+        ]
+      : [
       { text: 'EVALUATION FEEDBACK', bold: true, size: 14 },
       ...(feedback.isDemo ? [{ text: 'DEMO DATA — Simulated as approved and forwarded', bold: true, size: 10 }] : []),
       { text: `Candidate: ${feedback.candidateName}`, bold: true, size: 11 },
@@ -426,51 +489,6 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
     const safeName = `${feedback.candidateName.replace(/\s+/g, '_')}_${feedback.interviewId}_feedback.pdf`;
     triggerPdfDownload(buildSimplePdfBytes(lines), safeName);
     showToast(`Downloaded evaluation feedback for ${feedback.candidateName}`, 'success');
-  };
-
-  const exportFeedbackExcel = (feedback: SharedFeedbackItem) => {
-    const rows = feedback.ratings.map((rating) => ({ Competency: rating.skillName, Rating: rating.rating, Remarks: rating.remarks }));
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet([
-      { Candidate: feedback.candidateName, Role: feedback.appliedPosition, Client: feedback.clientName, Evaluator: feedback.evaluatorName, EvaluationDate: formatDateOnly(feedback.interviewDate || ''), SubmissionDate: feedback.submittedAt ? formatDateTime(feedback.submittedAt) : '', OverallRating: feedback.overallRating, Recommendation: feedback.recommendation, Status: 'Approved and forwarded', RecordType: feedback.isDemo ? 'DEMO DATA' : 'Approved recruiter record', Strengths: feedback.strengths, ImprovementAreas: feedback.areasOfImprovement, OverallRemarks: feedback.additionalComments },
-    ]), 'Summary');
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), 'Competencies');
-    XLSX.writeFile(workbook, `${feedback.candidateName.replace(/[^a-z0-9_-]+/gi, '_')}_${feedback.interviewId}_feedback.xlsx`);
-    showToast(`Exported evaluation feedback for ${feedback.candidateName}`, 'success');
-  };
-
-  const openRecruiterDownloadMenu = (
-    event: React.MouseEvent<HTMLButtonElement>,
-    target: RecruiterDownloadTarget
-  ) => {
-    setRecruiterDownloadAnchor(event.currentTarget);
-    setRecruiterDownloadTarget(target);
-  };
-
-  const closeRecruiterDownloadMenu = () => {
-    setRecruiterDownloadAnchor(null);
-    setRecruiterDownloadTarget(null);
-  };
-
-  const handleRecruiterDownload = async (format: 'pdf' | 'excel') => {
-    const target = recruiterDownloadTarget;
-    closeRecruiterDownloadMenu();
-    if (!target) return;
-
-    const formatLabel = format === 'pdf' ? 'PDF' : 'Excel';
-    showToast(`Preparing ${formatLabel} download...`, 'info');
-    try {
-      if (target.type === 'sheet') {
-        if (format === 'pdf') downloadSheetPdf(target.record);
-        else await exportSheetExcel(target.record);
-      } else if (format === 'pdf') {
-        downloadFeedbackPdf(target.record);
-      } else {
-        exportFeedbackExcel(target.record);
-      }
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : `Failed to download as ${formatLabel}.`, 'error');
-    }
   };
 
   const sheetColumns: ColumnDef<TechEvaluationSheetRecord>[] = [
@@ -677,6 +695,23 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
     { id: 'role', label: 'Job Role', render: (feedback) => <Typography variant="body2">{feedback.appliedPosition || '—'}</Typography> },
     { id: 'client', label: 'Client Name', render: (feedback) => <Typography variant="body2">{feedback.clientName}</Typography> },
     { id: 'evaluator', label: 'Evaluator Name', render: (feedback) => <Typography variant="body2">{feedback.evaluatorName}</Typography> },
+    {
+      id: 'outcomeStatus',
+      label: 'Status',
+      render: (feedback) => {
+        const outcome = getRecruiterFeedbackOutcome(feedback);
+        const comment = feedback.additionalComments || feedback.incompleteRemarks || '';
+        return (
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, maxWidth: 240 }}>
+            <StatusBadge status={outcome.status} label={outcome.label} />
+            {feedback.completionOutcome === 'Incomplete' && feedback.incompleteReason && (
+              <Typography variant="caption" color="text.secondary">Reason: {feedback.incompleteReason}</Typography>
+            )}
+            {comment && <Typography variant="caption" color="text.secondary" sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>Comments: {comment}</Typography>}
+          </Box>
+        );
+      },
+    },
     { id: 'evaluationDate', label: 'Evaluation Date', sortable: true, sortValue: (feedback) => feedback.interviewDate || '', render: (feedback) => <Typography variant="body2">{feedback.interviewDate ? formatDateOnly(feedback.interviewDate) : '—'}</Typography> },
     { id: 'submitted', label: 'Submitted Date', sortable: true, sortValue: (feedback) => feedback.submittedAt || '', render: (feedback) => <Typography variant="body2">{feedback.submittedAt ? formatDateTime(feedback.submittedAt) : '—'}</Typography> },
     {
@@ -727,44 +762,72 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
             searchFilter={(feedback, query) => [feedback.candidateName, feedback.appliedPosition, feedback.clientName, feedback.evaluatorName, feedback.recommendation].some((value) => value.toLowerCase().includes(query))}
           />
         )}
-        <Menu
-          id="recruiter-download-menu"
-          anchorEl={recruiterDownloadAnchor}
-          open={Boolean(recruiterDownloadAnchor)}
-          onClose={closeRecruiterDownloadMenu}
-          slotProps={{ list: { 'aria-label': 'Download format' } }}
-        >
-          <MenuItem onClick={() => void handleRecruiterDownload('pdf')}>Download as PDF</MenuItem>
-          <MenuItem onClick={() => void handleRecruiterDownload('excel')}>Download as Excel</MenuItem>
-        </Menu>
-        <Dialog open={Boolean(selectedSheet)} onClose={() => setSelectedSheet(null)} maxWidth="md" fullWidth>
+        <Dialog open={Boolean(selectedSheet)} onClose={() => setSelectedSheet(null)} maxWidth="lg" fullWidth>
           {selectedSheet && <>
-            <DialogTitle>Technical Evaluation Sheet — {selectedSheet.candidateName}</DialogTitle>
-            <DialogContent>
-              <Typography variant="body2" sx={{ mb: 2 }}>{selectedSheet.evaluationId} · {selectedSheet.appliedPosition || '—'} · {selectedSheet.clientName} · Evaluator: {selectedSheet.evaluatorName}</Typography>
-              <Typography variant="body2" sx={{ mb: 1 }}>Evaluation: {formatDateOnly(selectedSheet.evaluationDate)} · Submitted: {formatDateTime(selectedSheet.submittedAt || selectedSheet.updatedAt)} · Status: {selectedSheet.reportStatus || selectedSheet.status}{selectedSheet.isDemo ? ' · DEMO DATA' : ''}</Typography>
-              <TableContainer component={Paper} variant="outlined"><Table size="small"><TableHead><TableRow><TableCell>Criterion</TableCell><TableCell>Rating</TableCell><TableCell>Remarks</TableCell></TableRow></TableHead><TableBody>
-                {selectedSheet.criteria.map((criterion, index) => <TableRow key={criterion.id || index}><TableCell>{criterion.criterion}</TableCell><TableCell>{criterion.rating ?? '—'} / 5</TableCell><TableCell>{criterion.remarks || '—'}</TableCell></TableRow>)}
-                <TableRow><TableCell sx={{ fontWeight: 700 }}>Overall Rating</TableCell><TableCell sx={{ fontWeight: 700 }}>{selectedSheet.overallRating} / 5</TableCell><TableCell /></TableRow>
-              </TableBody></Table></TableContainer>
-              <Typography variant="body2" sx={{ mt: 2 }}><strong>Final recommendation:</strong> {selectedSheet.finalRecommendation || '—'}</Typography>
-              <Typography variant="body2" sx={{ mt: 1 }}><strong>Strengths:</strong> {selectedSheet.strengths || '—'}</Typography>
-              <Typography variant="body2" sx={{ mt: 1 }}><strong>Areas for improvement:</strong> {selectedSheet.areasOfImprovement || '—'}</Typography>
-              <Typography variant="body2" sx={{ mt: 1 }}><strong>Additional comments:</strong> {selectedSheet.additionalComments || '—'}</Typography>
-              <Typography variant="body2" sx={{ mt: 1 }}><strong>Skills assessed:</strong> {selectedSheet.skills.join(', ')}</Typography>
+            <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <span>Tech Evaluation Sheet — {selectedSheet.candidateName}</span>
+                <StatusBadge status={selectedSheet.status} size="md" />
+              </Box>
+              <IconButton size="small" aria-label="Close" onClick={() => setSelectedSheet(null)}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </DialogTitle>
+            <DialogContent dividers sx={{ py: 2.5 }}>
+              <Box sx={{ mb: 2, p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
+                <Typography variant="h6" align="center" sx={{ fontWeight: 700, mb: 1 }}>Technical Evaluation Sheet</Typography>
+                <Typography variant="body2"><strong>Name of Candidate:</strong> {selectedSheet.candidateName}</Typography>
+                <Typography variant="body2"><strong>Skill:</strong> {selectedSheet.skills.join(', ') || '—'}</Typography>
+                <Typography variant="body2"><strong>Evaluation Date:</strong> {formatDateOnly(selectedSheet.evaluationDate)}</Typography>
+              </Box>
+
+              <Typography variant="body2" sx={{ fontWeight: 700, mb: 1.25 }}>
+                Rating (1–5): 1 Unsatisfactory · 2 Needs Improvement · 3 Meets Expectations · 4 Exceeds Expectations · 5 Outstanding
+              </Typography>
+              <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto', mb: 3 }}>
+                <Table size="small" sx={{ minWidth: 650 }}>
+                  <TableHead><TableRow sx={{ background: 'var(--color-bg-subtle)' }}>
+                    <TableCell sx={{ fontWeight: 700, width: 55 }}>Sr. No.</TableCell>
+                    <TableCell sx={{ fontWeight: 700, minWidth: 200 }}>Criteria</TableCell>
+                    <TableCell sx={{ fontWeight: 700, minWidth: 155 }}>Evaluator's Rating</TableCell>
+                    <TableCell sx={{ fontWeight: 700, minWidth: 280 }}>Remarks / Notes / Observation</TableCell>
+                  </TableRow></TableHead>
+                  <TableBody>
+                    {selectedSheet.criteria.filter((criterion) => criterion.criterion.trim() && criterion.rating !== null).map((criterion, index) => (
+                      <TableRow key={criterion.id || index}>
+                        <TableCell>{index + 1}</TableCell>
+                        <TableCell>{criterion.criterion}</TableCell>
+                        <TableCell>{criterion.rating} / 5</TableCell>
+                        <TableCell><Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{criterion.remarks || '—'}</Typography></TableCell>
+                      </TableRow>
+                    ))}
+                    <TableRow sx={{ background: 'var(--color-primary-soft-bg)' }}>
+                      <TableCell colSpan={2} sx={{ fontWeight: 700 }}>Calculated Overall Rating</TableCell>
+                      <TableCell colSpan={2} sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>{selectedSheet.overallRating} / 5.0</TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </TableContainer>
+
+              <TechEvaluationSheetImageAttachments images={selectedSheet.images || []} readOnly />
+
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
+                <TextField select label="Final Conclusion" value={selectedSheet.finalRecommendation || ''} slotProps={{ select: { readOnly: true } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}>
+                  {['Fit', 'Borderline Fit', 'Not Fit'].map((value) => <MenuItem key={value} value={value}>{value}</MenuItem>)}
+                  {selectedSheet.finalRecommendation && !['Fit', 'Borderline Fit', 'Not Fit'].includes(selectedSheet.finalRecommendation) && (
+                    <MenuItem value={selectedSheet.finalRecommendation}>{selectedSheet.finalRecommendation}</MenuItem>
+                  )}
+                  {!selectedSheet.finalRecommendation && <MenuItem value="">—</MenuItem>}
+                </TextField>
+                <TextField label="Strengths" value={selectedSheet.strengths || ''} slotProps={{ input: { readOnly: true } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} multiline minRows={2} />
+                <TextField label="Areas of Improvement" value={selectedSheet.areasOfImprovement || ''} slotProps={{ input: { readOnly: true } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} multiline minRows={2} />
+                <TextField label="Additional Comments" value={selectedSheet.additionalComments || ''} slotProps={{ input: { readOnly: true } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} multiline minRows={2} />
+              </Box>
             </DialogContent>
             <DialogActions sx={{ px: 3, pb: 2, gap: 1, flexWrap: 'wrap' }}>
               <Button onClick={() => setSelectedSheet(null)}>Close</Button>
               {!candidateDecisions[selectedSheet.candidateId] && (
-                <Button
-                  variant="outlined"
-                  color="warning"
-                  startIcon={<AutorenewIcon fontSize="small" />}
-                  onClick={() => {
-                    setRecheckTarget(selectedSheet);
-                    setRecheckReason('');
-                  }}
-                >
+                <Button variant="outlined" color="warning" startIcon={<AutorenewIcon fontSize="small" />} onClick={() => { setRecheckTarget(selectedSheet); setRecheckReason(''); }}>
                   Reevaluation
                 </Button>
               )}
@@ -774,31 +837,85 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
         </Dialog>
         <Dialog open={Boolean(selectedFeedback)} onClose={() => setSelectedFeedback(null)} maxWidth="md" fullWidth>
           {selectedFeedback && <>
-            <DialogTitle>Evaluation Feedback — {selectedFeedback.candidateName}</DialogTitle>
-            <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-              <Typography variant="body2">{selectedFeedback.interviewId} · {selectedFeedback.appliedPosition} · {selectedFeedback.clientName} · Evaluator: {selectedFeedback.evaluatorName}</Typography>
-              <Typography variant="body2"><strong>Evaluation date:</strong> {selectedFeedback.interviewDate ? formatDateOnly(selectedFeedback.interviewDate) : '—'} · <strong>Submitted:</strong> {selectedFeedback.submittedAt ? formatDateTime(selectedFeedback.submittedAt) : '—'} · <strong>Status:</strong> Approved &amp; forwarded{selectedFeedback.isDemo ? ' · DEMO DATA' : ''}</Typography>
-              <Typography variant="subtitle2" sx={{ fontWeight: 700, mt: 1 }}>Detailed competency feedback</Typography>
-              <Typography variant="body2"><strong>Overall rating:</strong> {selectedFeedback.overallRating} / 5 · <strong>Recommendation:</strong> {selectedFeedback.recommendation}</Typography>
-              <Typography variant="body2"><strong>Strengths:</strong> {selectedFeedback.strengths || '—'}</Typography>
-              <Typography variant="body2"><strong>Areas for improvement:</strong> {selectedFeedback.areasOfImprovement || '—'}</Typography>
-              <Typography variant="body2"><strong>Additional comments:</strong> {selectedFeedback.additionalComments || '—'}</Typography>
-              <TableContainer component={Paper} variant="outlined"><Table size="small"><TableHead><TableRow><TableCell>Skill</TableCell><TableCell>Rating</TableCell><TableCell>Remarks</TableCell></TableRow></TableHead><TableBody>
-                {selectedFeedback.ratings.map((rating, index) => <TableRow key={`${rating.skillName}-${index}`}><TableCell>{rating.skillName}</TableCell><TableCell>{rating.rating} / 5</TableCell><TableCell>{rating.remarks || '—'}</TableCell></TableRow>)}
-              </TableBody></Table></TableContainer>
+            <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <span>Evaluator Feedback Review · {selectedFeedback.candidateName}</span>
+                <StatusBadge {...getRecruiterFeedbackOutcome(selectedFeedback)} size="md" />
+              </Box>
+              <IconButton size="small" aria-label="Close" onClick={() => setSelectedFeedback(null)}><CloseIcon fontSize="small" /></IconButton>
+            </DialogTitle>
+            <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {isOutcomeOnlyFeedback(selectedFeedback) ? (
+                <Paper variant="outlined" sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                  <Typography variant="body2"><strong>Evaluation Status:</strong> {selectedFeedback.completionOutcome === 'Incomplete' ? 'Incompleted' : 'Completed'}</Typography>
+                  {selectedFeedback.completionOutcome === 'Incomplete' ? (
+                    <Typography variant="body2"><strong>Incomplete Reason:</strong> {selectedFeedback.incompleteReason || 'Reason not provided'}</Typography>
+                  ) : (
+                    <Typography variant="body2"><strong>Candidate Status:</strong> Rejected</Typography>
+                  )}
+                  <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+                    <strong>{selectedFeedback.completionOutcome === 'Incomplete' ? 'Comments:' : 'Brief Reason:'}</strong>{' '}
+                    {selectedFeedback.additionalComments || selectedFeedback.incompleteRemarks || 'No reason provided'}
+                  </Typography>
+                </Paper>
+              ) : (
+                <>
+                  {selectedFeedback.incompleteReason && <Alert severity="warning"><strong>Incomplete Interview Reason:</strong> {selectedFeedback.incompleteReason}</Alert>}
+                  {selectedFeedback.incompleteRemarks && <Alert severity="info"><strong>Additional Interview Notes:</strong> {selectedFeedback.incompleteRemarks}</Alert>}
+                  <Paper variant="outlined" sx={{ p: 2 }}>
+                    <Typography variant="body2"><strong>Candidate:</strong> {selectedFeedback.candidateName} · {selectedFeedback.candidateId} · {selectedFeedback.appliedPosition} · <ClientName name={selectedFeedback.clientName} /></Typography>
+                    <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Evaluator:</strong> {selectedFeedback.evaluatorName} · <strong>Submitted by:</strong> {selectedFeedback.submittedBy || selectedFeedback.evaluatorName}</Typography>
+                    <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Interview:</strong> {selectedFeedback.interviewId} · {selectedFeedback.interviewDate ? formatDateTime(selectedFeedback.interviewDate) : 'Date unavailable'} · {selectedFeedback.durationMins ?? '—'} mins · {selectedFeedback.interviewStatus || '—'}</Typography>
+                    <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Submission:</strong> {selectedFeedback.submittedAt ? formatDateTime(selectedFeedback.submittedAt) : 'Unknown'} · <strong>Feedback status:</strong> {selectedFeedback.status}</Typography>
+                    {(selectedFeedback.completionOutcome || selectedFeedback.candidateDecision) && (
+                      <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Evaluation outcome:</strong> {getRecruiterFeedbackOutcome(selectedFeedback).label}</Typography>
+                    )}
+                    {selectedFeedback.incompleteReason && (
+                      <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Incomplete reason:</strong> {selectedFeedback.incompleteReason}</Typography>
+                    )}
+                    {(selectedFeedback.additionalComments || selectedFeedback.incompleteRemarks) && (
+                      <Typography variant="body2" sx={{ mt: 0.75, whiteSpace: 'pre-wrap' }}><strong>Evaluator comments:</strong> {selectedFeedback.additionalComments || selectedFeedback.incompleteRemarks}</Typography>
+                    )}
+                  </Paper>
+
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>Submitted Ratings</Typography>
+                  <TableContainer component={Paper} variant="outlined">
+                    <Table size="small">
+                      <TableHead><TableRow><TableCell>Technical criterion</TableCell><TableCell>Rating</TableCell><TableCell>Observation</TableCell></TableRow></TableHead>
+                      <TableBody>
+                        {selectedFeedback.ratings.map((rating, index) => (
+                          <TableRow key={`${rating.skillName}-${index}`}>
+                            <TableCell>{rating.skillName}</TableCell><TableCell>{rating.rating} / 5</TableCell><TableCell>{rating.remarks || '—'}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                      <TableFooter><TableRow><TableCell colSpan={2} sx={{ fontWeight: 700 }}>Overall rating</TableCell><TableCell sx={{ fontWeight: 700 }}>{selectedFeedback.overallRating} / 5</TableCell></TableRow></TableFooter>
+                    </Table>
+                  </TableContainer>
+
+                  <Paper variant="outlined" sx={{ p: 2 }}>
+                    <Typography variant="body2"><strong>Recommendation:</strong> {selectedFeedback.recommendation || '—'}</Typography>
+                    <Typography variant="body2" sx={{ mt: 1 }}><strong>Strengths:</strong> {selectedFeedback.strengths || '—'}</Typography>
+                    <Typography variant="body2" sx={{ mt: 1 }}><strong>Weaknesses / improvement:</strong> {selectedFeedback.areasOfImprovement || '—'}</Typography>
+                    <Typography variant="body2" sx={{ mt: 1 }}><strong>Additional comments:</strong> {selectedFeedback.additionalComments || '—'}</Typography>
+                    <Typography variant="body2" sx={{ mt: 1 }}><strong>Conclusion:</strong> {selectedFeedback.conclusion || '—'}</Typography>
+                  </Paper>
+
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Submission and approval history</Typography>
+                  {(selectedFeedback.versions || []).length > 0 ? (selectedFeedback.versions || []).map((version) => (
+                    <Alert key={String(version.id || version.version)} severity={version.reviewAction === 'Approved' ? 'success' : 'info'}>
+                      {`v${String(version.version)} · Submitted by ${String(version.submittedBy || selectedFeedback.submittedBy || selectedFeedback.evaluatorName)} · ${version.submittedAt ? formatDateTime(String(version.submittedAt)) : ''}${version.reviewAction ? ` · ${String(version.reviewAction)} by ${String(version.reviewerName || 'Admin')} on ${version.reviewedAt ? formatDateTime(String(version.reviewedAt)) : ''}` : ''}${version.reviewComments ? ` · ${String(version.reviewComments)}` : ''}`}
+                    </Alert>
+                  )) : (
+                    <Alert severity="success">Submitted by {selectedFeedback.submittedBy || selectedFeedback.evaluatorName} · {selectedFeedback.submittedAt ? formatDateTime(selectedFeedback.submittedAt) : 'Submission date unavailable'} · {selectedFeedback.status}</Alert>
+                  )}
+                </>
+              )}
             </DialogContent>
             <DialogActions sx={{ px: 3, pb: 2, gap: 1, flexWrap: 'wrap' }}>
               <Button onClick={() => setSelectedFeedback(null)}>Close</Button>
               {!candidateDecisions[selectedFeedback.candidateId] && (
-                <Button
-                  variant="outlined"
-                  color="warning"
-                  startIcon={<AutorenewIcon fontSize="small" />}
-                  onClick={() => {
-                    setRecheckTarget(selectedFeedback as SharedFeedbackRow);
-                    setRecheckReason('');
-                  }}
-                >
+                <Button variant="outlined" color="warning" startIcon={<AutorenewIcon fontSize="small" />} onClick={() => { setRecheckTarget(selectedFeedback as SharedFeedbackRow); setRecheckReason(''); }}>
                   Reevaluation
                 </Button>
               )}
