@@ -13,6 +13,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
 import HourglassEmptyOutlinedIcon from '@mui/icons-material/HourglassEmptyOutlined';
 import PersonAddAltOutlinedIcon from '@mui/icons-material/PersonAddAltOutlined';
@@ -122,26 +123,34 @@ function feedbackNeedsReview(feedback: FeedbackRecord): boolean {
 }
 
 const cardBaseSx = {
-  p: { xs: 1.75, md: 2 },
-  border: '1px solid var(--color-border-subtle)',
+  p: { xs: 1.5, md: 1.75 },
+  border: '1px solid #E6EDF5',
   borderRadius: '14px',
-  background: 'var(--color-bg-card)',
-  boxShadow: '0 1px 2px color-mix(in srgb, var(--color-text-primary) 4%, transparent)',
-  transition: 'border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease',
+  background: '#fff',
+  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.04)',
+  transition: 'border-color 180ms ease, box-shadow 180ms ease',
 } as const;
 
 const interactiveCardSx = {
   ...cardBaseSx,
   cursor: 'pointer',
   '&:hover': {
-    borderColor: 'color-mix(in srgb, var(--color-primary) 45%, var(--color-border-subtle))',
-    boxShadow: '0 8px 22px color-mix(in srgb, var(--color-primary) 12%, transparent)',
-    transform: 'translateY(-1px)',
+    borderColor: '#C9D8F5',
+    boxShadow: '0 10px 28px rgba(37, 99, 235, 0.08)',
   },
   '&:focus-visible': {
-    outline: '2px solid color-mix(in srgb, var(--color-primary) 55%, transparent)',
+    outline: '2px solid rgba(37, 99, 235, 0.4)',
     outlineOffset: 2,
   },
+} as const;
+
+const microLabelSx = {
+  fontSize: '0.68rem',
+  fontWeight: 700,
+  letterSpacing: '0.07em',
+  textTransform: 'uppercase',
+  color: '#94A3B8',
+  mb: 0.6,
 } as const;
 
 const SectionTitle: React.FC<{ title: string; subtitle?: string; action?: React.ReactNode }> = ({
@@ -151,11 +160,11 @@ const SectionTitle: React.FC<{ title: string; subtitle?: string; action?: React.
 }) => (
   <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
     <Box sx={{ minWidth: 0 }}>
-      <Typography sx={{ fontWeight: 700, fontSize: '0.95rem', letterSpacing: '-0.02em', lineHeight: 1.3 }}>
+      <Typography sx={{ fontWeight: 800, fontSize: '0.95rem', letterSpacing: '-0.02em', lineHeight: 1.2, color: '#0F172A' }}>
         {title}
       </Typography>
       {subtitle && (
-        <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mt: 0.25 }}>
+        <Typography sx={{ color: '#94A3B8', display: 'block', mt: 0.35, fontSize: '0.75rem', fontWeight: 600 }}>
           {subtitle}
         </Typography>
       )}
@@ -190,12 +199,12 @@ const KpiCard: React.FC<{
   >
     <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
       <Typography
-        variant="caption"
         sx={{
-          color: 'var(--color-text-secondary)',
-          fontWeight: 600,
+          color: '#64748B',
+          fontWeight: 700,
+          fontSize: '0.75rem',
           lineHeight: 1.35,
-          letterSpacing: '0.01em',
+          letterSpacing: '-0.01em',
         }}
       >
         {label}
@@ -204,19 +213,19 @@ const KpiCard: React.FC<{
         sx={{
           width: 32,
           height: 32,
-          borderRadius: '9px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
+          borderRadius: '10px',
+          display: 'grid',
+          placeItems: 'center',
           background: accentSoft,
           color: accent,
           flexShrink: 0,
+          boxShadow: 'inset 0 0 0 1px rgba(15, 23, 42, 0.04)',
         }}
       >
         {icon}
       </Box>
     </Box>
-    <Typography className="tabular-nums" sx={{ fontWeight: 800, fontSize: '1.7rem', lineHeight: 1, letterSpacing: '-0.03em' }}>
+    <Typography className="tabular-nums" sx={{ fontWeight: 800, fontSize: '1.55rem', lineHeight: 1, letterSpacing: '-0.03em', color: '#0F172A' }}>
       {value.toLocaleString()}
     </Typography>
   </Box>
@@ -404,10 +413,10 @@ export const EvaluatorAdminDashboard: React.FC = () => {
     const completed = rangedInterviews.filter((i) => i.status === 'Completed').length;
     const total = pending + assigned + inProgress + completed;
     const rows = [
-      { key: 'Pending', value: pending, color: 'var(--color-pending-text)', soft: 'var(--color-pending-soft)' },
-      { key: 'Assigned', value: assigned, color: 'var(--color-primary)', soft: 'var(--color-primary-soft-bg)' },
-      { key: 'In Progress', value: inProgress, color: 'color-mix(in srgb, #3B82F6 80%, var(--color-text-primary))', soft: 'color-mix(in srgb, #3B82F6 12%, var(--color-bg-card))' },
-      { key: 'Completed', value: completed, color: 'var(--color-success-text)', soft: 'var(--color-success-soft)' },
+      { key: 'Pending', value: pending, color: '#D97706', soft: '#FEF3C7' },
+      { key: 'Assigned', value: assigned, color: '#4068F0', soft: '#E8EEFF' },
+      { key: 'In Progress', value: inProgress, color: '#5C82FF', soft: '#EEF2FF' },
+      { key: 'Completed', value: completed, color: '#128A42', soft: '#E6F8ED' },
     ];
     return {
       total,
@@ -426,24 +435,24 @@ export const EvaluatorAdminDashboard: React.FC = () => {
           count: candidatesReadyForAssignment,
           href: '/matching',
           icon: <PersonAddAltOutlinedIcon sx={{ fontSize: 18 }} />,
-          accent: 'var(--color-pending-text)',
-          soft: 'var(--color-pending-soft)',
+          accent: '#D97706',
+          soft: '#FEF3C7',
         },
         {
           label: 'Evaluations waiting for review and approval',
           count: pendingEvaluations,
           href: '/feedback-review',
           icon: <RateReviewOutlinedIcon sx={{ fontSize: 18 }} />,
-          accent: 'var(--color-primary)',
-          soft: 'var(--color-primary-soft-bg)',
+          accent: '#4068F0',
+          soft: '#E8EEFF',
         },
         {
           label: 'Evaluator switching requests awaiting approval',
           count: pendingSwaps,
           href: '/interviews',
           icon: <SwapHorizOutlinedIcon sx={{ fontSize: 18 }} />,
-          accent: 'color-mix(in srgb, #3B82F6 80%, var(--color-text-primary))',
-          soft: 'color-mix(in srgb, #3B82F6 12%, var(--color-bg-card))',
+          accent: '#5C82FF',
+          soft: '#EEF2FF',
         },
       ].filter((item) => item.count > 0),
     [candidatesReadyForAssignment, pendingEvaluations, pendingSwaps]
@@ -519,85 +528,91 @@ export const EvaluatorAdminDashboard: React.FC = () => {
       label: 'Pending Evaluations',
       value: pendingEvaluations,
       icon: <HourglassEmptyOutlinedIcon sx={{ fontSize: 18 }} />,
-      accent: 'var(--color-pending-text)',
-      accentSoft: 'var(--color-pending-soft)',
+      accent: '#D97706',
+      accentSoft: '#FEF3C7',
       onClick: () => navigate('/feedback-review'),
     },
     {
       label: 'Candidates Ready for Assignment',
       value: candidatesReadyForAssignment,
       icon: <PersonAddAltOutlinedIcon sx={{ fontSize: 18 }} />,
-      accent: 'var(--color-primary)',
-      accentSoft: 'var(--color-primary-soft-bg)',
+      accent: '#4068F0',
+      accentSoft: '#E8EEFF',
       onClick: () => navigate('/matching'),
     },
     {
       label: 'Evaluations In Progress',
       value: evaluationsInProgress,
       icon: <PlayArrowOutlinedIcon sx={{ fontSize: 18 }} />,
-      accent: 'color-mix(in srgb, #3B82F6 80%, var(--color-text-primary))',
-      accentSoft: 'color-mix(in srgb, #3B82F6 12%, var(--color-bg-card))',
+      accent: '#4068F0',
+      accentSoft: '#EEF2FF',
       onClick: () => navigate('/interviews'),
     },
     {
       label: 'Available Evaluators',
       value: availableEvaluators,
       icon: <HowToRegOutlinedIcon sx={{ fontSize: 18 }} />,
-      accent: 'var(--color-success-text)',
-      accentSoft: 'var(--color-success-soft)',
+      accent: '#128A42',
+      accentSoft: '#E6F8ED',
       onClick: () => navigate('/availability'),
     },
   ];
 
   const availabilityRows = [
-    { label: 'Available', value: availableEvaluators, color: 'var(--color-success-text)', soft: 'var(--color-success-soft)' },
-    { label: 'Busy', value: busyEvaluators, color: 'color-mix(in srgb, #3B82F6 80%, var(--color-text-primary))', soft: 'color-mix(in srgb, #3B82F6 12%, var(--color-bg-card))' },
-    { label: 'Unavailable', value: unavailableEvaluators, color: 'var(--color-text-secondary)', soft: 'var(--color-bg-subtle)' },
+    { label: 'Available', value: availableEvaluators, color: '#128A42', soft: '#E6F8ED', fill: 'linear-gradient(180deg, #F7FDF9 0%, #E6F8ED 100%)', dot: '#22C55E' },
+    { label: 'Busy', value: busyEvaluators, color: '#E11D48', soft: '#FDECEC', fill: 'linear-gradient(180deg, #FFF8F8 0%, #FDECEC 100%)', dot: '#EF4444' },
+    { label: 'Unavailable', value: unavailableEvaluators, color: '#64748B', soft: '#F4F6F9', fill: 'linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%)', dot: '#94A3B8' },
   ];
 
   const filterFieldSx = {
     minWidth: { xs: '100%', sm: 168 },
-    '& .MuiOutlinedInput-root': {
-      borderRadius: '10px',
-      backgroundColor: 'var(--color-bg-subtle)',
-    },
   } as const;
 
   return (
     <PageTransition>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%' }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, width: '100%' }}>
         <Box
           sx={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) auto' },
+            alignItems: 'center',
             gap: 1.5,
+            px: { xs: 1.5, md: 2 },
+            py: 1.25,
+            borderRadius: '22px',
+            border: '1px solid #E3ECF8',
+            backgroundColor: '#E7EEFE',
+            backgroundImage: 'linear-gradient(100deg, rgba(247,249,255,0.88) 0%, rgba(231,238,254,0.42) 58%, rgba(197,214,252,0.28) 100%), var(--color-bg-app-mesh)',
+            backgroundRepeat: 'no-repeat',
+            backgroundSize: 'cover',
+            backgroundPosition: 'right center',
+            boxShadow: '0 10px 30px rgba(37, 99, 235, 0.06)',
           }}
         >
-          <Box sx={{ minWidth: 0 }}>
-            <Typography
-              variant="overline"
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75, minWidth: 0 }}>
+            <Box
               sx={{
-                color: 'var(--color-text-secondary)',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                fontSize: '0.68rem',
+                width: 36,
+                height: 36,
+                flex: '0 0 auto',
+                borderRadius: '12px',
+                display: 'grid',
+                placeItems: 'center',
+                color: '#4068F0',
+                backgroundColor: '#E8EEFF',
+                boxShadow: 'inset 0 0 0 1px rgba(37, 99, 235, 0.08)',
               }}
             >
-              Technical Evaluator Admin
-            </Typography>
-            <Typography
-              variant="h4"
-              sx={{
-                fontWeight: 800,
-                fontSize: { xs: '1.35rem', md: '1.55rem' },
-                letterSpacing: '-0.03em',
-                lineHeight: 1.2,
-              }}
-            >
-              Technical Evaluator Admin Dashboard
-            </Typography>
+              <DashboardOutlinedIcon sx={{ fontSize: 20 }} />
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography sx={{ ...microLabelSx, mb: 0.25, color: '#64748B' }}>
+                Technical Evaluator Admin
+              </Typography>
+              <Typography sx={{ fontWeight: 800, fontSize: '1.15rem', letterSpacing: '-0.03em', lineHeight: 1.2, color: '#0F172A' }}>
+                Technical Evaluator Admin Dashboard
+              </Typography>
+            </Box>
           </Box>
           <Tooltip title="Refresh dashboard">
             <span>
@@ -606,12 +621,16 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                 disabled={loading}
                 aria-label="Refresh dashboard"
                 sx={{
-                  border: '1px solid var(--color-border-subtle)',
+                  width: 32,
+                  height: 32,
                   borderRadius: '10px',
-                  backgroundColor: 'var(--color-bg-card)',
+                  color: '#64748B',
+                  border: '1px solid #E6EDF5',
+                  backgroundColor: '#fff',
+                  '&:hover': { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
                 }}
               >
-                {loading ? <CircularProgress size={18} /> : <RefreshOutlinedIcon fontSize="small" />}
+                {loading ? <CircularProgress size={16} /> : <RefreshOutlinedIcon sx={{ fontSize: 18 }} />}
               </IconButton>
             </span>
           </Tooltip>
@@ -625,7 +644,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                 Retry
               </Button>
             }
-            sx={{ borderRadius: '12px' }}
+            sx={{ borderRadius: '12px', border: '1px solid #FECACA' }}
           >
             {error}
           </Alert>
@@ -639,67 +658,91 @@ export const EvaluatorAdminDashboard: React.FC = () => {
             p: { xs: 1.25, md: 1.5 },
             display: 'flex',
             flexWrap: 'wrap',
-            alignItems: 'center',
+            alignItems: 'flex-end',
             gap: 1.25,
+            '& .MuiOutlinedInput-root': {
+              height: 42,
+              borderRadius: '12px',
+              backgroundColor: '#F8FAFC',
+              transition: 'background-color 140ms ease, box-shadow 140ms ease',
+            },
+            '& .MuiOutlinedInput-input': { fontWeight: 600, color: '#0F172A' },
+            '& .MuiOutlinedInput-notchedOutline': { borderColor: '#E6EDF5' },
+            '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#CBD5E1' },
+            '& .MuiOutlinedInput-root.Mui-focused': {
+              backgroundColor: '#fff',
+              boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.12)',
+            },
+            '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
+              borderColor: '#4068F0',
+              borderWidth: '1.5px',
+            },
           }}
         >
-          <TextField
-            select
-            size="small"
-            label="Date Range"
-            value={rangeKey}
-            onChange={(event) => setRangeKey(event.target.value as DateRangeKey)}
-            sx={filterFieldSx}
-          >
-            <MenuItem value="today">Today</MenuItem>
-            <MenuItem value="last7">Last 7 Days</MenuItem>
-            <MenuItem value="last30">Last 30 Days</MenuItem>
-            <MenuItem value="month">This Month</MenuItem>
-            <MenuItem value="custom">Custom Date Range</MenuItem>
-          </TextField>
+          <Box sx={{ display: 'flex', flexDirection: 'column', ...filterFieldSx }}>
+            <Typography sx={microLabelSx}>Date Range</Typography>
+            <TextField
+              select
+              size="small"
+              hiddenLabel
+              value={rangeKey}
+              onChange={(event) => setRangeKey(event.target.value as DateRangeKey)}
+            >
+              <MenuItem value="today">Today</MenuItem>
+              <MenuItem value="last7">Last 7 Days</MenuItem>
+              <MenuItem value="last30">Last 30 Days</MenuItem>
+              <MenuItem value="month">This Month</MenuItem>
+              <MenuItem value="custom">Custom Date Range</MenuItem>
+            </TextField>
+          </Box>
 
           {rangeKey === 'custom' && (
             <>
-              <TextField
-                size="small"
-                type="date"
-                label="From"
-                value={customFrom}
-                onChange={(event) => setCustomFrom(event.target.value)}
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={filterFieldSx}
-              />
-              <TextField
-                size="small"
-                type="date"
-                label="To"
-                value={customTo}
-                onChange={(event) => setCustomTo(event.target.value)}
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={filterFieldSx}
-              />
+              <Box sx={{ display: 'flex', flexDirection: 'column', ...filterFieldSx }}>
+                <Typography sx={microLabelSx}>From</Typography>
+                <TextField
+                  size="small"
+                  type="date"
+                  hiddenLabel
+                  value={customFrom}
+                  onChange={(event) => setCustomFrom(event.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+              </Box>
+              <Box sx={{ display: 'flex', flexDirection: 'column', ...filterFieldSx }}>
+                <Typography sx={microLabelSx}>To</Typography>
+                <TextField
+                  size="small"
+                  type="date"
+                  hiddenLabel
+                  value={customTo}
+                  onChange={(event) => setCustomTo(event.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+              </Box>
             </>
           )}
 
-          <TextField
-            select
-            size="small"
-            label="Client"
-            value={clientFilter}
-            onChange={(event) => setClientFilter(event.target.value)}
-            sx={{ ...filterFieldSx, minWidth: { xs: '100%', sm: 200 } }}
-          >
-            <MenuItem value="All">All Clients</MenuItem>
-            {clientOptions.map((client) => (
-              <MenuItem key={client.id} value={client.id}>
-                <ClientName name={client.name} />
-              </MenuItem>
-            ))}
-          </TextField>
+          <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: { xs: '100%', sm: 220 }, flex: '1 1 220px' }}>
+            <Typography sx={microLabelSx}>Client</Typography>
+            <TextField
+              select
+              size="small"
+              hiddenLabel
+              value={clientFilter}
+              onChange={(event) => setClientFilter(event.target.value)}
+            >
+              <MenuItem value="All">All Clients</MenuItem>
+              {clientOptions.map((client) => (
+                <MenuItem key={client.id} value={client.id}>
+                  <ClientName name={client.name} />
+                </MenuItem>
+              ))}
+            </TextField>
+          </Box>
 
           <Typography
-            variant="caption"
-            sx={{ color: 'var(--color-text-secondary)', flex: '1 1 auto', minWidth: 120 }}
+            sx={{ color: '#475569', flex: '1 1 160px', minWidth: 140, mb: '11px', fontSize: '0.8rem', fontWeight: 600 }}
           >
             Showing {range.label}
             {clientFilter !== DEFAULT_CLIENT
@@ -740,7 +783,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
             {loading ? (
               <Skeleton variant="rounded" height={168} sx={{ borderRadius: '12px' }} />
             ) : overview.total === 0 ? (
-              <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
+              <Typography sx={{ py: 3, textAlign: 'center', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>
                 No evaluation pipeline data yet.
               </Typography>
             ) : (
@@ -748,8 +791,8 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                 {overview.rows.map((row) => (
                   <Box key={row.key}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, mb: 0.55 }}>
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.key}</Typography>
-                      <Typography variant="caption" className="tabular-nums" sx={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>
+                      <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', color: '#0F172A' }}>{row.key}</Typography>
+                      <Typography className="tabular-nums" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.75rem' }}>
                         {row.value} · {row.pct}%
                       </Typography>
                     </Box>
@@ -759,9 +802,11 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                       sx={{
                         height: 8,
                         borderRadius: 999,
+                        color: row.color,
                         backgroundColor: row.soft,
                         '& .MuiLinearProgress-bar': {
                           borderRadius: 999,
+                          backgroundImage: 'none',
                           backgroundColor: row.color,
                         },
                       }}
@@ -782,7 +827,15 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                   size="small"
                   endIcon={<ArrowForwardOutlinedIcon sx={{ fontSize: 16 }} />}
                   onClick={() => navigate('/availability')}
-                  sx={{ flexShrink: 0, textTransform: 'none', fontWeight: 700 }}
+                  sx={{
+                    flexShrink: 0,
+                    textTransform: 'none',
+                    fontWeight: 700,
+                    height: 30,
+                    borderRadius: '8px',
+                    color: '#4068F0',
+                    '&:hover': { backgroundColor: '#EEF2FF' },
+                  }}
                 >
                   Manage
                 </Button>
@@ -810,36 +863,36 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                       justifyContent: 'space-between',
                       gap: 1.25,
                       px: 1.25,
-                      py: 1.1,
-                      borderRadius: '11px',
-                      border: '1px solid var(--color-border-subtle)',
-                      backgroundColor: 'var(--color-bg-subtle)',
+                      py: 1,
+                      borderRadius: '12px',
+                      border: '1px solid #E6EDF5',
+                      background: row.fill,
                       cursor: 'pointer',
-                      transition: 'border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease',
+                      transition: 'border-color 180ms ease, box-shadow 180ms ease',
                       '&:hover': {
-                        borderColor: 'color-mix(in srgb, var(--color-primary) 40%, var(--color-border-subtle))',
-                        boxShadow: '0 6px 16px color-mix(in srgb, var(--color-primary) 10%, transparent)',
-                        transform: 'translateY(-1px)',
+                        borderColor: '#C9D8F5',
+                        boxShadow: '0 8px 18px rgba(37, 99, 235, 0.06)',
                       },
                     }}
                   >
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-                      <Box sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: row.color, flexShrink: 0 }} />
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.label}</Typography>
+                      <Box sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: row.dot, boxShadow: `0 0 0 3px ${row.soft}`, flexShrink: 0 }} />
+                      <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', color: '#0F172A' }}>{row.label}</Typography>
                     </Box>
                     <Box
                       sx={{
-                        minWidth: 32,
-                        height: 28,
-                        px: 1,
-                        borderRadius: '8px',
+                        minWidth: 28,
+                        height: 24,
+                        px: 0.9,
+                        borderRadius: '999px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        backgroundColor: row.soft,
+                        backgroundColor: '#fff',
                         color: row.color,
                         fontWeight: 700,
-                        fontSize: '0.85rem',
+                        fontSize: '0.8rem',
+                        boxShadow: 'inset 0 0 0 1px rgba(15, 23, 42, 0.06)',
                       }}
                       className="tabular-nums"
                     >
@@ -854,10 +907,14 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                   onClick={() => navigate('/availability')}
                   sx={{
                     mt: 0.5,
-                    borderRadius: '10px',
+                    height: 36,
+                    borderRadius: '12px',
                     textTransform: 'none',
                     fontWeight: 700,
-                    borderColor: 'var(--color-border-subtle)',
+                    color: '#4068F0',
+                    borderColor: '#E6EDF5',
+                    backgroundColor: '#fff',
+                    '&:hover': { borderColor: '#C9D8F5', backgroundColor: '#F8FBFF' },
                   }}
                 >
                   Open Availability Management
@@ -881,7 +938,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
             {loading ? (
               <Skeleton variant="rounded" height={180} sx={{ borderRadius: '12px' }} />
             ) : pendingActions.length === 0 ? (
-              <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
+              <Typography sx={{ py: 3, textAlign: 'center', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>
                 No pending admin actions right now.
               </Typography>
             ) : (
@@ -898,19 +955,19 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                       justifyContent: 'space-between',
                       gap: 1.25,
                       px: 1.25,
-                      py: 1.15,
-                      borderRadius: '11px',
-                      border: '1px solid var(--color-border-subtle)',
-                      backgroundColor: 'var(--color-bg-card)',
+                      py: 1,
+                      borderRadius: '12px',
+                      border: '1px solid #E6EDF5',
+                      backgroundColor: '#fff',
                       textAlign: 'left',
                       font: 'inherit',
                       color: 'inherit',
                       cursor: 'pointer',
-                      transition: 'border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease',
+                      transition: 'border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease',
                       '&:hover': {
-                        borderColor: 'color-mix(in srgb, var(--color-primary) 45%, var(--color-border-subtle))',
-                        boxShadow: '0 6px 16px color-mix(in srgb, var(--color-primary) 10%, transparent)',
-                        transform: 'translateY(-1px)',
+                        borderColor: '#C9D8F5',
+                        backgroundColor: '#F8FBFF',
+                        boxShadow: '0 8px 18px rgba(37, 99, 235, 0.06)',
                       },
                     }}
                   >
@@ -919,27 +976,27 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                         sx={{
                           width: 32,
                           height: 32,
-                          borderRadius: '9px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
+                          borderRadius: '10px',
+                          display: 'grid',
+                          placeItems: 'center',
                           background: item.soft,
                           color: item.accent,
                           flexShrink: 0,
+                          boxShadow: 'inset 0 0 0 1px rgba(15, 23, 42, 0.04)',
                         }}
                       >
                         {item.icon}
                       </Box>
                       <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
+                        <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', lineHeight: 1.3, color: '#0F172A' }}>
                           {item.label}
                         </Typography>
-                        <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
+                        <Typography sx={{ color: '#94A3B8', fontSize: '0.75rem', fontWeight: 600 }}>
                           {item.count} open
                         </Typography>
                       </Box>
                     </Box>
-                    <ArrowForwardOutlinedIcon sx={{ fontSize: 18, color: 'var(--color-text-muted)', flexShrink: 0 }} />
+                    <ArrowForwardOutlinedIcon sx={{ fontSize: 18, color: '#94A3B8', flexShrink: 0 }} />
                   </Box>
                 ))}
               </Box>
@@ -952,7 +1009,7 @@ export const EvaluatorAdminDashboard: React.FC = () => {
             {loading ? (
               <Skeleton variant="rounded" height={180} sx={{ borderRadius: '12px' }} />
             ) : recentActivity.length === 0 ? (
-              <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
+              <Typography sx={{ py: 3, textAlign: 'center', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>
                 No recent activity to show.
               </Typography>
             ) : (
@@ -970,16 +1027,16 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                       px: 0.5,
                       py: 1.1,
                       border: 'none',
-                      borderTop: index === 0 ? 'none' : '1px solid var(--color-border-subtle)',
+                      borderTop: index === 0 ? 'none' : '1px solid #EEF2F6',
                       background: 'transparent',
                       textAlign: 'left',
                       font: 'inherit',
                       color: 'inherit',
                       cursor: 'pointer',
-                      borderRadius: '8px',
+                      borderRadius: '10px',
                       transition: 'background-color 160ms ease',
                       '&:hover': {
-                        backgroundColor: 'color-mix(in srgb, var(--color-primary) 5%, transparent)',
+                        backgroundColor: '#F8FBFF',
                       },
                     }}
                   >
@@ -988,11 +1045,10 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                         width: 28,
                         height: 28,
                         borderRadius: '8px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: 'var(--color-bg-subtle)',
-                        color: 'var(--color-text-secondary)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        backgroundColor: '#EEF2FF',
+                        color: '#4068F0',
                         flexShrink: 0,
                         mt: 0.15,
                       }}
@@ -1000,17 +1056,16 @@ export const EvaluatorAdminDashboard: React.FC = () => {
                       {item.icon}
                     </Box>
                     <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
+                      <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', lineHeight: 1.3, color: '#0F172A' }}>
                         {item.title}
                       </Typography>
-                      <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }} noWrap>
+                      <Typography sx={{ color: '#64748B', display: 'block', fontSize: '0.75rem', fontWeight: 600 }} noWrap>
                         {item.detail}
                       </Typography>
                     </Box>
                     <Typography
-                      variant="caption"
                       className="tabular-nums"
-                      sx={{ color: 'var(--color-text-muted)', whiteSpace: 'nowrap', flexShrink: 0, mt: 0.2 }}
+                      sx={{ color: '#94A3B8', whiteSpace: 'nowrap', flexShrink: 0, mt: 0.2, fontSize: '0.72rem', fontWeight: 600 }}
                     >
                       {formatDateTime(item.at)}
                     </Typography>

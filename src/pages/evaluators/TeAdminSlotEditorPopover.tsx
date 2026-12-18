@@ -11,7 +11,7 @@ import {
 import { AvailabilityGridSelection } from './RecruiterAvailabilityGrid';
 
 export type TeAdminSlotEditPayload = {
-  status: 'available' | 'break' | 'unavailable' | 'leave';
+  status: 'available' | 'busy' | 'leave';
   startTime: string;
   endTime: string;
   durationMins: number;
@@ -30,16 +30,14 @@ interface Props {
 
 const STATUS_OPTIONS: Array<{ value: TeAdminSlotEditPayload['status']; label: string }> = [
   { value: 'available', label: 'Available' },
-  { value: 'break', label: 'Break' },
-  { value: 'unavailable', label: 'Unavailable' },
+  { value: 'busy', label: 'Busy' },
   { value: 'leave', label: 'Leave' },
 ];
 
 function inferStatus(selection: AvailabilityGridSelection | null): TeAdminSlotEditPayload['status'] {
   if (!selection) return 'available';
-  if (selection.state === 'Break' || selection.isBreak) return 'break';
   if (selection.state === 'Leave') return 'leave';
-  if (selection.state === 'Busy') return 'unavailable';
+  if (selection.state === 'Busy' || selection.state === 'Break' || selection.isBreak) return 'busy';
   return 'available';
 }
 

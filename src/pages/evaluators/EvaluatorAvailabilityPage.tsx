@@ -5,6 +5,7 @@ import {
   Box,
   Button,
   Chip,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
@@ -12,6 +13,7 @@ import {
   Drawer,
   Divider,
   IconButton,
+  InputAdornment,
   MenuItem,
   Paper,
   Switch,
@@ -33,9 +35,14 @@ import interactionPlugin from '@fullcalendar/react/interaction';
 import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import AddIcon from '@mui/icons-material/Add';
+import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
-import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined';
+import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
+import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
+import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
+import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -49,7 +56,11 @@ import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
 import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, InterviewDto, ShiftDayName, UserRole, WeeklyAvailabilityDto } from '../../types';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { useShiftMasterStore } from '../../services/shiftMasterStorage';
-import { RecruiterAvailabilityGrid } from './RecruiterAvailabilityGrid';
+import { EvaluatorDayEditTarget, RecruiterAvailabilityGrid } from './RecruiterAvailabilityGrid';
+import {
+  EvaluatorDayAvailabilityPayload,
+  TeAdminEvaluatorAvailabilityDialog,
+} from './TeAdminEvaluatorAvailabilityDialog';
 import {
   AvailabilitySlotSelection,
   TeAdminAssignFromAvailabilityDialog,
@@ -140,8 +151,10 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const [selectedCalendarEvent, setSelectedCalendarEvent] = useState<CalendarEventDetail | null>(null);
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
-  const [slotIntervalMins, setSlotIntervalMins] = useState(60);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [interviewDurationMins, setInterviewDurationMins] = useState(60);
+  const [evaluatorDayEdit, setEvaluatorDayEdit] = useState<EvaluatorDayEditTarget | null>(null);
+  const [savingEvaluatorDay, setSavingEvaluatorDay] = useState(false);
   const [slotEditor, setSlotEditor] = useState<{
     selection: AvailabilityGridSelection;
     anchorEl: HTMLElement;
@@ -483,16 +496,15 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           reason: 'Date-specific availability from grid',
         });
       } else {
-        const slotType = payload.status === 'break' ? 'unavailable' : payload.status;
-        const title =
-          payload.status === 'break' ? 'Break' : payload.status === 'leave' ? 'Leave' : 'Unavailable';
+        const slotType = payload.status === 'busy' ? 'unavailable' : payload.status;
+        const title = payload.status === 'leave' ? 'Leave' : 'Busy';
         await evaluatorsApi.addSlot(evaluator.id, {
           title,
           slotType,
           start: startIso,
           end: endIso,
           timezone: selection.timezone,
-          reason: payload.status === 'break' ? 'Break' : `${title} set from Availability grid`,
+          reason: `${title} set from Availability grid`,
         });
       }
 
@@ -501,18 +513,143 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       await loadAll();
       showToast(
         `${selection.evaluatorName}: ${payload.startTime}–${payload.endTime} marked ${
-          payload.status === 'break'
-            ? 'Break'
-            : payload.status === 'leave'
-              ? 'Leave'
-              : payload.status === 'unavailable'
-                ? 'Unavailable'
-                : 'Available'
+          payload.status === 'leave' ? 'Leave' : payload.status === 'busy' ? 'Busy' : 'Available'
         }.`,
         'success'
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to update slot.', 'error');
+    }
+  };
+
+  const handleSaveEvaluatorDay = async (payload: EvaluatorDayAvailabilityPayload) => {
+    const target = evaluatorDayEdit;
+    if (!target || payload.ranges.length === 0) return;
+    const evaluator = evaluators.find((item) => item.id === target.evaluatorId);
+    if (!evaluator) return;
+
+    const toMinutes = (time: string) => {
+      const [hours, minutes] = time.split(':').map(Number);
+      return hours * 60 + minutes;
+    };
+    const toClock = (minutes: number) =>
+      `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    const zonedMinute = (iso: string) => {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: target.timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(new Date(iso));
+      const get = (type: string) => parts.find((part) => part.type === type)?.value || '';
+      return {
+        date: `${get('year')}-${get('month')}-${get('day')}`,
+        minute: Number(get('hour')) * 60 + Number(get('minute')),
+      };
+    };
+
+    const nowParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date());
+    const nowPart = (type: string) => nowParts.find((part) => part.type === type)?.value || '0';
+    const today = `${nowPart('year')}-${nowPart('month')}-${nowPart('day')}`;
+    const pastCutoff = target.date < today ? 24 * 60 : target.date > today ? 0 : Number(nowPart('hour')) * 60 + Number(nowPart('minute'));
+
+    type Piece = { start: number; end: number; status: 'available' | 'leave' | 'busy' };
+    const managed = (evaluator.slots || []).filter((slot) => {
+      if (slot.recurring === 'weekly') return false;
+      if (!['available', 'unavailable', 'leave'].includes(slot.slotType)) return false;
+      const label = `${slot.title || ''} ${slot.reason || ''}`.toLowerCase();
+      if (label.includes('break')) return false;
+      if (zonedMinute(slot.start).date !== target.date) return false;
+      return (slot.reason || '').startsWith('Grid range')
+        || slot.reason === 'Marked from availability grid'
+        || slot.title === 'Unavailable';
+    });
+
+    let pieces: Piece[] = managed
+      .map((slot) => ({
+        start: zonedMinute(slot.start).minute,
+        end: zonedMinute(slot.end).minute,
+        status: (slot.slotType === 'leave' ? 'leave' : slot.slotType === 'available' ? 'available' : 'busy') as Piece['status'],
+      }))
+      .filter((item) => item.end > item.start);
+
+    let clippedPast = false;
+    const appliedRanges: Array<{ start: number; end: number; status: Piece['status'] }> = [];
+    for (const range of payload.ranges) {
+      const start = toMinutes(range.startTime);
+      const end = toMinutes(range.endTime);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+        showToast('End time must be after start time.', 'error');
+        return;
+      }
+      if (end <= pastCutoff) continue;
+      const nextStart = Math.max(start, pastCutoff);
+      if (nextStart > start) clippedPast = true;
+      pieces = pieces.flatMap((item) => {
+        if (item.end <= nextStart || item.start >= end) return [item];
+        const kept: Piece[] = [];
+        if (item.start < nextStart) kept.push({ ...item, end: nextStart });
+        if (item.end > end) kept.push({ ...item, start: end });
+        return kept;
+      });
+      pieces.push({ start: nextStart, end, status: range.status });
+      appliedRanges.push({ start: nextStart, end, status: range.status });
+    }
+    if (appliedRanges.length === 0) {
+      showToast('That time has already passed. Available, Leave, and Busy cannot be applied.', 'info');
+      return;
+    }
+
+    pieces.sort((a, b) => a.start - b.start);
+    const merged: Piece[] = [];
+    for (const item of pieces) {
+      const last = merged[merged.length - 1];
+      if (last && last.status === item.status && item.start <= last.end) last.end = Math.max(last.end, item.end);
+      else merged.push({ ...item });
+    }
+
+    setSavingEvaluatorDay(true);
+    try {
+      for (const slot of managed) {
+        await evaluatorsApi.deleteSlot(evaluator.id, slot.id);
+      }
+      for (const piece of merged) {
+        const slotType = piece.status === 'leave' ? 'leave' : piece.status === 'available' ? 'available' : 'unavailable';
+        const title = piece.status === 'leave' ? 'Leave' : piece.status === 'available' ? 'Available' : 'Busy';
+        await evaluatorsApi.addSlot(evaluator.id, {
+          title,
+          slotType,
+          start: zonedWallTimeToIso(target.date, toClock(piece.start), target.timezone),
+          end: zonedWallTimeToIso(target.date, toClock(piece.end), target.timezone),
+          timezone: target.timezone,
+          reason: `Grid range · ${title}`,
+        });
+      }
+      setSelectedEvaluatorId(evaluator.id);
+      setEvaluatorDayEdit(null);
+      await loadAll();
+      const summary = appliedRanges
+        .map((range) => `${toClock(range.start)}–${toClock(range.end)} ${range.status}`)
+        .join(', ');
+      showToast(
+        `${target.evaluatorName}: ${summary}. ${clippedPast ? 'Past time in the range stays Past. ' : ''}Slots still ahead are updated.`,
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update availability.', 'error');
+    } finally {
+      setSavingEvaluatorDay(false);
     }
   };
 
@@ -625,98 +762,227 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
     );
   }
 
+  const timezoneLabel = ALL_TIMEZONES.find((item) => item.iana === timezone)?.label || timezone;
+  const formatFilterDate = (value: string) => {
+    const [year, month, day] = value.split('-').map(Number);
+    if (!year || !month || !day) return value;
+    return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(year, month - 1, day));
+  };
+  const dateSummary = appliedFromDate || appliedToDate
+    ? `${appliedFromDate ? formatFilterDate(appliedFromDate) : 'Start'} – ${appliedToDate ? formatFilterDate(appliedToDate) : 'End'}`
+    : 'All dates';
+  const filterSummary = `${availabilityStatus} · ${timezoneLabel} · ${dateSummary}`;
+  const activeFilterCount = [
+    availabilityStatus !== 'Available',
+    timezone !== 'Asia/Kolkata',
+    Boolean(appliedFromDate || appliedToDate),
+  ].filter(Boolean).length;
+
   return (
     <PageTransition>
-      <Box
-        sx={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: isTechEvaluatorAdmin ? 'flex-start' : 'center',
-          justifyContent: 'space-between',
-          gap: 2,
-          mb: isTechEvaluatorAdmin ? 2 : 2.5,
-          ...(isTechEvaluatorAdmin
-            ? {
-                p: { xs: 1.75, md: 2 },
-                borderRadius: '14px',
-                border: '1px solid var(--color-border-subtle)',
-                background:
-                  'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
-                boxShadow: 'var(--color-glass-shadow)',
-              }
-            : {}),
-        }}
-      >
-        <Box sx={{ minWidth: 0 }}>
-          {isTechEvaluatorAdmin && (
-            <Typography
-              variant="overline"
+      <Box sx={isTechEvaluatorAdmin ? { height: 'calc(100dvh - 132px)', minHeight: 520, display: 'flex', flexDirection: 'column', minWidth: 0 } : undefined}>
+      {isTechEvaluatorAdmin ? (
+        <Box
+          sx={{
+            position: 'relative',
+            overflow: 'hidden',
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) auto' },
+            alignItems: 'center',
+            gap: 1.5,
+            mb: 1,
+            flexShrink: 0,
+            px: { xs: 1.5, md: 2 },
+            py: 1.25,
+            borderRadius: '22px',
+            border: '1px solid #E3ECF8',
+            backgroundColor: '#E7EEFE',
+            backgroundImage: 'linear-gradient(100deg, rgba(247,249,255,0.88) 0%, rgba(231,238,254,0.42) 58%, rgba(197,214,252,0.28) 100%), var(--color-bg-app-mesh)',
+            backgroundRepeat: 'no-repeat',
+            backgroundSize: 'cover',
+            backgroundPosition: 'right center',
+            boxShadow: '0 10px 30px rgba(37, 99, 235, 0.06)',
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75, minWidth: 0, position: 'relative', zIndex: 1 }}>
+            <Box
               sx={{
-                color: 'var(--color-success-text)',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                fontSize: '0.68rem',
+                width: 36,
+                height: 36,
+                flex: '0 0 auto',
+                borderRadius: '12px',
+                display: 'grid',
+                placeItems: 'center',
+                color: '#4068F0',
+                backgroundColor: '#E8EEFF',
+                boxShadow: 'inset 0 0 0 1px rgba(37, 99, 235, 0.08)',
               }}
             >
-              Availability Management
-            </Typography>
-          )}
-          <Typography
-            variant="h4"
+              <CalendarMonthOutlinedIcon sx={{ fontSize: 20 }} />
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography sx={{ fontWeight: 800, fontSize: '1.15rem', letterSpacing: '-0.03em', lineHeight: 1.2, color: '#0F172A' }}>
+                Evaluator Availability Management
+              </Typography>
+            </Box>
+          </Box>
+          <Button
+            variant="contained"
+            startIcon={<PersonAddAlt1OutlinedIcon />}
+            endIcon={<ArrowForwardRoundedIcon sx={{ fontSize: 18 }} />}
+            onClick={() => setAssignCandidateOpen(true)}
             sx={{
-              fontWeight: isTechEvaluatorAdmin ? 800 : 700,
-              fontSize: { xs: '1.35rem', md: isTechEvaluatorAdmin ? '1.65rem' : '1.7rem' },
-              letterSpacing: isTechEvaluatorAdmin ? '-0.025em' : undefined,
-              lineHeight: 1.2,
+              position: 'relative',
+              zIndex: 1,
+              textTransform: 'none',
+              fontWeight: 700,
+              height: 36,
+              borderRadius: '999px',
+              px: 1.75,
+              py: 0,
+              boxShadow: '0 8px 18px rgba(37, 99, 235, 0.28)',
+              background: 'linear-gradient(180deg, #5C82FF 0%, #4068F0 100%)',
             }}
           >
+            Assign Candidate
+          </Button>
+        </Box>
+      ) : (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
+          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
             {isAdmin ? 'Evaluator Availability Management' : 'My Availability & Working Hours'}
           </Typography>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setSlotModalOpen(true)} disabled={!activeEvaluator}>
+            Add Slot / Leave / Block
+          </Button>
         </Box>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
-          {isTechEvaluatorAdmin && (
-            <Button
-              size="small"
-              variant="contained"
-              startIcon={<HowToRegOutlinedIcon />}
-              onClick={() => setAssignCandidateOpen(true)}
-              sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', boxShadow: 'none' }}
-            >
-              Assign Candidate
-            </Button>
-          )}
-          {!isTechEvaluatorAdmin && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setSlotModalOpen(true)} disabled={!activeEvaluator}>
-              Add Slot / Leave / Block
-            </Button>
-          )}
-        </Box>
-      </Box>
+      )}
 
       {/* Controls Strip */}
       <Paper
+        elevation={0}
         sx={{
-          p: isTechEvaluatorAdmin ? { xs: 1.5, md: 1.75 } : 2,
-          mb: isTechEvaluatorAdmin ? 2 : 2.5,
-          border: isTechEvaluatorAdmin ? '1px solid var(--color-border-subtle)' : '1px solid var(--color-border)',
-          borderRadius: isTechEvaluatorAdmin ? '16px' : '10px',
-          boxShadow: isTechEvaluatorAdmin ? 'var(--color-glass-shadow)' : undefined,
-          background: isTechEvaluatorAdmin ? 'var(--color-bg-card)' : undefined,
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: isTechEvaluatorAdmin ? 1.5 : 2,
-          alignItems: 'center',
+          p: isTechEvaluatorAdmin ? 0 : 2,
+          mb: isTechEvaluatorAdmin ? 1 : 2.5,
+          flexShrink: 0,
+          border: isTechEvaluatorAdmin ? '1px solid #E6EDF5' : '1px solid var(--color-border)',
+          borderRadius: isTechEvaluatorAdmin ? '14px' : '10px',
+          boxShadow: isTechEvaluatorAdmin ? '0 8px 24px rgba(15, 23, 42, 0.04)' : undefined,
+          background: isTechEvaluatorAdmin ? '#fff' : undefined,
+          overflow: 'hidden',
           ...(isTechEvaluatorAdmin
             ? {
+                background: 'linear-gradient(180deg, #FFFFFF 0%, #FBFCFE 100%)',
                 '& .MuiOutlinedInput-root': {
+                  height: 42,
+                  borderRadius: '12px',
+                  backgroundColor: '#F8FAFC',
+                  transition: 'background-color 140ms ease, box-shadow 140ms ease',
+                },
+                '& .MuiOutlinedInput-input': { fontWeight: 600 },
+                '& .MuiOutlinedInput-notchedOutline': { borderColor: '#E6EDF5' },
+                '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#CBD5E1' },
+                '& .MuiOutlinedInput-root.Mui-focused': {
+                  backgroundColor: '#fff',
+                  boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.12)',
+                },
+                '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                  borderColor: '#4068F0',
+                  borderWidth: '1.5px',
+                },
+                '& input[type="date"]::-webkit-calendar-picker-indicator': { opacity: 0.45, cursor: 'pointer' },
+                '& .MuiButton-contained': {
+                  height: 42,
+                  borderRadius: '12px',
+                  textTransform: 'none',
+                  fontWeight: 700,
+                  px: 2,
+                  boxShadow: '0 8px 16px rgba(37, 99, 235, 0.22)',
+                  background: 'linear-gradient(180deg, #5C82FF 0%, #4068F0 100%)',
+                },
+                '& .MuiButton-text': {
+                  height: 42,
+                  borderRadius: '12px',
+                  textTransform: 'none',
+                  fontWeight: 700,
+                  color: '#475569',
+                  border: '1px solid #E6EDF5',
+                  backgroundColor: '#fff',
+                  px: 1.75,
+                  '&.Mui-disabled': { color: '#CBD5E1', borderColor: '#F1F5F9' },
+                  '&:hover': { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+                },
+                '& .MuiIconButton-root': {
+                  width: 32,
+                  height: 32,
+                  mb: '5px',
                   borderRadius: '10px',
-                  backgroundColor: 'var(--color-bg-subtle)',
+                  color: '#64748B',
+                  border: '1px solid #E6EDF5',
+                  backgroundColor: '#fff',
+                  '&.Mui-disabled': { color: '#CBD5E1', borderColor: '#F1F5F9', backgroundColor: '#fff' },
+                  '&:hover': { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
                 },
               }
             : {}),
         }}
       >
-        {isAdmin && (
+        {isTechEvaluatorAdmin && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.25, minHeight: 44 }}>
+            <Button
+              size="small"
+              aria-expanded={filtersOpen}
+              aria-controls="availability-filters"
+              startIcon={<FilterAltOutlinedIcon sx={{ fontSize: 16 }} />}
+              onClick={() => setFiltersOpen((open) => !open)}
+              sx={{
+                height: 32,
+                px: 1.25,
+                borderRadius: '8px',
+                textTransform: 'none',
+                fontWeight: 700,
+                color: filtersOpen ? '#fff' : '#1E3A8A',
+                background: filtersOpen ? 'linear-gradient(180deg, #5C82FF 0%, #4068F0 100%)' : '#EEF2FF',
+                boxShadow: 'none',
+                '&:hover': { background: filtersOpen ? 'linear-gradient(180deg, #4068F0 0%, #2E4FD6 100%)' : '#E3EDFF', boxShadow: 'none' },
+              }}
+            >
+              Filters
+            </Button>
+            <Box
+              sx={{
+                minWidth: 22,
+                height: 22,
+                px: 0.6,
+                borderRadius: 999,
+                display: 'grid',
+                placeItems: 'center',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                color: activeFilterCount ? '#fff' : '#475569',
+                backgroundColor: activeFilterCount ? '#4068F0' : '#E8EEF6',
+              }}
+            >
+              {activeFilterCount}
+            </Box>
+            <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: '0.8rem', fontWeight: 600, color: '#475569' }}>
+              {filterSummary}
+            </Typography>
+          </Box>
+        )}
+        <Collapse in={!isTechEvaluatorAdmin || filtersOpen} timeout={180} id="availability-filters">
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: isTechEvaluatorAdmin ? 1.25 : 2,
+            alignItems: isTechEvaluatorAdmin ? 'flex-end' : 'center',
+            p: isTechEvaluatorAdmin ? 1.25 : 0,
+            pt: isTechEvaluatorAdmin ? 0.5 : 0,
+            borderTop: isTechEvaluatorAdmin ? '1px solid #EEF2F6' : 'none',
+          }}
+        >
+        {isAdmin && !isTechEvaluatorAdmin && (
           <TextField
             select
             size="small"
@@ -733,38 +999,74 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           </TextField>
         )}
 
-        <TextField
-          select
-          size="small"
-          label="Availability Status"
-          value={availabilityStatus}
-          onChange={(e) => setAvailabilityStatus(e.target.value as EvaluatorAvailabilityStatus)}
-          sx={{ minWidth: 180 }}
-        >
-          <MenuItem value="Available">Available</MenuItem>
-          <MenuItem value="Unavailable">Unavailable</MenuItem>
-          <MenuItem value="Busy">Busy</MenuItem>
-        </TextField>
+        <Box sx={isTechEvaluatorAdmin ? { display: 'flex', flexDirection: 'column', flex: '1 1 190px', minWidth: 190 } : undefined}>
+          {isTechEvaluatorAdmin && (
+            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8', mb: 0.6 }}>
+              Availability Status
+            </Typography>
+          )}
+          <TextField
+            select
+            size="small"
+            label={isTechEvaluatorAdmin ? undefined : 'Availability Status'}
+            hiddenLabel={isTechEvaluatorAdmin}
+            value={availabilityStatus}
+            onChange={(e) => setAvailabilityStatus(e.target.value as EvaluatorAvailabilityStatus)}
+            sx={{ minWidth: isTechEvaluatorAdmin ? 0 : 180, width: isTechEvaluatorAdmin ? '100%' : undefined }}
+            slotProps={isTechEvaluatorAdmin ? {
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <Box sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: availabilityStatus === 'Busy' ? '#E11D48' : availabilityStatus === 'Unavailable' ? '#94A3B8' : '#22C55E', boxShadow: availabilityStatus === 'Busy' ? '0 0 0 3px rgba(225, 29, 72, 0.15)' : availabilityStatus === 'Unavailable' ? '0 0 0 3px rgba(148, 163, 184, 0.2)' : '0 0 0 3px rgba(34, 197, 94, 0.16)' }} />
+                  </InputAdornment>
+                ),
+              },
+            } : undefined}
+          >
+            <MenuItem value="Available">Available</MenuItem>
+            <MenuItem value="Unavailable">Unavailable</MenuItem>
+            <MenuItem value="Busy">Busy</MenuItem>
+          </TextField>
+        </Box>
 
-        <TextField
-          select
-          size="small"
-          label="Time Zone"
-          value={timezone}
-          onChange={(e) => setTimezone(e.target.value)}
-          sx={{ minWidth: 230 }}
-        >
+        <Box sx={isTechEvaluatorAdmin ? { display: 'flex', flexDirection: 'column', flex: '1.3 1 240px', minWidth: 220 } : undefined}>
+          {isTechEvaluatorAdmin && (
+            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8', mb: 0.6 }}>
+              Time Zone
+            </Typography>
+          )}
+          <TextField
+            select
+            size="small"
+            label={isTechEvaluatorAdmin ? undefined : 'Time Zone'}
+            hiddenLabel={isTechEvaluatorAdmin}
+            value={timezone}
+            onChange={(e) => setTimezone(e.target.value)}
+            sx={{ minWidth: isTechEvaluatorAdmin ? 0 : 230, width: isTechEvaluatorAdmin ? '100%' : undefined }}
+            slotProps={isTechEvaluatorAdmin ? {
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <PublicOutlinedIcon sx={{ fontSize: 18, color: '#64748B' }} />
+                  </InputAdornment>
+                ),
+              },
+            } : undefined}
+          >
           {ALL_TIMEZONES.map((tz) => (
             <MenuItem key={tz.iana} value={tz.iana}>
               {tz.label}
             </MenuItem>
           ))}
-        </TextField>
+          </TextField>
+        </Box>
 
         <DateRangeFilter
-          label="Availability / Blocked Slot Date"
+          appearance={isTechEvaluatorAdmin ? 'soft' : 'default'}
+          label={isTechEvaluatorAdmin ? '' : 'Availability / Blocked Slot Date'}
           autoApply={isTechEvaluatorAdmin}
-          hideActionButtons={isTechEvaluatorAdmin}
+          clearIcon={isTechEvaluatorAdmin ? <FilterAltOffOutlinedIcon sx={{ fontSize: 18 }} /> : undefined}
+          clearTooltip="Clear filter"
           appliedFrom={appliedFromDate}
           appliedTo={appliedToDate}
           onApply={(from, to) => {
@@ -782,72 +1084,31 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             Save Working Schedule
           </Button>
         )}
+        </Box>
+        </Collapse>
       </Paper>
 
       {availabilityStatus === 'Unavailable' && (
-        <Alert severity="warning" sx={{ mb: isTechEvaluatorAdmin ? 2 : 2.5, borderRadius: isTechEvaluatorAdmin ? '10px' : '8px' }}>
+        <Alert severity="warning" sx={{ mb: isTechEvaluatorAdmin ? 1 : 2.5, flexShrink: 0, borderRadius: isTechEvaluatorAdmin ? '10px' : '8px' }}>
           This evaluator is marked <strong>Unavailable</strong> and will be automatically excluded from intelligent evaluator recommendations until marked Available.
         </Alert>
       )}
 
       {/* Same evaluator hour-slot grid recruiters use — same list APIs / live evaluator state */}
       {isAdmin && (
-        <Box
-          sx={{
-            mb: isTechEvaluatorAdmin ? 2 : 3,
-            ...(isTechEvaluatorAdmin
-              ? {
-                  '& > .MuiPaper-root, & > .MuiBox-root > .MuiPaper-root': {
-                    border: '1px solid var(--color-border-subtle)',
-                    borderRadius: '16px',
-                    boxShadow: 'var(--color-glass-shadow)',
-                  },
-                }
-              : {}),
-          }}
-        >
+          <Box sx={{ mb: isTechEvaluatorAdmin ? 0 : 3, flex: isTechEvaluatorAdmin ? 1 : undefined, minHeight: isTechEvaluatorAdmin ? 0 : undefined, display: isTechEvaluatorAdmin ? 'flex' : undefined }}>
           <RecruiterAvailabilityGrid
             evaluators={evaluators}
             interviews={interviews}
             shifts={shiftMaster}
             fromDate={appliedFromDate}
             toDate={appliedToDate}
-            slotIntervalMins={isTechEvaluatorAdmin ? slotIntervalMins : 60}
             includeSunday={isTechEvaluatorAdmin}
             protectPastSlots={isTechEvaluatorAdmin}
+            referenceTimezone={timezone}
             allowBreakOverrideSelect={isTechEvaluatorAdmin}
             preferProfileSchedule={isTechEvaluatorAdmin}
             enableSlotStatusEdit={isTechEvaluatorAdmin}
-            toolbarExtras={
-              isTechEvaluatorAdmin ? (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', mr: 0.5 }}>
-                  <TextField
-                    select
-                    size="small"
-                    label="Interval"
-                    value={slotIntervalMins}
-                    onChange={(event) => setSlotIntervalMins(Number(event.target.value))}
-                    sx={{ minWidth: 110 }}
-                  >
-                    {[30, 45, 60, 90].map((mins) => (
-                      <MenuItem key={mins} value={mins}>{mins}m</MenuItem>
-                    ))}
-                  </TextField>
-                  <TextField
-                    select
-                    size="small"
-                    label="Duration"
-                    value={interviewDurationMins}
-                    onChange={(event) => setInterviewDurationMins(Number(event.target.value))}
-                    sx={{ minWidth: 120 }}
-                  >
-                    {[30, 45, 60, 90].map((mins) => (
-                      <MenuItem key={mins} value={mins}>{mins}m</MenuItem>
-                    ))}
-                  </TextField>
-                </Box>
-              ) : undefined
-            }
             onEditSlot={
               isTechEvaluatorAdmin
                 ? (selection, anchorEl) => {
@@ -856,6 +1117,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                   }
                 : undefined
             }
+            onEditEvaluatorDay={isTechEvaluatorAdmin ? setEvaluatorDayEdit : undefined}
             onSelectAvailableSlot={(selectedAvailability) => {
               setSelectedEvaluatorId(selectedAvailability.evaluatorId);
               if (isTechEvaluatorAdmin) {
@@ -863,12 +1125,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                   showToast('Past time slots cannot be edited.', 'info');
                   return;
                 }
-                setAssignSlot({
-                  ...selectedAvailability,
-                  endIso: new Date(
-                    Date.parse(selectedAvailability.startIso) + interviewDurationMins * 60_000
-                  ).toISOString(),
-                });
+                setAssignSlot(selectedAvailability);
                 return;
               }
               showToast(
@@ -913,6 +1170,18 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             onAssigned={async () => {
               setAssignSlot(null);
               await loadAll();
+            }}
+          />
+
+          <TeAdminEvaluatorAvailabilityDialog
+            target={evaluatorDayEdit}
+            referenceTimezone={timezone}
+            saving={savingEvaluatorDay}
+            onClose={() => {
+              if (!savingEvaluatorDay) setEvaluatorDayEdit(null);
+            }}
+            onSave={(payload) => {
+              void handleSaveEvaluatorDay(payload);
             }}
           />
 
@@ -1319,6 +1588,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
         </form>
       </Dialog>
       )}
+      </Box>
     </PageTransition>
   );
 };

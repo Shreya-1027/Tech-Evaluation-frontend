@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, IconButton, TextField, Tooltip, Typography } from '@mui/material';
+import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
+import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
 
 interface DateRangeFilterProps {
   appliedFrom?: string;
@@ -14,6 +16,7 @@ interface DateRangeFilterProps {
   hideActionButtons?: boolean;
   clearIcon?: React.ReactNode;
   clearTooltip?: string;
+  appearance?: 'default' | 'soft';
   onApply: (from: string, to: string) => void;
   onClear: () => void;
 }
@@ -26,6 +29,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   hideActionButtons = false,
   clearIcon,
   clearTooltip = 'Clear filter',
+  appearance = 'default',
   onApply,
   onClear,
 }) => {
@@ -61,56 +65,62 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
     onClear();
   };
 
-  return (
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-      {label && (
-        <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
-          {label}
+  const soft = appearance === 'soft';
+  const dateField = (fieldLabel: string, value: string, onChange: (value: string) => void) => (
+    <Box key={fieldLabel} sx={{ display: 'flex', flexDirection: 'column', minWidth: soft ? 168 : 145, flex: soft ? '1 1 168px' : undefined }}>
+      {soft && (
+        <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8', mb: 0.6 }}>
+          {fieldLabel}
         </Typography>
       )}
       <TextField
         size="small"
         type="date"
-        label="From Date"
-        value={from}
-        onChange={(e) => {
-          const nextFrom = e.target.value;
-          setFrom(nextFrom);
-          if (instantApply) validateAndSync(nextFrom, to, true);
-        }}
+        label={soft ? undefined : fieldLabel}
+        hiddenLabel={soft}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
         slotProps={{ inputLabel: { shrink: true } }}
-        sx={{ minWidth: 145 }}
+        sx={{ minWidth: soft ? 0 : 145, width: soft ? '100%' : undefined }}
       />
-      <TextField
-        size="small"
-        type="date"
-        label="To Date"
-        value={to}
-        onChange={(e) => {
-          const nextTo = e.target.value;
-          setTo(nextTo);
-          if (instantApply) validateAndSync(from, nextTo, true);
-        }}
-        slotProps={{ inputLabel: { shrink: true } }}
-        sx={{ minWidth: 145 }}
-      />
+    </Box>
+  );
+
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: soft ? 'flex-end' : 'center', gap: soft ? 1.25 : 1, flex: soft ? '1 1 420px' : undefined }}>
+      {!soft && label && (
+        <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
+          {label}
+        </Typography>
+      )}
+      {dateField('From Date', from, (nextFrom) => {
+        setFrom(nextFrom);
+        if (instantApply) validateAndSync(nextFrom, to, true);
+      })}
+      {dateField('To Date', to, (nextTo) => {
+        setTo(nextTo);
+        if (instantApply) validateAndSync(from, nextTo, true);
+      })}
       {!instantApply && (
-        <Button size="small" variant="contained" onClick={apply}>
+        <Button size="small" variant="contained" startIcon={soft ? <FilterAltOutlinedIcon sx={{ fontSize: 16 }} /> : undefined} onClick={apply}>
           Apply Filter
         </Button>
       )}
-      {!hideActionButtons &&
-        (clearIcon ? (
+      {!hideActionButtons && (
+        clearIcon ? (
           <Tooltip title={clearTooltip}>
-            <IconButton size="small" aria-label={clearTooltip} onClick={clear}>
-              {clearIcon}
-            </IconButton>
+            <span>
+              <IconButton size="small" aria-label={clearTooltip} onClick={clear} disabled={!from && !to}>
+                {clearIcon}
+              </IconButton>
+            </span>
           </Tooltip>
         ) : (
-          <Button size="small" variant={instantApply ? 'outlined' : 'text'} onClick={clear} disabled={!from && !to}>
+          <Button size="small" variant={instantApply ? 'outlined' : 'text'} startIcon={soft ? <RestartAltRoundedIcon sx={{ fontSize: 16 }} /> : undefined} onClick={clear} disabled={!from && !to}>
             Clear Filter
           </Button>
-        ))}
+        )
+      )}
       {error && (
         <Alert severity="error" sx={{ py: 0, width: '100%' }}>
           {error}

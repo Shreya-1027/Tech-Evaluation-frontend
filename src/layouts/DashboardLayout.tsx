@@ -272,15 +272,18 @@ export const DashboardLayout: React.FC = () => {
     <Box
       sx={{
         height: '100%',
-        background: tokens.sidebarGloss,
         backgroundColor: tokens.sidebarBg,
+        backgroundImage: tokens.sidebarGloss,
+        backgroundRepeat: 'no-repeat',
+        backgroundSize: '100% 100%',
+        backgroundPosition: 'center bottom',
         color: tokens.sidebarText,
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
         border: `1px solid ${tokens.sidebarBorder}`,
         borderRadius: isMobile ? '0 20px 20px 0' : '20px',
-        boxShadow: `0 10px 26px rgba(60, 25, 44, 0.18), inset 0 1px 0 ${tokens.sidebarBorder}`,
+        boxShadow: `0 10px 26px rgba(12, 22, 58, 0.28), inset 0 1px 0 ${tokens.sidebarBorder}`,
         backdropFilter: 'blur(20px) saturate(140%)',
         WebkitBackdropFilter: 'blur(20px) saturate(140%)',
       }}
@@ -429,12 +432,29 @@ export const DashboardLayout: React.FC = () => {
                 isolation: 'isolate',
                 color: isActive ? tokens.sidebarActiveText : tokens.sidebarText,
                 position: 'relative',
+                '&::after': {
+                  content: '""',
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: 'inherit',
+                  backgroundColor: 'rgba(150, 186, 255, 0.34)',
+                  opacity: 0,
+                  zIndex: 0,
+                  pointerEvents: 'none',
+                  transition: 'opacity 140ms ease',
+                },
                 '&:hover': {
-                  backgroundColor: collapsed ? 'rgba(255,255,255,0.22)' : isActive ? 'transparent' : tokens.sidebarHover,
-                  color: tokens.sidebarActiveText,
+                  color: '#FFFFFF',
+                },
+                '&:hover::after': {
+                  opacity: 1,
                 },
                 '&:hover .MuiListItemIcon-root': {
-                  color: tokens.sidebarActiveText,
+                  color: '#FFFFFF',
+                },
+                '& .MuiListItemIcon-root, & .MuiListItemText-root, & > .MuiSvgIcon-root': {
+                  position: 'relative',
+                  zIndex: 1,
                 },
                 transition: 'color 140ms ease, background-color 140ms ease, border-color 140ms ease',
               }}
@@ -571,10 +591,10 @@ export const DashboardLayout: React.FC = () => {
         >
           {(!collapsed || isMobile) && (
             <Box sx={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
-              <Typography variant="body2" sx={{ color: tokens.sidebarText, fontWeight: 700, lineHeight: 1.25 }} noWrap>
+              <Typography variant="body2" sx={{ color: tokens.textPrimary, fontWeight: 700, lineHeight: 1.25 }} noWrap>
                 {currentUser.name}
               </Typography>
-              <Typography variant="caption" sx={{ color: tokens.sidebarMuted, display: 'block', lineHeight: 1.25 }} noWrap>
+              <Typography variant="caption" sx={{ color: tokens.textSecondary, display: 'block', lineHeight: 1.25 }} noWrap>
                 {ROLE_LABELS[currentUser.role]}
               </Typography>
             </Box>
@@ -593,9 +613,9 @@ export const DashboardLayout: React.FC = () => {
                 flexShrink: 0,
                 p: 0,
                 borderRadius: '10px',
-                color: tokens.sidebarMuted,
-                border: `1px solid ${tokens.sidebarBorder}`,
-                backgroundColor: tokens.sidebarHover,
+                color: tokens.textPrimary,
+                border: `1px solid ${tokens.border}`,
+                backgroundColor: 'rgba(255, 255, 255, 0.55)',
                 '&:hover': { color: '#FFFFFF', backgroundColor: 'var(--color-error)' },
               }}
             >
@@ -614,6 +634,9 @@ export const DashboardLayout: React.FC = () => {
         minHeight: '100vh',
         backgroundColor: 'var(--color-bg-app)',
         backgroundImage: 'var(--color-bg-app-mesh)',
+        backgroundRepeat: 'no-repeat',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
         backgroundAttachment: 'fixed',
       }}
     >
@@ -677,13 +700,13 @@ export const DashboardLayout: React.FC = () => {
             minWidth: 0,
             display: 'flex',
             flexDirection: 'column',
-            backgroundColor: 'var(--color-bg-card)',
-            backdropFilter: 'blur(18px) saturate(145%)',
-            WebkitBackdropFilter: 'blur(18px) saturate(145%)',
-            border: { xs: 'none', sm: '1px solid var(--color-glass-border)' },
+            backgroundColor: 'transparent',
+            backdropFilter: 'none',
+            WebkitBackdropFilter: 'none',
+            border: 'none',
             borderRadius: { xs: 0, sm: '22px' },
             overflow: 'hidden',
-            boxShadow: 'var(--color-glass-shadow)',
+            boxShadow: 'none',
           }}
         >
         {/* Fixed Frosted Glass Top Navigation Bar */}
@@ -709,8 +732,8 @@ export const DashboardLayout: React.FC = () => {
             gap: { xs: .5, sm: 2 },
             transition: 'background-color 180ms ease, box-shadow 180ms ease',
             '&:hover': {
-              backgroundColor: 'var(--color-primary-soft-bg)',
-              boxShadow: '0 14px 34px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.35)',
+              backgroundColor: '#FFFFFF',
+              boxShadow: '0 12px 28px rgba(28, 44, 98, 0.08)',
             },
           }}
         >

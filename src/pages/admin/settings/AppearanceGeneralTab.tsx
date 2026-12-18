@@ -195,14 +195,18 @@ export const AppearanceGeneralTab: React.FC<AppearanceGeneralTabProps> = ({ them
                     overflow: 'hidden',
                     display: 'flex',
                     border: `1px solid ${pTokens.border}`,
-                    background: pTokens.appMeshBg,
+                    background: `linear-gradient(180deg, ${p.swatches[0]} 0%, ${p.swatches[1]} 58%, ${p.swatches[2]} 100%)`,
                   }}
                 >
                   <Box
                     sx={{
                       width: 22,
                       height: '100%',
-                      background: pTokens.sidebarGloss,
+                      backgroundColor: pTokens.sidebarBg,
+                      backgroundImage: pTokens.sidebarGloss,
+                      backgroundRepeat: 'no-repeat',
+                      backgroundSize: '100% 100%',
+                      backgroundPosition: 'center bottom',
                       borderRight: `1px solid ${pTokens.sidebarBorder}`,
                       p: 0.5,
                       display: 'flex',

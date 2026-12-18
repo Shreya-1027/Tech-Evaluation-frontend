@@ -3,19 +3,31 @@ import {
   Box,
   Button,
   Chip,
+  IconButton,
   Paper,
+  Popover,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
+import AccessTimeOutlinedIcon from '@mui/icons-material/AccessTimeOutlined';
 import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
 import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
+import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined';
+import CloseIcon from '@mui/icons-material/Close';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
+import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
+import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
+import SaveIcon from '@mui/icons-material/Save';
 import { useAppTheme } from '../../context/ThemeContext';
 import { EvaluatorProfileDto, InterviewDto, ShiftDayName, ShiftMasterRecord } from '../../types';
 
@@ -46,8 +58,10 @@ interface Props {
   slotIntervalMins?: number;
   /** Include Sunday columns in week view. */
   includeSunday?: boolean;
-  /** Disable selection and mute slots whose start is already in the past (evaluator TZ). */
+  /** Disable selection and mute slots whose start is already in the past. */
   protectPastSlots?: boolean;
+  /** Clock used to decide Past for every column. Falls back to each evaluator timezone. */
+  referenceTimezone?: string;
   /** Allow clicking Break cells (TE Admin may override with confirmation). */
   allowBreakOverrideSelect?: boolean;
   /** Prefer each evaluator's weeklyAvailability / breakTimes over Shift Master hours. */
@@ -57,7 +71,16 @@ interface Props {
   toolbarExtras?: React.ReactNode;
   onSelectAvailableSlot?: (slot: AvailabilityGridSelection) => void;
   onEditSlot?: (slot: AvailabilityGridSelection, anchorEl: HTMLElement) => void;
+  onEditEvaluatorDay?: (target: EvaluatorDayEditTarget) => void;
 }
+export type EvaluatorDayEditTarget = {
+  evaluatorId: string;
+  evaluatorName: string;
+  date: string;
+  timezone: string;
+  defaultStart: string;
+  defaultEnd: string;
+};
 interface SlotRow { start: number; end: number; key: string }
 interface ShiftDay { start: string; end: string; timezone: string; enabled: boolean; breaks: Array<{ name: string; start: string; end: string }> }
 
@@ -67,6 +90,8 @@ const dateAtNoon = (key: string) => new Date(`${key}T12:00:00`);
 const addDays = (key: string, count: number) => { const date = dateAtNoon(key); date.setDate(date.getDate() + count); return dateKey(date); };
 const minutesOf = (time: string) => { const [hours, minutes] = (time || '00:00').split(':').map(Number); return hours * 60 + minutes; };
 const timeOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+const formatSlotRange = (start: number, end: number) =>
+  `${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, 0, 1, Math.floor(start / 60), start % 60)))} – ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, 0, 1, Math.floor(end / 60), end % 60)))}`;
 const overlap = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
 
 function datePartsInZone(value: string, timezone: string) {
@@ -149,6 +174,34 @@ function makeSlots(shift: ShiftDay, intervalMins = 60): SlotRow[] {
   return slots;
 }
 
+const POLISHED_PILL: Partial<Record<AvailabilityState, { bg: string; color: string; ring: string; shadow?: string }>> = {
+  Available: { bg: 'linear-gradient(180deg, #F7FDF9 0%, #E6F8ED 100%)', color: '#128A42', ring: 'rgba(18, 138, 66, 0.16)', shadow: '0 8px 16px rgba(18, 138, 66, 0.08)' },
+  Busy: { bg: 'linear-gradient(180deg, #FFF8F8 0%, #FDECEC 100%)', color: '#E11D48', ring: 'rgba(225, 29, 72, 0.16)', shadow: '0 8px 16px rgba(225, 29, 72, 0.06)' },
+  Leave: { bg: 'linear-gradient(180deg, #F9F6FF 0%, #EFE7FF 100%)', color: '#6D28D9', ring: 'rgba(109, 40, 217, 0.16)', shadow: '0 8px 16px rgba(109, 40, 217, 0.08)' },
+  Past: { bg: 'linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%)', color: '#8B97A8', ring: 'rgba(148, 163, 184, 0.32)' },
+  Completed: { bg: 'linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%)', color: '#8B97A8', ring: 'rgba(148, 163, 184, 0.32)' },
+  'Not Applicable': { bg: '#F8FAFC', color: '#94A3B8', ring: 'rgba(148, 163, 184, 0.2)' },
+  Break: { bg: 'linear-gradient(180deg, #FFFBF3 0%, #FEF3D7 100%)', color: '#B45309', ring: 'rgba(180, 83, 9, 0.16)' },
+  Blocked: { bg: 'linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%)', color: '#64748B', ring: 'rgba(148, 163, 184, 0.28)' },
+};
+
+const polishedTooltipSlot = {
+  tooltip: {
+    sx: {
+      bgcolor: '#111827',
+      color: '#F8FAFC',
+      borderRadius: '10px',
+      fontSize: '0.75rem',
+      fontWeight: 600,
+      letterSpacing: '0.01em',
+      px: 1.25,
+      py: 0.7,
+      boxShadow: '0 12px 28px rgba(15, 23, 42, 0.22)',
+    },
+  },
+  arrow: { sx: { color: '#111827' } },
+};
+
 const STATUS_STYLE: Record<AvailabilityState, { bg: string; color: string; border: string }> = {
   Available: { bg: 'var(--color-success-soft)', color: 'var(--color-success-text)', border: 'var(--color-success-border)' },
   Busy: { bg: 'var(--color-error-soft)', color: 'var(--color-error-text)', border: 'var(--color-error-border)' },
@@ -170,17 +223,29 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
   slotIntervalMins = 60,
   includeSunday = false,
   protectPastSlots = false,
+  referenceTimezone,
   allowBreakOverrideSelect = false,
   preferProfileSchedule = false,
   enableSlotStatusEdit = false,
   toolbarExtras,
   onSelectAvailableSlot,
   onEditSlot,
+  onEditEvaluatorDay,
 }) => {
   const { tokens } = useAppTheme();
   const [view, setView] = useState<ViewMode>('day');
   const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()));
   const [displayMonth, setDisplayMonth] = useState(() => new Date());
+  const [rowTimeOverrides, setRowTimeOverrides] = useState<Record<string, { start: number; end: number }>>({});
+  const [timeEditor, setTimeEditor] = useState<{
+    anchorEl: HTMLElement;
+    overrideKey: string;
+    label: string;
+    start: string;
+    end: string;
+  } | null>(null);
+  const [timeEditError, setTimeEditError] = useState('');
+  const polished = enableSlotStatusEdit;
   const dateAllowed = (key: string) => (!fromDate || key >= fromDate) && (!toDate || key <= toDate);
   useEffect(() => {
     if (fromDate && selectedDate < fromDate) {
@@ -225,9 +290,11 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
     const slotEnd = slot.end;
     const slotStartUtc = zonedTimeToUtc(key, timeOf(slotStart), zone);
     const slotEndUtc = zonedTimeToUtc(key, timeOf(slotEnd), zone);
-    const isPast = protectPastSlots && slotStartUtc < Date.now();
+    const pastZone = protectPastSlots && referenceTimezone ? referenceTimezone : zone;
+    const isPast = protectPastSlots && zonedTimeToUtc(key, timeOf(slotStart), pastZone) < Date.now();
 
-    if (!shift.enabled || slotStart < minutesOf(shift.start) || slotEnd > minutesOf(shift.end)) {
+    const outsideShift = !shift.enabled || slotStart < minutesOf(shift.start) || slotEnd > minutesOf(shift.end);
+    if (outsideShift && !enableSlotStatusEdit) {
       return {
         state: isPast ? 'Past' : 'Not Applicable',
         detail: isPast ? 'Past time slots cannot be edited.' : 'Outside the assigned working schedule.',
@@ -283,7 +350,16 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
     }
     const fullyInsideOpenWindow = coveredUntil >= slotEndUtc;
 
-    const leave = availability.find((item) => ['leave', 'holiday'].includes(item.slotType) && slotMatches(item));
+    const coversCell = (item: EvaluatorProfileDto['slots'][number]) => {
+      if (!(item.reason || '').startsWith('Grid range')) return slotMatches(item);
+      const itemZone = item.timezone || zone;
+      const start = datePartsInZone(item.start, itemZone);
+      const end = datePartsInZone(item.end, itemZone);
+      if (start.date !== key) return false;
+      return slotStart >= start.minute && slotStart < end.minute;
+    };
+
+    const leave = availability.find((item) => ['leave', 'holiday'].includes(item.slotType) && coversCell(item));
     if (leave) {
       return {
         state: 'Leave',
@@ -293,11 +369,13 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
       };
     }
 
-    const breakOverride = availability.find((item) => {
-      if (item.slotType !== 'unavailable' || !slotMatches(item)) return false;
-      const label = `${item.title || ''} ${item.reason || ''}`.toLowerCase();
-      return label.includes('break');
-    });
+    const breakOverride = !enableSlotStatusEdit
+      ? availability.find((item) => {
+          if (item.slotType !== 'unavailable' || !slotMatches(item)) return false;
+          const label = `${item.title || ''} ${item.reason || ''}`.toLowerCase();
+          return label.includes('break');
+        })
+      : undefined;
     if (breakOverride) {
       return {
         state: 'Break',
@@ -308,28 +386,30 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
     }
 
     const availableOverride = availability.find(
-      (item) => item.slotType === 'available' && item.recurring !== 'weekly' && slotMatches(item)
+      (item) => item.slotType === 'available' && item.recurring !== 'weekly' && coversCell(item)
     );
 
-    const breakMatch = shift.breaks.find((item) => overlap(slotStart, slotEnd, minutesOf(item.start), minutesOf(item.end)));
-    if (breakMatch && !availableOverride) {
+    const blocked = availability.find((item) => {
+      if (item.slotType !== 'unavailable' || !coversCell(item)) return false;
+      const label = `${item.title || ''} ${item.reason || ''}`.toLowerCase();
+      return !label.includes('break');
+    });
+    if (blocked && !availableOverride) {
       return {
-        state: 'Break',
-        detail: `${breakMatch.name}: ${breakMatch.start}–${breakMatch.end} (${zone}).`,
+        state: 'Busy',
+        detail: `${blocked.title || 'Busy'}${blocked.reason ? `: ${blocked.reason}` : ''}.`,
         isPast: false,
         lockedByInterview: false,
       };
     }
 
-    const blocked = availability.find((item) => {
-      if (item.slotType !== 'unavailable' || !slotMatches(item)) return false;
-      const label = `${item.title || ''} ${item.reason || ''}`.toLowerCase();
-      return !label.includes('break');
-    });
-    if (blocked) {
+    const breakMatch = enableSlotStatusEdit
+      ? undefined
+      : shift.breaks.find((item) => overlap(slotStart, slotEnd, minutesOf(item.start), minutesOf(item.end)));
+    if (breakMatch && !availableOverride) {
       return {
-        state: 'Busy',
-        detail: `${blocked.title || 'Unavailable'}${blocked.reason ? `: ${blocked.reason}` : ''}.`,
+        state: 'Break',
+        detail: `${breakMatch.name}: ${breakMatch.start}–${breakMatch.end} (${zone}).`,
         isPast: false,
         lockedByInterview: false,
       };
@@ -369,7 +449,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
       };
     }
 
-    if (openWindows.length && !fullyInsideOpenWindow && !availableOverride) {
+    if (!enableSlotStatusEdit && openWindows.length && !fullyInsideOpenWindow && !availableOverride) {
       return {
         state: 'Not Applicable',
         detail: `This ${slotIntervalMins}-minute slot is outside the evaluator’s open availability windows.`,
@@ -377,10 +457,10 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
         lockedByInterview: false,
       };
     }
-    if (evaluator.availabilityStatus === 'Unavailable' && !availableOverride) {
+    if (!enableSlotStatusEdit && evaluator.availabilityStatus === 'Unavailable' && !availableOverride) {
       return { state: 'Busy', detail: 'Evaluator is marked unavailable.', isPast: false, lockedByInterview: false };
     }
-    if (evaluator.availabilityStatus === 'Busy' && !availableOverride) {
+    if (!enableSlotStatusEdit && evaluator.availabilityStatus === 'Busy' && !availableOverride) {
       return { state: 'Busy', detail: 'Evaluator is marked busy.', isPast: false, lockedByInterview: false };
     }
     return {
@@ -425,30 +505,86 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
   };
 
   const displayedDates = view === 'day' ? [selectedDate].filter(dateAllowed) : view === 'week' ? weekDays : [];
+  const todayKey = dateKey(new Date());
+  const dayOffsetLabel = view !== 'day'
+    ? null
+    : selectedDate === todayKey
+      ? 'Today'
+      : selectedDate === addDays(todayKey, 1)
+        ? 'Tomorrow'
+        : selectedDate === addDays(todayKey, -1)
+          ? 'Yesterday'
+          : null;
   const heading = view === 'month'
     ? new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(displayMonth)
     : view === 'week'
       ? weekDays.length ? `${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(dateAtNoon(weekDays[0]))} – ${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(dateAtNoon(weekDays[weekDays.length - 1]))}` : 'No dates in selected range'
-      : new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(dateAtNoon(selectedDate));
+      : polished
+        ? `${dayOffsetLabel ? `${dayOffsetLabel}, ` : ''}${new Intl.DateTimeFormat('en-GB', { weekday: dayOffsetLabel ? undefined : 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(dateAtNoon(selectedDate))}`
+        : dayOffsetLabel
+          ? `${dayOffsetLabel}, ${new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', year: 'numeric' }).format(dateAtNoon(selectedDate))}`
+          : new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(dateAtNoon(selectedDate));
+
+  const saveTimeEditor = () => {
+    if (!timeEditor) return;
+    const start = minutesOf(timeEditor.start);
+    const end = minutesOf(timeEditor.end);
+    if (!timeEditor.start || !timeEditor.end || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+      setTimeEditError('End time must be after start time.');
+      return;
+    }
+    setRowTimeOverrides((current) => ({ ...current, [timeEditor.overrideKey]: { start, end } }));
+    setTimeEditor(null);
+    setTimeEditError('');
+  };
 
   const renderGrid = (key: string) => {
     const rows = slotsForDate(key);
     return (
-      <TableContainer key={key} sx={{ border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
-        <Table size="small" sx={{ minWidth: Math.max(600, 190 + evaluatorsWithShifts.length * 150) }}>
+      <TableContainer key={key} sx={{ border: polished ? 'none' : '1px solid var(--color-border)', borderRadius: polished ? 0 : '8px', overflow: polished ? 'visible' : 'auto' }}>
+        <Table stickyHeader={polished} size="small" sx={{ minWidth: Math.max(600, 220 + evaluatorsWithShifts.length * (polished ? 168 : 150)), borderCollapse: polished ? 'separate' : undefined, borderSpacing: polished ? '0 6px' : undefined }}>
           <TableHead>
-            <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
-              <TableCell sx={{ fontWeight: 700, position: 'sticky', left: 0, backgroundColor: 'var(--color-bg-subtle)', zIndex: 2, minWidth: 150 }}>Local time</TableCell>
+            <TableRow sx={{ backgroundColor: polished ? '#fff' : 'var(--color-bg-subtle)' }}>
+              <TableCell sx={{ fontWeight: 700, position: 'sticky', left: 0, top: polished ? 0 : undefined, backgroundColor: polished ? '#fff' : 'var(--color-bg-subtle)', zIndex: polished ? 4 : 2, minWidth: enableSlotStatusEdit ? 188 : 150, color: polished ? '#64748B' : undefined, borderBottom: polished ? '1px solid #EEF2F6' : undefined, fontSize: polished ? '0.75rem' : undefined, letterSpacing: polished ? '0.01em' : undefined, boxShadow: polished ? '0 1px 0 #EEF2F6' : undefined }}>Local time</TableCell>
               {evaluatorsWithShifts.map((evaluator, index) => {
-                const zone = getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(key).getDay()], preferProfileSchedule).timezone;
-                const assignedShift = shifts.find((shift) => shift.id === evaluator.shiftId || shift.id === evaluator.workingShift || shift.name === evaluator.shiftName || shift.name === evaluator.workingShift);
-                return <TableCell key={evaluator.id} align="center" sx={{ minWidth: 150, fontWeight: 700, whiteSpace: 'nowrap' }}>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{evaluator.name}</Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    {preferProfileSchedule ? `Profile · ${zone}` : showShiftMetadata
-                      ? (assignedShift ? `${assignedShift.name} · ${zone}` : `Profile · ${zone}`)
-                      : `Slot ${index + 1}`}
-                  </Typography>
+                const shift = getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(key).getDay()], preferProfileSchedule);
+                const zone = shift.timezone;
+                const assignedShift = shifts.find((item) => item.id === evaluator.shiftId || item.id === evaluator.workingShift || item.name === evaluator.shiftName || item.name === evaluator.workingShift);
+                return <TableCell key={evaluator.id} align="center" sx={{ minWidth: polished ? 156 : 150, fontWeight: 700, whiteSpace: 'nowrap', position: polished ? 'sticky' : undefined, top: polished ? 0 : undefined, zIndex: polished ? 3 : undefined, backgroundColor: polished ? '#fff' : undefined, borderBottom: polished ? '1px solid #EEF2F6' : undefined, color: polished ? '#1E293B' : undefined, py: polished ? 0.75 : undefined, boxShadow: polished ? '0 1px 0 #EEF2F6' : undefined }}>
+                  <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0.6 }}>
+                    {polished && (
+                      <Box sx={{ width: 22, height: 22, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'linear-gradient(180deg, #F3F7FF 0%, #E8EEFF 100%)', color: '#4068F0', flex: '0 0 auto', boxShadow: 'inset 0 0 0 1px rgba(37, 99, 235, 0.1)' }}>
+                        <PersonOutlinedIcon sx={{ fontSize: 14 }} />
+                      </Box>
+                    )}
+                    <Typography variant="body2" sx={{ fontWeight: 700, letterSpacing: '-0.01em' }}>{evaluator.name}</Typography>
+                    {enableSlotStatusEdit && onEditEvaluatorDay && (
+                      <Tooltip title="Update availability" arrow slotProps={polished ? polishedTooltipSlot : undefined}>
+                        <IconButton
+                          size="small"
+                          aria-label={`Update availability for ${evaluator.name}`}
+                          onClick={() => onEditEvaluatorDay({
+                            evaluatorId: evaluator.id,
+                            evaluatorName: evaluator.name,
+                            date: key,
+                            timezone: zone,
+                            defaultStart: shift.start || '09:30',
+                            defaultEnd: shift.end || '18:30',
+                          })}
+                          sx={{ color: 'var(--color-text-secondary)', p: 0.15, width: 16, height: 16, flex: '0 0 auto' }}
+                        >
+                          <EditOutlinedIcon sx={{ fontSize: 12 }} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                  </Box>
+                  {!enableSlotStatusEdit && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                      {preferProfileSchedule ? `Profile · ${zone}` : showShiftMetadata
+                        ? (assignedShift ? `${assignedShift.name} · ${zone}` : `Profile · ${zone}`)
+                        : `Slot ${index + 1}`}
+                    </Typography>
+                  )}
                 </TableCell>;
               })}
             </TableRow>
@@ -460,34 +596,74 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                   No {slotIntervalMins}-minute shift slots for this date.
                 </TableCell>
               </TableRow>
-            ) : rows.map((slot) => (
-              <TableRow key={slot.key} hover>
-                <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap', position: 'sticky', left: 0, backgroundColor: 'var(--color-bg-card)', zIndex: 1 }}>
-                  {`${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, 0, 1, Math.floor(slot.start / 60), slot.start % 60)))} – ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, 0, 1, Math.floor(slot.end / 60), slot.end % 60)))}`}
+            ) : rows.map((slot) => {
+              const override = enableSlotStatusEdit ? rowTimeOverrides[`${key}|${slot.key}`] : undefined;
+              const displaySlot: SlotRow = override ? { ...slot, start: override.start, end: override.end } : slot;
+              const rangeLabel = formatSlotRange(displaySlot.start, displaySlot.end);
+              const shownRange = polished ? rangeLabel.replace(/\b(AM|PM)\b/g, (part) => part.toLowerCase()) : rangeLabel;
+              return (
+              <TableRow key={slot.key} hover={!polished} sx={polished ? { '& td': { borderBottom: 'none', transition: 'background-color 160ms ease' }, '&:hover td': { backgroundColor: '#F8FAFC' } } : undefined}>
+                <TableCell sx={{ fontWeight: 650, whiteSpace: 'nowrap', position: 'sticky', left: 0, backgroundColor: polished ? '#fff' : 'var(--color-bg-card)', zIndex: 1, color: polished ? '#334155' : undefined, fontSize: polished ? '0.82rem' : undefined, letterSpacing: polished ? '-0.01em' : undefined, 'tr:hover &': polished ? { backgroundColor: '#F8FAFC' } : undefined }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5 }}>
+                    <span>{shownRange}</span>
+                    {enableSlotStatusEdit && (
+                      <Tooltip title="Edit time slot" arrow slotProps={polished ? polishedTooltipSlot : undefined}>
+                        <IconButton
+                          size="small"
+                          aria-label={`Edit ${rangeLabel}`}
+                          onClick={(event) => {
+                            setTimeEditError('');
+                            setTimeEditor({
+                              anchorEl: event.currentTarget,
+                              overrideKey: `${key}|${slot.key}`,
+                              label: rangeLabel,
+                              start: timeOf(displaySlot.start),
+                              end: timeOf(displaySlot.end),
+                            });
+                          }}
+                          sx={{ color: 'var(--color-text-secondary)', p: 0.15, width: 16, height: 16 }}
+                        >
+                          <EditOutlinedIcon sx={{ fontSize: 12 }} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                  </Box>
                 </TableCell>
                 {evaluatorsWithShifts.map((evaluator) => {
                   const shift = getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(key).getDay()], preferProfileSchedule);
                   const evaluatorSlots = makeSlots(shift, slotIntervalMins);
-                  const alignedSlot = evaluatorSlots.find((item) => item.start === slot.start);
+                  const alignedOriginal = evaluatorSlots.find((item) => item.start === slot.start);
+                  const alignedSlot = alignedOriginal ? displaySlot : undefined;
+                  const pastZone = protectPastSlots && referenceTimezone ? referenceTimezone : shift.timezone;
+                  const unalignedPast = Boolean(enableSlotStatusEdit && protectPastSlots && zonedTimeToUtc(key, timeOf(displaySlot.start), pastZone) < Date.now());
                   const result = alignedSlot
-                    ? stateFor(evaluator, key, alignedSlot)
-                    : {
-                        state: 'Not Applicable' as const,
-                        detail: `No ${slotIntervalMins}-minute slot at this local time.`,
-                        isPast: false,
-                        lockedByInterview: false,
-                      };
+                    ? stateFor(evaluator, key, displaySlot)
+                    : enableSlotStatusEdit
+                      ? {
+                          state: (unalignedPast ? 'Past' : 'Available') as AvailabilityState,
+                          detail: unalignedPast ? 'Past time slots cannot be edited.' : `Available for a ${slotIntervalMins}-minute slot.`,
+                          isPast: unalignedPast,
+                          lockedByInterview: false,
+                        }
+                      : {
+                          state: 'Not Applicable' as const,
+                          detail: `No ${slotIntervalMins}-minute slot at this local time.`,
+                          isPast: false,
+                          lockedByInterview: false,
+                        };
+                  const slotForSelection = alignedSlot || (enableSlotStatusEdit ? displaySlot : undefined);
                   const style = STATUS_STYLE[result.state];
-                  const selection: AvailabilityGridSelection | null = alignedSlot
+                  const pill = polished ? (POLISHED_PILL[result.state] || { bg: '#F8FAFC', color: '#64748B', ring: 'rgba(148, 163, 184, 0.2)' }) : null;
+                  const selection: AvailabilityGridSelection | null = slotForSelection
                     ? {
                         evaluatorId: evaluator.id,
                         evaluatorName: evaluator.name,
                         date: key,
-                        startTime: timeOf(alignedSlot.start),
-                        endTime: timeOf(alignedSlot.end),
+                        startTime: timeOf(slotForSelection.start),
+                        endTime: timeOf(slotForSelection.end),
                         timezone: shift.timezone,
-                        startIso: new Date(zonedTimeToUtc(key, timeOf(alignedSlot.start), shift.timezone)).toISOString(),
-                        endIso: new Date(zonedTimeToUtc(key, timeOf(alignedSlot.end), shift.timezone)).toISOString(),
+                        startIso: new Date(zonedTimeToUtc(key, timeOf(slotForSelection.start), shift.timezone)).toISOString(),
+                        endIso: new Date(zonedTimeToUtc(key, timeOf(slotForSelection.end), shift.timezone)).toISOString(),
                         state: result.state,
                         detail: result.detail,
                         isPast: result.isPast,
@@ -510,8 +686,17 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                         ? `${result.state} · ${result.detail} · Click to edit`
                         : `${result.state} · ${result.detail}`;
                   return (
-                    <TableCell key={evaluator.id} align="center" sx={{ p: 0.75 }}>
-                      <Tooltip title={tooltip} arrow>
+                    <TableCell key={evaluator.id} align="center" sx={{ p: polished ? '5px 6px' : 0.75, backgroundColor: 'transparent' }}>
+                      <Tooltip
+                        title={polished && (result.state === 'Past' || result.isPast) ? (
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
+                            <LockOutlinedIcon sx={{ fontSize: 13 }} />
+                            Past time slots cannot be edited
+                          </Box>
+                        ) : tooltip}
+                        arrow
+                        slotProps={polished ? polishedTooltipSlot : undefined}
+                      >
                         <Box
                           component={selectable ? 'button' : 'div'}
                           type={selectable ? 'button' : undefined}
@@ -525,27 +710,36 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                           aria-label={selectable ? `Edit ${evaluator.name}, ${key}, ${selection!.startTime} to ${selection!.endTime}` : undefined}
                           sx={{
                             width: '100%',
-                            px: 1,
-                            py: 0.75,
-                            borderRadius: '8px',
-                            border: `1px solid ${style.border}`,
-                            backgroundColor: style.bg,
-                            color: style.color,
-                            fontSize: '0.75rem',
+                            minHeight: polished ? 34 : undefined,
+                            px: polished ? 1.25 : 1,
+                            py: polished ? 0.7 : 0.75,
+                            borderRadius: polished ? '999px' : '8px',
+                            border: pill ? 'none' : `1px solid ${style.border}`,
+                            background: pill ? pill.bg : style.bg,
+                            color: pill ? pill.color : style.color,
+                            boxShadow: pill ? `${pill.shadow ? `${pill.shadow}, ` : ''}inset 0 0 0 1px ${pill.ring}` : undefined,
+                            fontSize: polished ? '0.78rem' : '0.75rem',
                             fontWeight: 700,
+                            letterSpacing: polished ? '0.01em' : undefined,
                             whiteSpace: 'nowrap',
                             fontFamily: 'inherit',
-                            opacity: locked ? 0.72 : 1,
+                            opacity: polished ? 1 : locked ? 0.72 : 1,
                             cursor: selectable ? 'pointer' : 'default',
-                            transition: 'filter 120ms ease',
+                            transition: 'transform 140ms ease, box-shadow 140ms ease',
                             display: 'inline-flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            gap: 0.4,
-                            '&:hover': selectable ? { filter: 'brightness(0.96)' } : undefined,
+                            gap: 0.6,
+                            '&:hover': selectable ? { transform: 'translateY(-1px)' } : undefined,
                           }}
                         >
-                          {locked && enableSlotStatusEdit && <LockOutlinedIcon sx={{ fontSize: 12 }} />}
+                          {(result.state === 'Past' || (locked && result.state !== 'Leave')) && polished && (
+                            <Box sx={{ width: 16, height: 16, borderRadius: '50%', display: 'grid', placeItems: 'center', backgroundColor: 'rgba(148, 163, 184, 0.16)' }}>
+                              <LockOutlinedIcon sx={{ fontSize: 11 }} />
+                            </Box>
+                          )}
+                          {result.state === 'Leave' && polished && <CalendarTodayOutlinedIcon sx={{ fontSize: 14 }} />}
+                          {!polished && locked && enableSlotStatusEdit && <LockOutlinedIcon sx={{ fontSize: 12 }} />}
                           {result.state}
                         </Box>
                       </Tooltip>
@@ -553,7 +747,8 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                   );
                 })}
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       </TableContainer>
@@ -561,32 +756,88 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
   };
 
   return (
-    <Box>
-      <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
-          <Box>
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>Evaluator Availability</Typography>
+    <Box sx={polished ? { flex: 1, minHeight: 0, width: '100%', display: 'flex' } : undefined}>
+      <Paper elevation={0} sx={{ p: polished ? 1.25 : 2, border: polished ? '1px solid #E6EDF5' : '1px solid var(--color-border)', borderRadius: polished ? '14px' : '10px', boxShadow: polished ? '0 8px 24px rgba(15, 23, 42, 0.04)' : undefined, backgroundColor: polished ? '#fff' : undefined, ...(polished ? { flex: 1, minHeight: 0, width: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' } : {}) }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: polished ? 1 : 1.5, flexShrink: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              {polished && (
+                <Box sx={{ width: 28, height: 28, borderRadius: '8px', display: 'grid', placeItems: 'center', backgroundColor: '#EEF2FF', color: '#4068F0' }}>
+                  <GroupsOutlinedIcon sx={{ fontSize: 16 }} />
+                </Box>
+              )}
+              <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.2, fontSize: polished ? '0.95rem' : undefined }}>Evaluator Availability</Typography>
+            </Box>
+            {polished && (
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
+                {([
+                  ['Available', '#22C55E'],
+                  ['Busy', '#EF4444'],
+                  ['Leave', '#8B5CF6'],
+                ] as const).map(([status, color]) => (
+                  <Box key={status} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.55, color: '#475569', fontSize: '0.75rem', fontWeight: 600 }}>
+                    <Box sx={{ width: 7, height: 7, borderRadius: '50%', backgroundColor: color }} />
+                    {status}
+                  </Box>
+                ))}
+              </Box>
+            )}
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexWrap: 'wrap' }}>
             {toolbarExtras}
-            <Button aria-label={view === 'week' ? 'Previous week' : view === 'month' ? 'Previous month' : 'Previous day'} size="small" variant="outlined" onClick={() => navigateDate(-1)}><ArrowBackIosNewIcon fontSize="inherit" /></Button>
-            <Button size="small" variant="outlined" onClick={goToday}>Today</Button>
-            <Button aria-label={view === 'week' ? 'Next week' : view === 'month' ? 'Next month' : 'Next day'} size="small" variant="outlined" onClick={() => navigateDate(1)}><ArrowForwardIosIcon fontSize="inherit" /></Button>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700, minWidth: { sm: 180 }, textAlign: 'center' }}>{heading}</Typography>
-            {(['day', 'week', 'month'] as ViewMode[]).map((mode) => <Button key={mode} size="small" variant={view === mode ? 'contained' : 'outlined'} onClick={() => setView(mode)} sx={{ textTransform: 'capitalize' }}>{mode}</Button>)}
+            <Button aria-label={view === 'week' ? 'Previous week' : view === 'month' ? 'Previous month' : 'Previous day'} size="small" variant="outlined" onClick={() => navigateDate(-1)} sx={polished ? { minWidth: 30, width: 30, height: 30, borderRadius: '8px', borderColor: '#E2E8F0', color: '#475569' } : undefined}><ArrowBackIosNewIcon sx={{ fontSize: 12 }} /></Button>
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={dayOffsetLabel === 'Yesterday' || dayOffsetLabel === 'Tomorrow' ? undefined : goToday}
+              sx={polished ? { borderRadius: '8px', textTransform: 'none', fontWeight: 700, borderColor: '#E2E8F0', color: '#0F172A', px: 1.25, height: 30, minWidth: 0 } : undefined}
+            >
+              {dayOffsetLabel || 'Today'}
+            </Button>
+            <Button aria-label={view === 'week' ? 'Next week' : view === 'month' ? 'Next month' : 'Next day'} size="small" variant="outlined" onClick={() => navigateDate(1)} sx={polished ? { minWidth: 30, width: 30, height: 30, borderRadius: '8px', borderColor: '#E2E8F0', color: '#475569' } : undefined}><ArrowForwardIosIcon sx={{ fontSize: 12 }} /></Button>
+            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: polished ? 0.25 : 0 }}>
+              {polished && <CalendarTodayOutlinedIcon sx={{ fontSize: 15, color: '#64748B' }} />}
+              <Typography variant="subtitle1" sx={{ fontWeight: 700, textAlign: 'center', fontSize: polished ? '0.84rem' : undefined, whiteSpace: 'nowrap' }}>{heading}</Typography>
+            </Box>
+            {polished ? (
+              <Box sx={{ display: 'inline-flex', p: '3px', borderRadius: '9px', backgroundColor: '#F1F5F9' }}>
+                {(['day', 'week', 'month'] as ViewMode[]).map((mode) => (
+                  <Button
+                    key={mode}
+                    size="small"
+                    onClick={() => setView(mode)}
+                    sx={{
+                      textTransform: 'capitalize',
+                      minWidth: 52,
+                      height: 26,
+                      px: 1,
+                      borderRadius: '7px',
+                      fontWeight: 700,
+                      fontSize: '0.75rem',
+                      color: view === mode ? '#fff' : '#64748B',
+                      backgroundColor: view === mode ? '#4068F0' : 'transparent',
+                      boxShadow: 'none',
+                      '&:hover': { backgroundColor: view === mode ? '#1D4ED8' : 'rgba(255,255,255,0.7)' },
+                    }}
+                  >
+                    {mode}
+                  </Button>
+                ))}
+              </Box>
+            ) : (['day', 'week', 'month'] as ViewMode[]).map((mode) => <Button key={mode} size="small" variant={view === mode ? 'contained' : 'outlined'} onClick={() => setView(mode)} sx={{ textTransform: 'capitalize' }}>{mode}</Button>)}
           </Box>
         </Box>
 
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
+        {!polished && <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
           {([
-            'Available',
-            'Busy',
-            'Break',
-            'Leave',
-            'Completed',
-            ...(protectPastSlots ? (['Past'] as AvailabilityState[]) : []),
-            'Not Applicable',
-          ] as AvailabilityState[]).map((status) => (
+                'Available',
+                'Busy',
+                'Break',
+                'Leave',
+                'Completed',
+                ...(protectPastSlots ? (['Past'] as AvailabilityState[]) : []),
+                'Not Applicable',
+              ] as AvailabilityState[]).map((status) => (
             <Chip
               key={status}
               size="small"
@@ -599,7 +850,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
               }}
             />
           ))}
-        </Box>
+        </Box>}
 
         {evaluatorsWithShifts.length === 0 ? <Box sx={{ py: 5, textAlign: 'center', color: 'var(--color-text-secondary)' }}>No evaluator availability records are available.</Box> : view === 'month' ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(90px, 1fr))', overflowX: 'auto', borderTop: '1px solid var(--color-border)', borderLeft: '1px solid var(--color-border)' }}>
@@ -617,7 +868,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
             })}
           </Box>
         ) : (
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: polished ? 1 : 2, flex: polished ? 1 : undefined, minHeight: polished ? 0 : undefined, overflow: polished ? 'auto' : undefined, ...(polished ? { '&::-webkit-scrollbar': { width: 8, height: 8 }, '&::-webkit-scrollbar-thumb': { backgroundColor: '#D5DEE9', borderRadius: 99 }, '&::-webkit-scrollbar-track': { backgroundColor: '#F4F7FB', borderRadius: 99 } } : {}) }}>
             {displayedDates.length === 0 ? <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>No dates in the selected range.</Typography> : displayedDates.map((key) => (
               <Box key={key}>
                 {view === 'week' && <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>{new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(dateAtNoon(key))}</Typography>}
@@ -628,6 +879,125 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
         )}
       </Paper>
 
+      <Popover
+        open={Boolean(timeEditor)}
+        anchorEl={timeEditor?.anchorEl || null}
+        onClose={() => {
+          setTimeEditor(null);
+          setTimeEditError('');
+        }}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+        slotProps={{
+          paper: {
+            sx: {
+              width: 340,
+              p: 2,
+              borderRadius: '18px',
+              border: '1px solid var(--color-border-subtle)',
+              boxShadow: '0 16px 40px rgba(15, 23, 42, 0.12)',
+              backgroundColor: 'var(--color-bg-card)',
+            },
+          },
+        }}
+      >
+        {timeEditor && (
+          <Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.75 }}>
+              <AccessTimeOutlinedIcon sx={{ fontSize: 20, color: 'var(--color-primary)' }} />
+              <Typography sx={{ fontWeight: 700, fontSize: '1rem', flex: 1 }}>
+                Edit time slot
+              </Typography>
+              <IconButton
+                size="small"
+                aria-label="Close"
+                onClick={() => {
+                  setTimeEditor(null);
+                  setTimeEditError('');
+                }}
+                sx={{ color: 'var(--color-text-secondary)' }}
+              >
+                <CloseIcon sx={{ fontSize: 18 }} />
+              </IconButton>
+            </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.75, color: 'var(--color-text-secondary)' }}>
+              <AccessTimeOutlinedIcon sx={{ fontSize: 16 }} />
+              <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                {timeEditor.label.replace(/\b(AM|PM)\b/g, (part) => part.toLowerCase())}
+              </Typography>
+            </Box>
+            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.25 }}>
+              {([
+                { key: 'start' as const, label: 'Start', icon: <PlayArrowRoundedIcon sx={{ fontSize: 16 }} /> },
+                { key: 'end' as const, label: 'End', icon: <FlagOutlinedIcon sx={{ fontSize: 15 }} /> },
+              ]).map((field) => (
+                <Box key={field.key}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.6, color: 'var(--color-text-secondary)' }}>
+                    {field.icon}
+                    <Typography variant="caption" sx={{ fontWeight: 600, letterSpacing: 0.1 }}>
+                      {field.label}
+                    </Typography>
+                  </Box>
+                  <TextField
+                    type="time"
+                    size="small"
+                    fullWidth
+                    value={timeEditor[field.key]}
+                    onChange={(event) => {
+                      setTimeEditError('');
+                      setTimeEditor({ ...timeEditor, [field.key]: event.target.value });
+                    }}
+                    sx={{
+                      '& .MuiOutlinedInput-root': {
+                        borderRadius: '14px',
+                        backgroundColor: 'var(--color-bg-card)',
+                      },
+                      '& .MuiOutlinedInput-notchedOutline': {
+                        borderColor: 'var(--color-primary)',
+                        borderWidth: '1.5px',
+                      },
+                      '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': {
+                        borderColor: 'var(--color-primary)',
+                      },
+                      '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                        borderColor: 'var(--color-primary)',
+                        borderWidth: '1.5px',
+                      },
+                      '& input': { fontWeight: 600, fontSize: '0.95rem', py: 1.05 },
+                    }}
+                  />
+                </Box>
+              ))}
+            </Box>
+            {timeEditError && (
+              <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
+                {timeEditError}
+              </Typography>
+            )}
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 0.5, mt: 2 }}>
+              <Button
+                size="small"
+                onClick={() => {
+                  setTimeEditor(null);
+                  setTimeEditError('');
+                }}
+                sx={{ textTransform: 'none', fontWeight: 600, color: 'var(--color-text-secondary)', borderRadius: '10px', px: 1.5 }}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<SaveIcon sx={{ fontSize: 16 }} />}
+                onClick={saveTimeEditor}
+                sx={{ textTransform: 'none', fontWeight: 700, boxShadow: 'none', borderRadius: '12px', px: 1.75, minWidth: 88 }}
+              >
+                Save
+              </Button>
+            </Box>
+          </Box>
+        )}
+      </Popover>
     </Box>
   );
 };

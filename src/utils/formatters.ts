@@ -291,12 +291,12 @@ export function downloadTextAsPDFReadyHTML(title: string, htmlBody: string, file
 <meta charset="utf-8" />
 <title>${title}</title>
 <style>
-  body { font-family: Arial, sans-serif; color: #30242D; margin: 40px; line-height: 1.5; }
-  h1 { color: #652747; border-bottom: 2px solid #652747; padding-bottom: 8px; }
+  body { font-family: Arial, sans-serif; color: #1A2340; margin: 40px; line-height: 1.5; }
+  h1 { color: #4068F0; border-bottom: 2px solid #4068F0; padding-bottom: 8px; }
   table { width: 100%; border-collapse: collapse; margin-top: 16px; }
-  th, td { border: 1px solid #E9DFE5; padding: 8px 10px; text-align: left; font-size: 13px; }
-  th { background: #F7F1F5; color: #431331; }
-  .meta { color: #786B75; font-size: 12px; margin-bottom: 20px; }
+  th, td { border: 1px solid #E1E8F5; padding: 8px 10px; text-align: left; font-size: 13px; }
+  th { background: #E8EEFF; color: #15224C; }
+  .meta { color: #5B6B8C; font-size: 12px; margin-bottom: 20px; }
 </style>
 </head>
 <body>

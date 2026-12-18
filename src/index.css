@@ -2,17 +2,17 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --fc-classic-button-outline: rgba(184, 107, 138, 0.35);
+  --fc-classic-button-outline: rgba(64, 104, 240, 0.35);
   --fc-classic-button-foreground: #FFFFFF;
   --fc-classic-background-event-opacity: 18%;
   --fc-classic-background-event-foreground-opacity: 75%;
-  --fc-classic-highlight: rgba(184, 107, 138, 0.18);
-  --fc-classic-today: rgba(232, 213, 181, 0.42);
+  --fc-classic-highlight: rgba(64, 104, 240, 0.16);
+  --fc-classic-today: rgba(214, 226, 255, 0.7);
   --fc-classic-small-dot-width: 8px;
   --fc-classic-large-dot-width: 10px;
-  --fc-classic-faint: rgba(101, 39, 71, 0.03);
-  --fc-classic-muted: rgba(101, 39, 71, 0.06);
-  --fc-classic-strong: rgba(101, 39, 71, 0.12);
+  --fc-classic-faint: rgba(21, 34, 76, 0.03);
+  --fc-classic-muted: rgba(21, 34, 76, 0.06);
+  --fc-classic-strong: rgba(21, 34, 76, 0.12);
 }
 
 * {
@@ -25,6 +25,9 @@ body {
   padding: 0;
   background-color: var(--color-bg-app);
   background-image: var(--color-bg-app-mesh);
+  background-repeat: no-repeat;
+  background-size: cover;
+  background-position: center;
   background-attachment: fixed;
   color: var(--color-text-primary);
   font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;

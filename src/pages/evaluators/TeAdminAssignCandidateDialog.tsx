@@ -9,7 +9,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
   IconButton,
   InputAdornment,
   LinearProgress,
@@ -18,8 +17,10 @@ import {
   Typography,
 } from '@mui/material';
 import AccessTimeOutlinedIcon from '@mui/icons-material/AccessTimeOutlined';
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined';
+import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import WorkOutlineOutlinedIcon from '@mui/icons-material/WorkOutlineOutlined';
@@ -70,6 +71,49 @@ function tomorrowLocalDate(timezone: string) {
   return getLocalDateKey(tomorrow.toISOString(), timezone) || tomorrow.toISOString().slice(0, 10);
 }
 
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
+}
+
+const AVATAR_TONES = [
+  ['#60A5FA', '#4068F0'],
+  ['#818CF8', '#4F46E5'],
+  ['#38BDF8', '#0284C7'],
+  ['#A78BFA', '#7C3AED'],
+] as const;
+
+const softFieldSx = {
+  '& .MuiOutlinedInput-root': {
+    borderRadius: '12px',
+    bgcolor: '#F8FAFC',
+    '& fieldset': { borderColor: '#E6EDF5' },
+    '&:hover fieldset': { borderColor: '#C9D6E8' },
+    '&.Mui-focused': {
+      bgcolor: '#fff',
+      boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.12)',
+      '& fieldset': { borderColor: '#4068F0', borderWidth: '1.5px' },
+    },
+  },
+  '& .MuiInputLabel-root.Mui-focused': { color: '#4068F0' },
+};
+
+const listScrollSx = {
+  maxHeight: 280,
+  overflowY: 'auto',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 0.85,
+  pr: 0.25,
+  '&::-webkit-scrollbar': { width: 8 },
+  '&::-webkit-scrollbar-thumb': { background: '#D5DEE9', borderRadius: 99 },
+  '&::-webkit-scrollbar-track': { background: 'transparent' },
+};
+
 function clockFromIso(iso: string, timezone: string) {
   try {
     return new Intl.DateTimeFormat(undefined, {
@@ -114,7 +158,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
   const [recommendations, setRecommendations] = useState<EvaluatorRecommendationDto[]>([]);
   const [matchLoading, setMatchLoading] = useState(false);
   const [matchError, setMatchError] = useState('');
-  const [matchWeights, setMatchWeights] = useState({
+  const [, setMatchWeights] = useState({
     skillWeight: 40,
     experienceWeight: 25,
     preferenceWeight: 15,
@@ -467,9 +511,10 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
       slotProps={{
         paper: {
           sx: {
-            borderRadius: '16px',
-            border: '1px solid var(--color-border-subtle)',
-            boxShadow: 'var(--color-glass-shadow)',
+            borderRadius: '22px',
+            border: '1px solid #E3ECF8',
+            boxShadow: '0 10px 30px rgba(37, 99, 235, 0.06)',
+            background: '#fff',
             overflow: 'hidden',
           },
         },
@@ -478,7 +523,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
       <DialogTitle
         sx={{
           display: 'flex',
-          alignItems: 'flex-start',
+          alignItems: 'center',
           justifyContent: 'space-between',
           gap: 1.5,
           px: 2.5,
@@ -486,14 +531,24 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
           pb: 1.25,
         }}
       >
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.25 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75, minWidth: 0 }}>
+          <Box
+            sx={{
+              width: 52,
+              height: 52,
+              borderRadius: '16px',
+              display: 'grid',
+              placeItems: 'center',
+              flexShrink: 0,
+              color: '#4068F0',
+              backgroundColor: '#E7F0FF',
+              boxShadow: 'inset 0 0 0 1px rgba(37, 99, 235, 0.08)',
+            }}
+          >
+            <PersonAddAlt1OutlinedIcon />
+          </Box>
+          <Typography sx={{ fontWeight: 800, fontSize: '1.55rem', letterSpacing: '-0.03em', lineHeight: 1.2, color: '#0F172A' }}>
             {isLockedMode ? 'Assign Candidate' : 'Assign from Availability'}
-          </Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.35 }}>
-            {isLockedMode
-              ? `Select a pending candidate for ${lockedEvaluatorName || lockedEvaluator?.name || 'this evaluator'} and confirm the time slot.`
-              : 'Pick a pending candidate, then choose an eligible evaluator and time slot.'}
           </Typography>
         </Box>
         <IconButton
@@ -501,54 +556,66 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
           aria-label="Close"
           onClick={onClose}
           disabled={submitting}
-          sx={{ mt: -0.25, color: 'var(--color-text-secondary)' }}
+          sx={{
+            width: 32,
+            height: 32,
+            color: '#64748B',
+            bgcolor: '#F4F7FB',
+            border: '1px solid #E6EDF5',
+            '&:hover': { bgcolor: '#E8EEF6' },
+          }}
         >
-          <CloseOutlinedIcon fontSize="small" />
+          <CloseOutlinedIcon sx={{ fontSize: 16 }} />
         </IconButton>
       </DialogTitle>
 
-      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, px: 2.5, pb: 1 }}>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, px: 2.5, pt: 0.25, pb: 1.25 }}>
         {isLockedMode && (
           <Box
             sx={{
-              p: 1.75,
-              borderRadius: '12px',
-              border: '1px solid color-mix(in srgb, var(--color-primary) 28%, var(--color-border))',
-              bgcolor: 'color-mix(in srgb, var(--color-primary) 6%, #fff)',
+              p: 1.5,
+              borderRadius: '16px',
+              border: '1px solid #E8EEF5',
+              bgcolor: '#F8FAFC',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 1.25,
             }}
           >
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.25 }}>
-              <Box sx={{ minWidth: 0 }}>
-                <Typography
-                  variant="subtitle1"
-                  sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 0.65, lineHeight: 1.25 }}
-                >
-                  {isSelf && <PersonOutlinedIcon sx={{ fontSize: 18, color: 'var(--color-primary)' }} />}
-                  {lockedEvaluatorName || lockedEvaluator?.name || 'Selected evaluator'}
-                  {isSelf ? ' (You)' : ''}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.35 }}>
-                  {lockedEvaluator?.employeeId || '—'}
-                  {lockedEvaluator?.department ? ` · ${lockedEvaluator.department}` : ''}
-                  {lockedEvaluator
-                    ? ` · Load ${lockedEvaluator.currentLoad}/${lockedEvaluator.maxInterviewsPerDay}`
-                    : ''}
-                </Typography>
-              </Box>
-              <StatusBadge status={lockedEvaluator?.availabilityStatus || 'Available'} />
+            <Box sx={{ minWidth: 0 }}>
+              <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', letterSpacing: '-0.01em', color: '#0F172A' }}>
+                {lockedEvaluatorName || lockedEvaluator?.name || 'Selected evaluator'}
+                {isSelf ? ' (You)' : ''}
+              </Typography>
+              <Typography sx={{ display: 'block', mt: 0.25, fontSize: '0.82rem', fontWeight: 600, color: '#475569' }}>
+                {lockedEvaluator?.employeeId || '—'}
+                {lockedEvaluator?.department ? ` · ${lockedEvaluator.department}` : ''}
+                {lockedEvaluator ? ` · Load ${lockedEvaluator.currentLoad}/${lockedEvaluator.maxInterviewsPerDay}` : ''}
+              </Typography>
             </Box>
+            <StatusBadge status={lockedEvaluator?.availabilityStatus || 'Available'} />
           </Box>
         )}
-
         <Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
-            <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1.1 }}>
+            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8' }}>
               Pending candidates
             </Typography>
             {!loadingCandidates && (
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+              <Box
+                sx={{
+                  px: 1,
+                  py: 0.3,
+                  borderRadius: 999,
+                  bgcolor: '#F1F5F9',
+                  color: '#475569',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                }}
+              >
                 {filteredCandidates.length} of {pendingCandidates.length}
-              </Typography>
+              </Box>
             )}
           </Box>
 
@@ -579,24 +646,25 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                   },
                 }}
                 sx={{
-                  mb: 1,
+                  mb: 1.15,
+                  ...softFieldSx,
                   '& .MuiOutlinedInput-root': {
-                    borderRadius: '10px',
-                    bgcolor: 'var(--color-bg-subtle)',
+                    height: 42,
+                    borderRadius: '12px',
+                    bgcolor: '#F8FAFC',
+                    '& fieldset': { borderColor: '#E6EDF5' },
+                    '&:hover fieldset': { borderColor: '#C9D6E8' },
+                    '&.Mui-focused': {
+                      bgcolor: '#fff',
+                      boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.12)',
+                      '& fieldset': { borderColor: '#4068F0', borderWidth: '1.5px' },
+                    },
                   },
                 }}
               />
-              <Box
-                sx={{
-                  maxHeight: 168,
-                  overflowY: 'auto',
-                  borderRadius: '12px',
-                  border: '1px solid var(--color-border)',
-                  bgcolor: '#fff',
-                }}
-              >
+              <Box sx={listScrollSx}>
                 {filteredCandidates.length === 0 ? (
-                  <Box sx={{ px: 1.75, py: 2.5, textAlign: 'center' }}>
+                  <Box sx={{ px: 1.75, py: 2.5, textAlign: 'center', borderRadius: '14px', border: '1px dashed #E2E8F0', bgcolor: '#F8FAFC' }}>
                     <Typography variant="body2" color="text.secondary">
                       No candidates match “{candidateQuery.trim()}”.
                     </Typography>
@@ -604,57 +672,90 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                 ) : (
                   filteredCandidates.map((candidate, index) => {
                     const selected = candidate.id === selectedCandidateId;
+                    const [from, to] = AVATAR_TONES[index % AVATAR_TONES.length];
                     return (
-                      <Box key={candidate.id}>
-                        {index > 0 && <Divider />}
-                        <Box
-                          component="button"
-                          type="button"
-                          onClick={() => {
-                            setSelectedCandidateId(candidate.id);
-                            setSelectedEvaluatorId('');
-                          }}
-                          sx={{
-                            width: '100%',
-                            textAlign: 'left',
-                            border: 'none',
-                            cursor: 'pointer',
-                            px: 1.5,
-                            py: 1.05,
-                            bgcolor: selected
-                              ? 'color-mix(in srgb, var(--color-primary) 10%, #fff)'
-                              : 'transparent',
-                            borderLeft: selected
-                              ? '3px solid var(--color-primary)'
-                              : '3px solid transparent',
-                            transition: 'background-color 120ms ease',
-                            '&:hover': {
-                              bgcolor: selected
-                                ? 'color-mix(in srgb, var(--color-primary) 12%, #fff)'
-                                : 'var(--color-bg-hover)',
-                            },
-                          }}
-                        >
-                          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'flex-start' }}>
-                            <Box sx={{ minWidth: 0 }}>
-                              <Typography variant="body2" sx={{ fontWeight: 800, lineHeight: 1.25 }}>
-                                {candidate.name}
-                              </Typography>
-                              <Typography
-                                variant="caption"
-                                color="text.secondary"
+                      <Box
+                        key={candidate.id}
+                        component="button"
+                        type="button"
+                        onClick={() => {
+                          setSelectedCandidateId(candidate.id);
+                          setSelectedEvaluatorId('');
+                        }}
+                        sx={{
+                          width: '100%',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          font: 'inherit',
+                          color: 'inherit',
+                          px: 1.25,
+                          py: 1.05,
+                          borderRadius: '14px',
+                          border: selected ? '1.5px solid #4068F0' : '1px solid #E8EEF5',
+                          bgcolor: selected ? '#F5F9FF' : '#fff',
+                          boxShadow: selected ? '0 8px 18px rgba(37, 99, 235, 0.1)' : '0 1px 2px rgba(15, 23, 42, 0.04)',
+                          transition: 'border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease',
+                          '&:hover': {
+                            borderColor: selected ? '#4068F0' : '#C9D6E8',
+                            boxShadow: '0 8px 18px rgba(15, 23, 42, 0.06)',
+                          },
+                        }}
+                      >
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15 }}>
+                          <Box
+                            sx={{
+                              width: 36,
+                              height: 36,
+                              borderRadius: '12px',
+                              flexShrink: 0,
+                              display: 'grid',
+                              placeItems: 'center',
+                              color: '#fff',
+                              fontSize: '0.72rem',
+                              fontWeight: 800,
+                              letterSpacing: '0.02em',
+                              background: `linear-gradient(145deg, ${from} 0%, ${to} 100%)`,
+                              boxShadow: '0 6px 12px rgba(37, 99, 235, 0.18)',
+                            }}
+                          >
+                            {initials(candidate.name)}
+                          </Box>
+                          <Box sx={{ minWidth: 0, flex: 1 }}>
+                            <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', letterSpacing: '-0.01em', lineHeight: 1.25, color: '#0F172A' }}>
+                              {candidate.name}
+                            </Typography>
+                            <Typography
+                              sx={{
+                                display: 'block',
+                                mt: 0.2,
+                                fontSize: '0.82rem',
+                                fontWeight: 600,
+                                color: '#475569',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {candidate.appliedPosition} · {candidate.clientName}
+                            </Typography>
+                          </Box>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
+                            <StatusBadge status={candidate.evaluationStatus} />
+                            {selected && (
+                              <Box
                                 sx={{
-                                  display: 'block',
-                                  mt: 0.25,
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
+                                  width: 22,
+                                  height: 22,
+                                  borderRadius: '50%',
+                                  display: 'grid',
+                                  placeItems: 'center',
+                                  color: '#fff',
+                                  bgcolor: '#4068F0',
                                 }}
                               >
-                                {candidate.appliedPosition} · {candidate.clientName}
-                              </Typography>
-                            </Box>
-                            <StatusBadge status={candidate.evaluationStatus} />
+                                <CheckRoundedIcon sx={{ fontSize: 14 }} />
+                              </Box>
+                            )}
                           </Box>
                         </Box>
                       </Box>
@@ -668,6 +769,17 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
 
         {selectedCandidate && (
           <>
+            <Box
+              sx={{
+                p: 1.5,
+                borderRadius: '16px',
+                bgcolor: '#F8FAFC',
+                border: '1px solid #E8EEF5',
+              }}
+            >
+            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8', mb: 1.15 }}>
+              Schedule
+            </Typography>
             <Box
               sx={{
                 display: 'grid',
@@ -685,6 +797,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                 value={schedDate}
                 onChange={(event) => setSchedDate(event.target.value)}
                 slotProps={{ inputLabel: { shrink: true } }}
+                sx={softFieldSx}
               />
               <TextField
                 size="small"
@@ -693,12 +806,14 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                 value={schedStartTime}
                 onChange={(event) => setSchedStartTime(event.target.value)}
                 slotProps={{ inputLabel: { shrink: true } }}
+                sx={softFieldSx}
               />
               <TextField
                 select
                 size="small"
                 label="Duration"
                 value={useCustomDuration ? 'custom' : String(durationMins)}
+                sx={softFieldSx}
                 onChange={(event) => {
                   const value = event.target.value;
                   if (value === 'custom') {
@@ -724,8 +839,10 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                   value={customDuration}
                   onChange={(event) => setCustomDuration(Math.max(15, Number(event.target.value) || 15))}
                   slotProps={{ htmlInput: { min: 15, step: 5 } }}
+                  sx={softFieldSx}
                 />
               )}
+            </Box>
             </Box>
 
             {slotIsPast && (
@@ -758,17 +875,16 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                         height: 24,
                         fontWeight: 700,
                         fontSize: '0.7rem',
-                        bgcolor: selectedRecommendation.isEligible
-                          ? 'color-mix(in srgb, var(--color-primary) 10%, #fff)'
-                          : 'color-mix(in srgb, #F59E0B 12%, #fff)',
-                        border: '1px solid var(--color-border-subtle)',
+                        bgcolor: selectedRecommendation.isEligible ? '#F5F9FF' : '#FFFBEB',
+                        border: '1px solid #E6EDF5',
+                        color: '#0F172A',
                       }}
                     />
                     <Chip
                       size="small"
                       icon={<WorkOutlineOutlinedIcon sx={{ fontSize: '13px !important' }} />}
                       label={`Skills ${Math.round(selectedRecommendation.skillMatchScore)}`}
-                      sx={{ height: 24, fontWeight: 600, fontSize: '0.68rem', bgcolor: '#fff', border: '1px solid var(--color-border-subtle)' }}
+                      sx={{ height: 24, fontWeight: 600, fontSize: '0.68rem', bgcolor: '#fff', border: '1px solid #E6EDF5' }}
                     />
                     {selectedRecommendation.nextAvailableSlot && (
                       <Chip
@@ -776,14 +892,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                         icon={<AccessTimeOutlinedIcon sx={{ fontSize: '13px !important' }} />}
                         label="Use next slot"
                         onClick={() => applyNextAvailableSlot(selectedRecommendation)}
-                        sx={{
-                          height: 24,
-                          fontWeight: 700,
-                          fontSize: '0.68rem',
-                          bgcolor: '#fff',
-                          border: '1px solid var(--color-border)',
-                          cursor: 'pointer',
-                        }}
+                        sx={{ height: 24, fontWeight: 700, fontSize: '0.68rem', bgcolor: '#fff', border: '1px solid #E6EDF5', cursor: 'pointer' }}
                       />
                     )}
                     {!selectedRecommendation.isEligible && (
@@ -796,15 +905,14 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
               </Box>
             ) : (
               <Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1.1 }}>
+                  <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8' }}>
                     Eligible evaluators
                   </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                    Skills · availability · bookings · load
+                  <Typography sx={{ fontSize: '0.82rem', fontWeight: 600, color: '#475569' }}>
+                    Skills · availability · load
                   </Typography>
                 </Box>
-
                 <TextField
                   size="small"
                   fullWidth
@@ -821,33 +929,31 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                     },
                   }}
                   sx={{
-                    mb: 1,
+                    mb: 1.15,
+                    ...softFieldSx,
                     '& .MuiOutlinedInput-root': {
-                      borderRadius: '10px',
-                      bgcolor: 'var(--color-bg-subtle)',
+                      height: 42,
+                      borderRadius: '12px',
+                      bgcolor: '#F8FAFC',
+                      '& fieldset': { borderColor: '#E6EDF5' },
+                      '&:hover fieldset': { borderColor: '#C9D6E8' },
+                      '&.Mui-focused': {
+                        bgcolor: '#fff',
+                        boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.12)',
+                        '& fieldset': { borderColor: '#4068F0', borderWidth: '1.5px' },
+                      },
                     },
                   }}
                 />
-
                 {matchLoading && <LinearProgress sx={{ borderRadius: 2, mb: 1 }} />}
-
                 {matchError && !matchLoading && (
                   <Alert severity="warning" sx={{ borderRadius: '10px', mb: 1 }}>
                     {matchError}
                   </Alert>
                 )}
-
-                <Box
-                  sx={{
-                    maxHeight: 220,
-                    overflowY: 'auto',
-                    borderRadius: '12px',
-                    border: '1px solid var(--color-border)',
-                    bgcolor: '#fff',
-                  }}
-                >
+                <Box sx={{ ...listScrollSx, maxHeight: 240 }}>
                   {!matchLoading && filteredRecommendations.length === 0 ? (
-                    <Box sx={{ px: 1.75, py: 2.5, textAlign: 'center' }}>
+                    <Box sx={{ px: 1.75, py: 2.5, textAlign: 'center', borderRadius: '14px', border: '1px dashed #E2E8F0', bgcolor: '#F8FAFC' }}>
                       <Typography variant="body2" color="text.secondary">
                         No evaluators match this candidate for the selected window.
                       </Typography>
@@ -857,105 +963,116 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                       const selected = rec.evaluatorId === selectedEvaluatorId;
                       const profile = evaluatorById.get(rec.evaluatorId);
                       const selfLabel = selfEvaluatorId && rec.evaluatorId === selfEvaluatorId;
+                      const [from, to] = AVATAR_TONES[index % AVATAR_TONES.length];
                       return (
-                        <Box key={rec.evaluatorId}>
-                          {index > 0 && <Divider />}
-                          <Box
-                            component="button"
-                            type="button"
-                            onClick={() => setSelectedEvaluatorId(rec.evaluatorId)}
-                            sx={{
-                              width: '100%',
-                              textAlign: 'left',
-                              border: 'none',
-                              cursor: 'pointer',
-                              px: 1.5,
-                              py: 1.1,
-                              bgcolor: selected
-                                ? 'color-mix(in srgb, var(--color-primary) 10%, #fff)'
-                                : 'transparent',
-                              borderLeft: selected
-                                ? '3px solid var(--color-primary)'
-                                : '3px solid transparent',
-                              opacity: rec.availabilityStatus === 'Unavailable' ? 0.78 : 1,
-                              '&:hover': {
-                                bgcolor: selected
-                                  ? 'color-mix(in srgb, var(--color-primary) 12%, #fff)'
-                                  : 'var(--color-bg-hover)',
-                              },
-                            }}
-                          >
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'flex-start' }}>
-                              <Box sx={{ minWidth: 0 }}>
-                                <Typography
-                                  variant="body2"
+                        <Box
+                          key={rec.evaluatorId}
+                          component="button"
+                          type="button"
+                          onClick={() => setSelectedEvaluatorId(rec.evaluatorId)}
+                          sx={{
+                            width: '100%',
+                            textAlign: 'left',
+                            font: 'inherit',
+                            color: 'inherit',
+                            cursor: 'pointer',
+                            px: 1.25,
+                            py: 1.1,
+                            borderRadius: '14px',
+                            border: selected ? '1.5px solid #4068F0' : '1px solid #E8EEF5',
+                            bgcolor: selected ? '#F5F9FF' : '#fff',
+                            boxShadow: selected ? '0 8px 18px rgba(37, 99, 235, 0.1)' : '0 1px 2px rgba(15, 23, 42, 0.04)',
+                            opacity: rec.availabilityStatus === 'Unavailable' ? 0.78 : 1,
+                            '&:hover': {
+                              borderColor: selected ? '#4068F0' : '#C9D6E8',
+                              boxShadow: '0 8px 18px rgba(15, 23, 42, 0.06)',
+                            },
+                          }}
+                        >
+                          <Box sx={{ display: 'flex', gap: 1.15, alignItems: 'flex-start' }}>
+                            <Box
+                              sx={{
+                                width: 36,
+                                height: 36,
+                                borderRadius: '12px',
+                                flexShrink: 0,
+                                display: 'grid',
+                                placeItems: 'center',
+                                color: '#fff',
+                                background: `linear-gradient(145deg, ${from} 0%, ${to} 100%)`,
+                                boxShadow: '0 6px 12px rgba(37, 99, 235, 0.16)',
+                              }}
+                            >
+                              {selfLabel
+                                ? <PersonOutlinedIcon sx={{ fontSize: 18 }} />
+                                : <Typography sx={{ fontSize: '0.72rem', fontWeight: 800, color: '#fff' }}>{initials(rec.evaluatorName)}</Typography>}
+                            </Box>
+                            <Box sx={{ minWidth: 0, flex: 1 }}>
+                              <Typography
+                                sx={{
+                                  fontWeight: 700,
+                                  fontSize: '0.875rem',
+                                  letterSpacing: '-0.01em',
+                                  lineHeight: 1.25,
+                                  color: '#0F172A',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 0.5,
+                                }}
+                              >
+                                {rec.evaluatorName}{selfLabel ? ' (You)' : ''}
+                                {selected && <CheckRoundedIcon sx={{ fontSize: 16, color: '#4068F0' }} />}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.2 }}>
+                                {rec.employeeId || '—'} · {rec.department || '—'}
+                                {profile ? ` · Load ${profile.currentLoad}/${profile.maxInterviewsPerDay}` : ''}
+                              </Typography>
+                              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.65 }}>
+                                <Chip
+                                  size="small"
+                                  label={`${Math.round(rec.totalScore)}% match`}
                                   sx={{
-                                    fontWeight: 800,
-                                    lineHeight: 1.25,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 0.5,
+                                    height: 22,
+                                    fontWeight: 700,
+                                    fontSize: '0.66rem',
+                                    bgcolor: rec.isEligible ? '#F5F9FF' : '#FFFBEB',
+                                    border: '1px solid #E6EDF5',
                                   }}
-                                >
-                                  {selfLabel && <PersonOutlinedIcon sx={{ fontSize: 16, color: 'var(--color-primary)' }} />}
-                                  {rec.evaluatorName}{selfLabel ? ' (You)' : ''}
-                                </Typography>
-                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.2 }}>
-                                  {rec.employeeId || '—'} · {rec.department || '—'}
-                                  {profile ? ` · Load ${profile.currentLoad}/${profile.maxInterviewsPerDay}` : ''}
-                                </Typography>
-                                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.65 }}>
+                                />
+                                <Chip
+                                  size="small"
+                                  icon={<WorkOutlineOutlinedIcon sx={{ fontSize: '13px !important' }} />}
+                                  label={`Skills ${Math.round(rec.skillMatchScore)}`}
+                                  sx={{ height: 22, fontWeight: 600, fontSize: '0.64rem', bgcolor: '#fff', border: '1px solid #E6EDF5' }}
+                                />
+                                {rec.nextAvailableSlot && (
                                   <Chip
                                     size="small"
-                                    label={`${Math.round(rec.totalScore)}% match`}
+                                    icon={<AccessTimeOutlinedIcon sx={{ fontSize: '13px !important' }} />}
+                                    label="Use next slot"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      applyNextAvailableSlot(rec);
+                                    }}
                                     sx={{
                                       height: 22,
                                       fontWeight: 700,
-                                      fontSize: '0.66rem',
-                                      bgcolor: rec.isEligible
-                                        ? 'color-mix(in srgb, var(--color-primary) 10%, #fff)'
-                                        : 'color-mix(in srgb, #F59E0B 12%, #fff)',
-                                      border: '1px solid var(--color-border-subtle)',
+                                      fontSize: '0.64rem',
+                                      bgcolor: '#fff',
+                                      border: '1px solid #E6EDF5',
+                                      cursor: 'pointer',
                                     }}
                                   />
-                                  <Chip
-                                    size="small"
-                                    icon={<WorkOutlineOutlinedIcon sx={{ fontSize: '13px !important' }} />}
-                                    label={`Skills ${Math.round(rec.skillMatchScore)}`}
-                                    sx={{ height: 22, fontWeight: 600, fontSize: '0.64rem', bgcolor: '#fff', border: '1px solid var(--color-border-subtle)' }}
-                                  />
-                                  {rec.nextAvailableSlot && (
-                                    <Chip
-                                      size="small"
-                                      icon={<AccessTimeOutlinedIcon sx={{ fontSize: '13px !important' }} />}
-                                      label="Use next slot"
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        applyNextAvailableSlot(rec);
-                                      }}
-                                      sx={{
-                                        height: 22,
-                                        fontWeight: 700,
-                                        fontSize: '0.64rem',
-                                        bgcolor: '#fff',
-                                        border: '1px solid var(--color-border)',
-                                        cursor: 'pointer',
-                                      }}
-                                    />
-                                  )}
-                                </Box>
-                                {!rec.isEligible && rec.disqualifierReason && (
-                                  <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 0.45 }}>
-                                    {rec.disqualifierReason}
-                                  </Typography>
                                 )}
                               </Box>
-                              <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5, flexShrink: 0 }}>
-                                <StatusBadge status={rec.availabilityStatus} />
-                                <Typography variant="caption" color="text.secondary" className="tabular-nums">
-                                  S{Math.round(matchWeights.skillWeight / 10)}/E{Math.round(matchWeights.experienceWeight / 10)}
+                              {!rec.isEligible && rec.disqualifierReason && (
+                                <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 0.45 }}>
+                                  {rec.disqualifierReason}
                                 </Typography>
-                              </Box>
+                              )}
+                            </Box>
+                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5, flexShrink: 0 }}>
+                              <StatusBadge status={rec.availabilityStatus} />
                             </Box>
                           </Box>
                         </Box>
@@ -969,13 +1086,13 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
             {selectedRecommendation && startIso && endIso && (
               <Box
                 sx={{
-                  borderRadius: '12px',
-                  border: '1px solid color-mix(in srgb, var(--color-primary) 22%, var(--color-border))',
-                  bgcolor: 'color-mix(in srgb, var(--color-primary) 4%, #fff)',
+                  borderRadius: '16px',
+                  border: '1px solid #DCE7F8',
+                  background: 'linear-gradient(180deg, #F8FBFF 0%, #EEF4FF 100%)',
                   p: 1.5,
                 }}
               >
-                <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                <Typography sx={{ fontWeight: 800, fontSize: '0.92rem', color: '#0F172A' }}>
                   {selectedRecommendation.evaluatorName}
                   {isSelf ? ' (You)' : ''}
                 </Typography>
@@ -993,8 +1110,30 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
         )}
       </DialogContent>
 
-      <DialogActions sx={{ px: 2.5, py: 2, gap: 1 }}>
-        <Button onClick={onClose} disabled={submitting} sx={{ textTransform: 'none', fontWeight: 600 }}>
+      <DialogActions
+        sx={{
+          px: 2.5,
+          py: 1.75,
+          gap: 1,
+          borderTop: '1px solid #EEF2F6',
+          bgcolor: '#FAFBFD',
+        }}
+      >
+        <Button
+          onClick={onClose}
+          disabled={submitting}
+          sx={{
+            height: 42,
+            textTransform: 'none',
+            fontWeight: 700,
+            color: '#475569',
+            borderRadius: '12px',
+            border: '1px solid #E6EDF5',
+            backgroundColor: '#fff',
+            px: 1.75,
+            '&:hover': { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+          }}
+        >
           Cancel
         </Button>
         <Button
@@ -1011,7 +1150,17 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
             || !startIso
           }
           onClick={() => void handleAssign()}
-          sx={{ fontWeight: 700, textTransform: 'none', borderRadius: '10px', px: 2 }}
+          sx={{
+            height: 42,
+            fontWeight: 700,
+            textTransform: 'none',
+            borderRadius: '12px',
+            px: 2,
+            background: 'linear-gradient(180deg, #5C82FF 0%, #4068F0 100%)',
+            boxShadow: '0 8px 16px rgba(37, 99, 235, 0.28)',
+            '&:hover': { background: 'linear-gradient(180deg, #4068F0 0%, #2E4FD6 100%)', boxShadow: '0 10px 18px rgba(64, 104, 240, 0.32)' },
+            '&.Mui-disabled': { background: '#E8EDF3', color: '#94A3B8', boxShadow: 'none' },
+          }}
         >
           {submitting ? 'Assigning…' : isSelf ? 'Assign to Me' : 'Confirm Assignment'}
         </Button>

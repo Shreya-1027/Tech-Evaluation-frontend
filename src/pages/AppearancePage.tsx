@@ -44,9 +44,9 @@ export const AppearancePage: React.FC = () => {
                   }}>
                   <Box aria-hidden="true" sx={{
                     height: 80, display: 'flex', gap: 1, p: 1.5,
-                    background: `linear-gradient(115deg, ${preset.swatches.join(', ')})`,
+                    background: `linear-gradient(180deg, ${preset.swatches[0]} 0%, ${preset.swatches[1]} 58%, ${preset.swatches[2]} 100%)`,
                   }}>
-                    <Stack sx={{ width: '19%', p: 1, gap: .65, borderRadius: '8px', background: colors.sidebarGloss }}>
+                    <Stack sx={{ width: '19%', p: 1, gap: .65, borderRadius: '8px', backgroundColor: colors.sidebarBg, backgroundImage: colors.sidebarGloss, backgroundRepeat: 'no-repeat', backgroundSize: '100% 100%', backgroundPosition: 'center bottom' }}>
                       {[1, .45, .45].map((opacity, i) => (
                         <Box key={i} sx={{ bgcolor: 'white', height: 4, borderRadius: 2, opacity }} />
                       ))}
