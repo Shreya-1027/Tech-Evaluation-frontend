@@ -5,12 +5,10 @@ import {
   Box,
   Button,
   Chip,
-  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
   IconButton,
   ListItemIcon,
   ListItemText,
@@ -47,15 +45,15 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { candidatesApi, feedbackApi, interviewsApi, transcriptsApi } from '../../services/apiClient';
+import { candidatesApi, feedbackApi, interviewsApi } from '../../services/apiClient';
 import { getAccountSnapshot, saveAccountSnapshot } from '../../services/accountDataStore';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
 import { TeAdminCandidateDetailsDrawer } from '../candidates/TeAdminCandidateDetailsDrawer';
-import { CandidateDto, InterviewDto, TranscriptBundleDto } from '../../types';
+import { CandidateDto, InterviewDto } from '../../types';
 import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
 
-type AdminInterviewTab = 'upcoming' | 'completed' | 'incomplete' | 'reevaluation';
+type AdminInterviewTab = 'upcoming' | 'completed' | 'incomplete';
 type CompletionStatusFilter =
   | 'all'
   | 'pending-sheet'
@@ -117,128 +115,6 @@ function interviewToCandidateDto(iv: InterviewDto): CandidateDto {
     primarySkills: iv.requiredSkills || [],
     secondarySkills: [],
     requiredSkillsets: [],
-  };
-}
-
-function hasTranscriptContent(transcript: TranscriptBundleDto | null | undefined): boolean {
-  if (!transcript) return false;
-  const questions = Array.isArray(transcript.questions) ? transcript.questions : [];
-  const utterances = Array.isArray(transcript.rawUtterances) ? transcript.rawUtterances : [];
-  const hasQuestions = questions.some(
-    (q) => Boolean(String(q.questionText || '').trim()) || Boolean(String(q.answer?.answerText || '').trim())
-  );
-  const hasUtterances = utterances.some((u) => Boolean(String(u.text || '').trim()));
-  return hasQuestions || hasUtterances;
-}
-
-/** Demo Q&A transcript for TE Admin My Evaluations when no stored transcript exists. */
-function buildMockTranscript(interview: InterviewDto): TranscriptBundleDto {
-  const now = new Date().toISOString();
-  const transcriptId = `TR-MOCK-${interview.id}`;
-  const candidateName = interview.candidateName || 'Candidate';
-  const evaluatorName = interview.evaluatorName || 'Technical Evaluator';
-  const role = interview.appliedPosition || 'the role';
-  return {
-    id: transcriptId,
-    interview_id: interview.id,
-    candidate_id: interview.candidateId,
-    evaluator_id: interview.evaluatorId || null,
-    provider: 'diarized-engine',
-    status: 'Finalized',
-    consentObtained: true,
-    consent_timestamp: interview.startedAt || interview.scheduledStart || now,
-    summary_notes: `Evaluation transcript for ${candidateName} (${interview.candidateId}) — ${role}.`,
-    created_at: interview.scheduledStart || now,
-    updated_at: now,
-    finalized_at: interview.completedAt || now,
-    applied_position: interview.appliedPosition || '',
-    scheduled_start: interview.scheduledStart || null,
-    duration_mins: interview.durationMins || 60,
-    interview_status: interview.status,
-    meeting_platform: interview.meetingPlatform || null,
-    candidate_name: candidateName,
-    client_name: interview.clientName || '',
-    evaluator_name: evaluatorName,
-    evaluator_employee_id: interview.evaluatorEmployeeId || null,
-    rawUtterances: [],
-    editHistory: [],
-    questions: [
-      {
-        id: `${transcriptId}-Q1`,
-        transcriptId,
-        parentQuestionId: null,
-        questionNumber: '1',
-        displayOrder: 1,
-        questionText: `Walk me through your recent experience relevant to ${role}.`,
-        questionTimestamp: '00:02:10',
-        speakerName: evaluatorName,
-        status: 'Answered',
-        originalText: `Walk me through your recent experience relevant to ${role}.`,
-        isEdited: false,
-        answer: {
-          id: `${transcriptId}-A1`,
-          answerText:
-            'I summarised ownership of recent delivery work, key technical decisions, and how I collaborated with product and platform teams.',
-          answerStartTimestamp: '00:02:20',
-          answerEndTimestamp: '00:04:05',
-          answerDurationSecs: 105,
-          speakerName: candidateName,
-          originalText:
-            'I summarised ownership of recent delivery work, key technical decisions, and how I collaborated with product and platform teams.',
-          isEdited: false,
-        },
-      },
-      {
-        id: `${transcriptId}-Q2`,
-        transcriptId,
-        parentQuestionId: null,
-        questionNumber: '2',
-        displayOrder: 2,
-        questionText: 'How would you design a scalable service and handle failure scenarios?',
-        questionTimestamp: '00:08:00',
-        speakerName: evaluatorName,
-        status: 'Answered',
-        originalText: 'How would you design a scalable service and handle failure scenarios?',
-        isEdited: false,
-        answer: {
-          id: `${transcriptId}-A2`,
-          answerText:
-            'I described service boundaries, idempotent APIs, retries with backoff, circuit breakers, and observability for production incidents.',
-          answerStartTimestamp: '00:08:12',
-          answerEndTimestamp: '00:10:40',
-          answerDurationSecs: 148,
-          speakerName: candidateName,
-          originalText:
-            'I described service boundaries, idempotent APIs, retries with backoff, circuit breakers, and observability for production incidents.',
-          isEdited: false,
-        },
-      },
-      {
-        id: `${transcriptId}-Q3`,
-        transcriptId,
-        parentQuestionId: null,
-        questionNumber: '3',
-        displayOrder: 3,
-        questionText: 'Describe a difficult debugging problem you solved recently.',
-        questionTimestamp: '00:14:20',
-        speakerName: evaluatorName,
-        status: 'Answered',
-        originalText: 'Describe a difficult debugging problem you solved recently.',
-        isEdited: false,
-        answer: {
-          id: `${transcriptId}-A3`,
-          answerText:
-            'I explained root-cause analysis using logs and metrics, the fix shipped, and the follow-up safeguards to prevent recurrence.',
-          answerStartTimestamp: '00:14:30',
-          answerEndTimestamp: '00:16:15',
-          answerDurationSecs: 105,
-          speakerName: candidateName,
-          originalText:
-            'I explained root-cause analysis using logs and metrics, the fix shipped, and the follow-up safeguards to prevent recurrence.',
-          isEdited: false,
-        },
-      },
-    ],
   };
 }
 
@@ -874,9 +750,6 @@ export const TeAdminInterviewsView: React.FC = () => {
   const [incompleteReason, setIncompleteReason] = useState(INCOMPLETE_REASONS[0]);
   const [customIncompleteReason, setCustomIncompleteReason] = useState('');
   const [incompleteRemarksDraft, setIncompleteRemarksDraft] = useState('');
-  const [transcriptInterviewId, setTranscriptInterviewId] = useState<string | null>(null);
-  const [transcriptLoading, setTranscriptLoading] = useState(false);
-  const [transcriptRecord, setTranscriptRecord] = useState<TranscriptBundleDto | null>(null);
   const [actionsMenu, setActionsMenu] = useState<{ interviewId: string; anchor: HTMLElement } | null>(null);
   const [docsDrawerCandidate, setDocsDrawerCandidate] = useState<CandidateDto | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1004,16 +877,9 @@ export const TeAdminInterviewsView: React.FC = () => {
     });
   }, [interviews, appliedFromDate, appliedToDate, timezone]);
 
-  const reevaluation = useMemo(() => {
-    return filteredBase
-      .filter((interview) => interview.reevaluation && interview.status !== 'Completed')
-      .sort((a, b) => Date.parse(a.scheduledStart || '') - Date.parse(b.scheduledStart || ''));
-  }, [filteredBase]);
-
   const upcoming = useMemo(() => {
     const now = Date.now();
     return filteredBase
-      .filter((interview) => !interview.reevaluation)
       .filter((interview) => interview.status !== 'Completed')
       .filter((interview) => {
         if (JOINABLE_STATUSES.has(interview.status) || interview.status === 'Assigned') return true;
@@ -1068,17 +934,17 @@ export const TeAdminInterviewsView: React.FC = () => {
 
   const rows = activeTab === 'upcoming'
     ? upcoming
-    : activeTab === 'reevaluation'
-      ? reevaluation
-      : activeTab === 'incomplete'
-        ? incomplete
-        : completedVisible;
+    : activeTab === 'incomplete'
+      ? incomplete
+      : completedVisible;
 
   useEffect(() => {
     const paramId = searchParams.get('id');
     const tabParam = searchParams.get('tab');
-    if (tabParam === 'completed' || tabParam === 'upcoming' || tabParam === 'incomplete' || tabParam === 'reevaluation') {
+    if (tabParam === 'completed' || tabParam === 'upcoming' || tabParam === 'incomplete') {
       setActiveTab(tabParam);
+    } else if (tabParam === 'reevaluation') {
+      setActiveTab('upcoming');
     }
     if (!paramId || interviews.length === 0) return;
     const match = interviews.find((item) => item.id === paramId);
@@ -1120,11 +986,6 @@ export const TeAdminInterviewsView: React.FC = () => {
   const completeDialogInterview = useMemo(
     () => interviews.find((item) => item.id === completeDialogId) || null,
     [interviews, completeDialogId]
-  );
-
-  const transcriptInterview = useMemo(
-    () => interviews.find((item) => item.id === transcriptInterviewId) || null,
-    [interviews, transcriptInterviewId]
   );
 
   const applyIncompleteReasonDraft = (interview: InterviewDto) => {
@@ -1283,25 +1144,6 @@ export const TeAdminInterviewsView: React.FC = () => {
     });
   };
 
-  const handleViewTranscript = async (interview: InterviewDto) => {
-    setTranscriptInterviewId(interview.id);
-    setTranscriptRecord(null);
-    setTranscriptLoading(true);
-    try {
-      const res = await transcriptsApi.get(interview.id);
-      const transcript = res?.transcript || null;
-      if (transcript && hasTranscriptContent(transcript)) {
-        setTranscriptRecord(transcript);
-      } else {
-        setTranscriptRecord(buildMockTranscript(interview));
-      }
-    } catch {
-      setTranscriptRecord(buildMockTranscript(interview));
-    } finally {
-      setTranscriptLoading(false);
-    }
-  };
-
   const handleSubmitRejectionFromModal = async () => {
     if (!completeDialogInterview) return;
     const remarks = rejectionRemarksDraft.trim();
@@ -1429,15 +1271,7 @@ export const TeAdminInterviewsView: React.FC = () => {
       tone?: 'default' | 'primary' | 'error';
     };
 
-    const actions: ActionItem[] = [
-      {
-        key: 'transcript',
-        label: 'View Transcript',
-        shortLabel: 'Transcript',
-        icon: <DescriptionOutlinedIcon sx={{ fontSize: 18 }} />,
-        onClick: () => void handleViewTranscript(interview),
-      },
-    ];
+    const actions: ActionItem[] = [];
 
     if (submitted) {
       actions.push({
@@ -1473,8 +1307,8 @@ export const TeAdminInterviewsView: React.FC = () => {
     } else if (!evalDone) {
       actions.push({
         key: 'sheet',
-        label: 'Complete Evaluation Sheet',
-        shortLabel: 'Eval Sheet',
+        label: 'Submit Evaluation',
+        shortLabel: 'Submit Evaluation',
         icon: <TableChartOutlinedIcon sx={{ fontSize: 18 }} />,
         onClick: () => openForms(interview.id, 'sheet'),
         tone: 'primary',
@@ -1584,7 +1418,7 @@ export const TeAdminInterviewsView: React.FC = () => {
               My Evaluations
             </Typography>
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-              Candidates grouped by Upcoming, Re-Evaluation, Completed, and Incomplete Evaluations
+              Candidates grouped by Upcoming, Completed, and Incomplete Evaluations
             </Typography>
           </Box>
 
@@ -1636,7 +1470,6 @@ export const TeAdminInterviewsView: React.FC = () => {
             }}
           >
             <Tab value="upcoming" label={`Upcoming (${upcoming.length})`} />
-            <Tab value="reevaluation" label={`Re-Evaluation (${reevaluation.length})`} />
             <Tab value="completed" label={`Completed (${completed.length})`} />
             <Tab value="incomplete" label={`Incomplete (${incomplete.length})`} />
           </Tabs>
@@ -1717,8 +1550,6 @@ export const TeAdminInterviewsView: React.FC = () => {
                   <TableCell colSpan={7} align="center" sx={{ py: 5, color: 'var(--color-text-secondary)' }}>
                     {activeTab === 'upcoming'
                       ? 'No upcoming evaluations scheduled right now.'
-                      : activeTab === 'reevaluation'
-                        ? 'No Re-Evaluation assignments right now.'
                       : activeTab === 'incomplete'
                         ? 'No incomplete evaluations recorded.'
                         : completionFilter === 'completed'
@@ -1745,12 +1576,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                           <Typography variant="body2" sx={{ fontWeight: 700 }}>
                             {interview.candidateName || '—'}
                           </Typography>
-                          {(activeTab === 'upcoming' || activeTab === 'reevaluation') && <StatusBadge status={interview.status} />}
-                          {activeTab === 'reevaluation' && interview.reevaluationReason && (
-                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                              Reason: {interview.reevaluationReason}
-                            </Typography>
-                          )}
+                          {activeTab === 'upcoming' && <StatusBadge status={interview.status} />}
                           {activeTab === 'completed' && submission !== 'Submitted' && (
                             <Typography
                               variant="caption"
@@ -1802,7 +1628,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                         </Typography>
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {activeTab === 'upcoming' || activeTab === 'reevaluation' ? (
+                        {activeTab === 'upcoming' ? (
                           <Box
                             sx={{
                               display: 'flex',
@@ -2208,7 +2034,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                 onClick={() => void handleOpenSelected()}
                 sx={{ justifyContent: 'flex-start', textTransform: 'none', fontWeight: 700, py: 1.1 }}
               >
-                Complete Evaluation Sheet
+                Submit Evaluation
               </Button>
             </DialogContent>
             <DialogActions sx={{ px: 3, pb: 2.5 }}>
@@ -2218,143 +2044,6 @@ export const TeAdminInterviewsView: React.FC = () => {
             </DialogActions>
           </>
         )}
-      </Dialog>
-
-      <Dialog
-        open={Boolean(transcriptInterviewId)}
-        onClose={() => {
-          setTranscriptInterviewId(null);
-          setTranscriptRecord(null);
-        }}
-        maxWidth="md"
-        fullWidth
-        slotProps={{
-          paper: {
-            sx: {
-              borderRadius: '16px',
-              border: '1px solid var(--color-border-subtle)',
-              boxShadow: 'var(--color-glass-shadow)',
-            },
-          },
-        }}
-      >
-        <DialogTitle
-          sx={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: 1.5,
-            fontWeight: 800,
-          }}
-        >
-          <Box sx={{ minWidth: 0 }}>
-            <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.25 }}>
-              Evaluation Transcript
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              {transcriptInterview?.candidateName || 'Candidate'} · Candidate ID:{' '}
-              {transcriptInterview?.candidateId ||
-                transcriptRecord?.candidate_id ||
-                '—'}{' '}
-              · Evaluation ID: {transcriptInterviewId}
-            </Typography>
-          </Box>
-          <IconButton
-            size="small"
-            onClick={() => {
-              setTranscriptInterviewId(null);
-              setTranscriptRecord(null);
-            }}
-            aria-label="Close transcript"
-          >
-            <CloseOutlinedIcon fontSize="small" />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent dividers>
-          {transcriptLoading ? (
-            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-              <CircularProgress size={28} />
-            </Box>
-          ) : !hasTranscriptContent(transcriptRecord) ? (
-            <Alert severity="info" sx={{ borderRadius: '10px' }}>
-              Transcript Not Available
-            </Alert>
-          ) : (
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                <Chip
-                  size="small"
-                  label={transcriptRecord?.status || 'Transcript'}
-                  sx={{ fontWeight: 700 }}
-                />
-                {transcriptRecord?.evaluator_name ? (
-                  <Chip
-                    size="small"
-                    label={`Evaluator · ${transcriptRecord.evaluator_name}`}
-                    sx={{ fontWeight: 700 }}
-                  />
-                ) : null}
-              </Box>
-              {transcriptRecord?.summary_notes ? (
-                <Alert severity="success" sx={{ borderRadius: '10px' }}>
-                  {transcriptRecord.summary_notes}
-                </Alert>
-              ) : null}
-              {(transcriptRecord?.questions || []).length > 0 ? (
-                (transcriptRecord?.questions || []).map((question) => (
-                  <Box
-                    key={question.id}
-                    sx={{
-                      p: 1.5,
-                      borderRadius: '10px',
-                      border: '1px solid var(--color-border-subtle)',
-                      background: 'var(--color-bg-subtle)',
-                    }}
-                  >
-                    <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
-                      Q{question.questionNumber || ''}. {question.questionText || '—'}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
-                      {question.speakerName || 'Evaluator'}
-                      {question.status ? ` · ${question.status}` : ''}
-                    </Typography>
-                    <Divider sx={{ mb: 1 }} />
-                    <Typography variant="body2">
-                      <strong>Answer:</strong>{' '}
-                      {question.answer?.answerText?.trim() || 'No response recorded.'}
-                    </Typography>
-                  </Box>
-                ))
-              ) : (
-                (transcriptRecord?.rawUtterances || []).map((utterance, index) => (
-                  <Box
-                    key={`${utterance.startTime}-${index}`}
-                    sx={{
-                      p: 1.25,
-                      borderRadius: '8px',
-                      border: '1px solid var(--color-border-subtle)',
-                    }}
-                  >
-                    <Typography variant="caption" sx={{ fontWeight: 700 }}>
-                      {utterance.speakerName || utterance.speakerRole}
-                    </Typography>
-                    <Typography variant="body2">{utterance.text}</Typography>
-                  </Box>
-                ))
-              )}
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button
-            onClick={() => {
-              setTranscriptInterviewId(null);
-              setTranscriptRecord(null);
-            }}
-          >
-            Close
-          </Button>
-        </DialogActions>
       </Dialog>
     </PageTransition>
   );

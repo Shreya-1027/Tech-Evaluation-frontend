@@ -266,7 +266,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
 
   useEffect(() => {
     if (!activeEvaluator) return;
-    if (currentUser?.role !== UserRole.RECRUITER) {
+    if (currentUser?.role !== UserRole.RECRUITER && !isTechEvaluatorAdmin) {
       setTimezone(activeEvaluator.timezone);
       setAvailabilityStatus(activeEvaluator.availabilityStatus);
     }
@@ -284,7 +284,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       );
     });
     setWeeklyDays(ordered);
-  }, [activeEvaluator, currentUser?.role]);
+  }, [activeEvaluator, currentUser?.role, isTechEvaluatorAdmin]);
 
   const calendarEvents = useMemo(() => {
     if (!activeEvaluator) return [];
@@ -445,7 +445,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   ) => {
     const evaluator = evaluators.find((item) => item.id === selection.evaluatorId);
     if (!evaluator) return;
-    if (selection.isPast || Date.parse(selection.startIso) < Date.now()) {
+    if (selection.isPast || selection.state === 'Past' || Date.parse(selection.startIso) < Date.now()) {
       showToast('Past time slots cannot be edited.', 'error');
       return;
     }
