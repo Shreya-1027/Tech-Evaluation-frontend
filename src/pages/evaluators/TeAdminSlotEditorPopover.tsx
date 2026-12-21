@@ -58,7 +58,7 @@ export const TeAdminSlotEditorPopover: React.FC<Props> = ({
   const [useCustomDuration, setUseCustomDuration] = useState(false);
   const [customDuration, setCustomDuration] = useState(75);
 
-  const locked = Boolean(selection?.isPast || bookedLabel);
+  const locked = Boolean(selection?.isPast || selection?.state === 'Past' || bookedLabel);
 
   useEffect(() => {
     if (!selection || !open) return;
@@ -109,7 +109,7 @@ export const TeAdminSlotEditorPopover: React.FC<Props> = ({
       {locked ? (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>
-            {selection.isPast ? 'Past time slots cannot be edited' : 'Booked / protected slot'}
+            {selection.isPast || selection.state === 'Past' ? 'Past time slots cannot be edited' : 'Booked / protected slot'}
           </Typography>
           {bookedLabel && (
             <Typography variant="caption" color="text.secondary">

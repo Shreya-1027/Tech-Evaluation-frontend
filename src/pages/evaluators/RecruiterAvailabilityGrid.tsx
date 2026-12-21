@@ -673,7 +673,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                         isBreak: result.state === 'Break',
                       }
                     : null;
-                  const canOpenEditor = Boolean(enableSlotStatusEdit) && Boolean(selection) && Boolean(onEditSlot);
+                  const canOpenEditor = Boolean(enableSlotStatusEdit) && Boolean(selection) && Boolean(onEditSlot) && !result.isPast && result.state !== 'Past';
                   const canAssign = Boolean(onSelectAvailableSlot)
                     && Boolean(selection)
                     && !result.isPast
