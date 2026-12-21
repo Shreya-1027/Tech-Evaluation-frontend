@@ -922,6 +922,11 @@ export interface InterviewDto {
   adminFeedbackSubmittedAt?: string | null;
   adminFeedbackSubmittedBy?: string | null;
   adminFeedbackVersion?: number | null;
+  /** True when TE Admin assigned this interview as a Re-Evaluation. */
+  reevaluation?: boolean;
+  reevaluationReason?: string | null;
+  recheckId?: string | null;
+  originalEvaluationId?: string | null;
 }
 
 export interface EvaluatorCurrentAssignmentDto {

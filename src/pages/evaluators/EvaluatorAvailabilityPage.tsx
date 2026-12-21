@@ -819,9 +819,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                 borderRadius: '12px',
                 display: 'grid',
                 placeItems: 'center',
-                color: '#4068F0',
-                backgroundColor: '#E8EEFF',
-                boxShadow: 'inset 0 0 0 1px rgba(37, 99, 235, 0.08)',
+                color: tokens.primary,
+                backgroundColor: tokens.primarySoftBg,
+                boxShadow: `inset 0 0 0 1px ${tokens.primarySoftBorder}`,
               }}
             >
               <CalendarMonthOutlinedIcon sx={{ fontSize: 20 }} />
@@ -846,8 +846,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
               borderRadius: '999px',
               px: 1.75,
               py: 0,
-              boxShadow: '0 8px 18px rgba(37, 99, 235, 0.28)',
-              background: 'linear-gradient(180deg, #5C82FF 0%, #4068F0 100%)',
+              boxShadow: `0 8px 18px ${tokens.primarySoftBorder}`,
+              background: tokens.primaryGloss,
+              '&:hover': { background: tokens.primaryGlossHover },
             }}
           >
             Assign Candidate
@@ -890,10 +891,10 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                 '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#CBD5E1' },
                 '& .MuiOutlinedInput-root.Mui-focused': {
                   backgroundColor: '#fff',
-                  boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.12)',
+                  boxShadow: `0 0 0 3px ${tokens.primarySoftBorder}`,
                 },
                 '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
-                  borderColor: '#4068F0',
+                  borderColor: tokens.primary,
                   borderWidth: '1.5px',
                 },
                 '& input[type="date"]::-webkit-calendar-picker-indicator': { opacity: 0.45, cursor: 'pointer' },
@@ -903,8 +904,8 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                   textTransform: 'none',
                   fontWeight: 700,
                   px: 2,
-                  boxShadow: '0 8px 16px rgba(37, 99, 235, 0.22)',
-                  background: 'linear-gradient(180deg, #5C82FF 0%, #4068F0 100%)',
+                  boxShadow: `0 8px 16px ${tokens.primarySoftBorder}`,
+                  background: tokens.primaryGloss,
                 },
                 '& .MuiButton-text': {
                   height: 42,
@@ -947,10 +948,10 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                 borderRadius: '8px',
                 textTransform: 'none',
                 fontWeight: 700,
-                color: filtersOpen ? '#fff' : '#1E3A8A',
-                background: filtersOpen ? 'linear-gradient(180deg, #5C82FF 0%, #4068F0 100%)' : '#EEF2FF',
+                color: filtersOpen ? '#fff' : tokens.primaryDark,
+                background: filtersOpen ? tokens.primaryGloss : tokens.primarySoftBg,
                 boxShadow: 'none',
-                '&:hover': { background: filtersOpen ? 'linear-gradient(180deg, #4068F0 0%, #2E4FD6 100%)' : '#E3EDFF', boxShadow: 'none' },
+                '&:hover': { background: filtersOpen ? tokens.primaryGlossHover : tokens.primarySoftBg, boxShadow: 'none' },
               }}
             >
               Filters
@@ -966,7 +967,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                 fontSize: '0.72rem',
                 fontWeight: 700,
                 color: activeFilterCount ? '#fff' : '#475569',
-                backgroundColor: activeFilterCount ? '#4068F0' : '#E8EEF6',
+                backgroundColor: activeFilterCount ? tokens.primary : '#E8EEF6',
               }}
             >
               {activeFilterCount}

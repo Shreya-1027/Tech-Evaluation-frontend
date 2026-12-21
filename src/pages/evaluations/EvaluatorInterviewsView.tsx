@@ -51,6 +51,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useAppState } from '../../context/AppStateContext';
 import { useToast } from '../../context/ToastContext';
 import { feedbackApi, interviewsApi } from '../../services/apiClient';
+import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
 import {
   CandidateDto,
   InterviewDto,
@@ -85,7 +86,7 @@ import {
   resolveEvaluatorSheetState,
 } from './sheetCorrectionUtils';
 
-type CandidateBucketTab = 'today' | 'pending' | 'upcoming' | 'completed' | 'incomplete';
+type CandidateBucketTab = 'today' | 'pending' | 'upcoming' | 'completed' | 'incomplete' | 'reevaluation';
 type CompletedFormFilter = 'all' | 'evaluation-pending' | 'feedback-pending' | 'both-pending' | 'both-submitted';
 type EvaluatorRowSection = 'submitted' | 'sheet';
 
@@ -166,7 +167,7 @@ const INCOMPLETE_REASONS = [
 ];
 
 export const EvaluatorInterviewsView: React.FC = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, evaluatorId } = useAuth();
   const {
     feedbacks,
     techEvaluationSheets,
@@ -246,6 +247,11 @@ export const EvaluatorInterviewsView: React.FC = () => {
   useEffect(() => {
     void loadInterviews();
   }, [loadInterviews]);
+  useSharedWorkflowSync(() => {
+    void loadInterviews();
+  });
+
+  const myEvaluatorId = evaluatorId || currentUser?.evaluatorId || '';
 
   const buckets = useMemo(() => {
     const todayKey = getLocalDateKey(new Date().toISOString(), evaluatorTz);
@@ -253,9 +259,17 @@ export const EvaluatorInterviewsView: React.FC = () => {
     const pending: InterviewDto[] = [];
     const completed: InterviewDto[] = [];
     const incomplete: InterviewDto[] = [];
+    const reevaluation: InterviewDto[] = [];
 
     for (const iv of interviews) {
       if (iv.status === 'Cancelled') continue;
+      if (iv.reevaluation) {
+        if (String(iv.evaluatorId || '') !== myEvaluatorId) continue;
+        if (iv.status !== 'Completed') {
+          reevaluation.push(iv);
+          continue;
+        }
+      }
       if (appliedFromDate || appliedToDate) {
         const ivDateKey = getLocalDateKey(iv.scheduledStart || iv.requestedAt, iv.timezone || evaluatorTz);
         if (!ivDateKey) continue;
@@ -278,8 +292,8 @@ export const EvaluatorInterviewsView: React.FC = () => {
       }
     }
 
-    return { today, pending, completed, incomplete };
-  }, [interviews, evaluatorTz, appliedFromDate, appliedToDate]);
+    return { today, pending, completed, incomplete, reevaluation };
+  }, [interviews, evaluatorTz, appliedFromDate, appliedToDate, myEvaluatorId]);
 
   const evaluatorBuckets = useMemo(() => {
     const isIncompleteOrRejected = (iv: InterviewDto) =>
@@ -308,10 +322,16 @@ export const EvaluatorInterviewsView: React.FC = () => {
         setActiveTab('incomplete');
         return;
       }
+      if (tabParam === 'reevaluation') {
+        setActiveTab('reevaluation');
+        return;
+      }
     }
     if (!paramId || interviews.length === 0) return;
     if (!isEvaluatorAdmin) {
-      if (evaluatorBuckets.upcoming.some((i) => i.id === paramId)) {
+      if (buckets.reevaluation.some((i) => i.id === paramId)) {
+        setActiveTab('reevaluation');
+      } else if (evaluatorBuckets.upcoming.some((i) => i.id === paramId)) {
         setActiveTab('upcoming');
       } else if (evaluatorBuckets.completed.some((i) => i.id === paramId)) {
         setActiveTab('completed');
@@ -374,6 +394,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
     if (!isEvaluatorAdmin) {
       if (activeTab === 'completed') return evaluatorBuckets.completed;
       if (activeTab === 'incomplete') return evaluatorBuckets.incomplete;
+      if (activeTab === 'reevaluation') return buckets.reevaluation;
       return evaluatorBuckets.upcoming;
     }
     if (activeTab === 'today') return buckets.today;
@@ -793,7 +814,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
 
             {!isEvaluatorAdmin && (
               <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-                Candidates grouped by Upcoming, Completed, and Incomplete Evaluations
+                Candidates grouped by Upcoming, Re-Evaluation, Completed, and Incomplete Evaluations
               </Typography>
             )}
           </Box>
@@ -872,6 +893,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
             ) : (
               [
                 <Tab key="upcoming" value="upcoming" label={`Upcoming (${evaluatorBuckets.upcoming.length})`} />,
+                <Tab key="reevaluation" value="reevaluation" label={`Re-Evaluation (${buckets.reevaluation.length})`} />,
                 <Tab key="completed" value="completed" label={`Completed (${evaluatorBuckets.completed.length})`} />,
                 <Tab key="incomplete" value="incomplete" label={`Incomplete (${evaluatorBuckets.incomplete.length})`} />,
               ]
@@ -1044,6 +1066,8 @@ export const EvaluatorInterviewsView: React.FC = () => {
                     {!isEvaluatorAdmin
                       ? activeTab === 'upcoming'
                         ? 'No upcoming evaluations scheduled right now.'
+                        : activeTab === 'reevaluation'
+                          ? 'No Re-Evaluation assignments right now.'
                         : activeTab === 'incomplete'
                           ? 'No incomplete evaluations recorded.'
                           : 'No completed evaluations yet.'
@@ -1079,8 +1103,13 @@ export const EvaluatorInterviewsView: React.FC = () => {
                           <Typography variant="body2" sx={{ fontWeight: 700 }}>
                             {iv.candidateName}
                           </Typography>
-                          {!isEvaluatorAdmin && activeTab === 'upcoming' && (
+                          {!isEvaluatorAdmin && (activeTab === 'upcoming' || activeTab === 'reevaluation') && (
                             <StatusBadge status={iv.status} />
+                          )}
+                          {!isEvaluatorAdmin && activeTab === 'reevaluation' && iv.reevaluationReason && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                              Reason: {iv.reevaluationReason}
+                            </Typography>
                           )}
                           {!isEvaluatorAdmin &&
                             activeTab === 'completed' &&

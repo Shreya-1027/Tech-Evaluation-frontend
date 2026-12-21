@@ -25,6 +25,9 @@ export type RecheckRecord = {
   decisionComments?: string;
   sheetId?: string;
   feedbackId?: string;
+  assigneeEvaluatorId?: string;
+  assigneeEvaluatorName?: string;
+  reevaluationInterviewId?: string;
 };
 
 type SharedWorkflowState = {
@@ -138,7 +141,72 @@ export function listSharedFeedback(): Array<Record<string, unknown>> {
   return Object.values(readState().feedback);
 }
 
+const DEMO_RECHECKS: RecheckRecord[] = [
+  {
+    id: 'RCK-2026-004',
+    candidateId: 'CND-2026-004',
+    candidateName: 'Rohan Malhotra',
+    evaluationId: 'INT-2026-004',
+    interviewId: 'INT-2026-004',
+    clientName: 'Infosys',
+    appliedPosition: 'Staff Python Backend Engineer',
+    recruiterName: 'Ananya Sharma',
+    reason: 'Please recheck the PostgreSQL and concurrency ratings before the client panel.',
+    requestedAt: '2026-12-18T09:15:00.000Z',
+    status: 'Recheck Pending',
+    sheetId: 'TES-2026-004',
+    feedbackId: 'FDB-2026-004',
+  },
+  {
+    id: 'RCK-2026-003',
+    candidateId: 'CND-2026-003',
+    candidateName: 'Liam Henderson',
+    evaluationId: 'INT-2026-003',
+    interviewId: 'INT-2026-003',
+    clientName: 'Morgan Stanley',
+    appliedPosition: 'Principal Cloud & Kubernetes Architect',
+    recruiterName: 'Meera Nair',
+    reason: 'Hiring manager asked for a Re-Evaluation of the Azure hybrid-cloud discussion.',
+    requestedAt: '2026-12-19T11:40:00.000Z',
+    status: 'Recheck Pending',
+    sheetId: 'TES-2026-003',
+  },
+  {
+    id: 'RCK-2026-005',
+    candidateId: 'CND-2026-005',
+    candidateName: 'Neha Deshpande',
+    evaluationId: 'INT-2026-005',
+    interviewId: 'INT-2026-005',
+    clientName: 'Veridian Financial',
+    appliedPosition: 'Staff Frontend Engineer',
+    recruiterName: 'Meera Nair',
+    reason: 'Client requested a second look at GraphQL cache and accessibility remarks.',
+    requestedAt: '2026-12-20T07:05:00.000Z',
+    status: 'Recheck Pending',
+    sheetId: 'TES-2026-005',
+  },
+];
+
+function ensureDemoRechecks(): void {
+  const state = readState();
+  let added = false;
+  for (const record of DEMO_RECHECKS) {
+    const existing = state.rechecks[record.id];
+    if (!existing) {
+      state.rechecks[record.id] = record;
+      added = true;
+      continue;
+    }
+    if (existing.status === 'Recheck Pending' && existing.reason !== record.reason) {
+      state.rechecks[record.id] = { ...existing, reason: record.reason };
+      added = true;
+    }
+  }
+  if (added) writeState(state);
+}
+
 export function listSharedRechecks(): RecheckRecord[] {
+  ensureDemoRechecks();
   return Object.values(readState().rechecks).sort(
     (a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt)
   );

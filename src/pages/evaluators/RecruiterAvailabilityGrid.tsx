@@ -556,7 +556,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                 return <TableCell key={evaluator.id} align="center" sx={{ minWidth: polished ? 156 : 150, fontWeight: 700, whiteSpace: 'nowrap', position: polished ? 'sticky' : undefined, top: polished ? 0 : undefined, zIndex: polished ? 3 : undefined, backgroundColor: polished ? '#fff' : undefined, borderBottom: polished ? '1px solid #EEF2F6' : undefined, color: polished ? '#1E293B' : undefined, py: polished ? 0.75 : undefined, boxShadow: polished ? '0 1px 0 #EEF2F6' : undefined }}>
                   <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0.6 }}>
                     {polished && !hideEvaluatorNames && (
-                      <Box sx={{ width: 22, height: 22, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'linear-gradient(180deg, #F3F7FF 0%, #E8EEFF 100%)', color: '#4068F0', flex: '0 0 auto', boxShadow: 'inset 0 0 0 1px rgba(37, 99, 235, 0.1)' }}>
+                      <Box sx={{ width: 22, height: 22, borderRadius: '50%', display: 'grid', placeItems: 'center', backgroundColor: tokens.primarySoftBg, color: tokens.primary, flex: '0 0 auto', boxShadow: `inset 0 0 0 1px ${tokens.primarySoftBorder}` }}>
                         <PersonOutlinedIcon sx={{ fontSize: 14 }} />
                       </Box>
                     )}
@@ -767,7 +767,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               {polished && (
-                <Box sx={{ width: 28, height: 28, borderRadius: '8px', display: 'grid', placeItems: 'center', backgroundColor: '#EEF2FF', color: '#4068F0' }}>
+                <Box sx={{ width: 28, height: 28, borderRadius: '8px', display: 'grid', placeItems: 'center', backgroundColor: tokens.primarySoftBg, color: tokens.primary }}>
                   <GroupsOutlinedIcon sx={{ fontSize: 16 }} />
                 </Box>
               )}
@@ -820,9 +820,9 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                       fontWeight: 700,
                       fontSize: '0.75rem',
                       color: view === mode ? '#fff' : '#64748B',
-                      backgroundColor: view === mode ? '#4068F0' : 'transparent',
+                      backgroundColor: view === mode ? tokens.primary : 'transparent',
                       boxShadow: 'none',
-                      '&:hover': { backgroundColor: view === mode ? '#1D4ED8' : 'rgba(255,255,255,0.7)' },
+                      '&:hover': { backgroundColor: view === mode ? tokens.primaryDark : 'rgba(255,255,255,0.7)' },
                     }}
                   >
                     {mode}

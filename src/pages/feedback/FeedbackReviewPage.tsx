@@ -10,9 +10,12 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  FormControlLabel,
   IconButton,
   MenuItem,
   Paper,
+  Radio,
+  RadioGroup,
   Tab,
   Tabs,
   Table,
@@ -45,7 +48,7 @@ import { formatDateOnly } from '../../utils/formatters';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { buildEvaluationSheetDocxBytes, downloadEvaluationSheetDocx, exportEvaluationSheetToExcel, isEvaluationSheetComplete } from '../../utils/evaluationSheet';
 import { buildEvaluationSheetPdfBytes, buildTeAdminEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
-import { candidatesApi, feedbackApi, interviewsApi } from '../../services/apiClient';
+import { candidatesApi, evaluatorsApi, feedbackApi, interviewsApi } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
 import { ExportMenu } from '../../components/ExportMenu';
@@ -62,7 +65,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   const [searchParams, setSearchParams] = useSearchParams();
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
 
-  const [statusFilter, setStatusFilter] = useState(approvalsOnly ? 'Pending Review' : 'All');
+  const [statusFilter, setStatusFilter] = useState(approvalsOnly || isEvaluatorAdmin ? 'Pending Review' : 'All');
   const [submittedSheets, setSubmittedSheets] = useState<TechEvaluationSheetRecord[]>([]);
   const [recruiterNamesByCandidateId, setRecruiterNamesByCandidateId] = useState<Map<string, string>>(() => new Map());
   const [submittedFeedback, setSubmittedFeedback] = useState<Array<Record<string, unknown>>>([]);
@@ -92,6 +95,10 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   const [recheckDecision, setRecheckDecision] = useState<'Selected' | 'Rejected' | null>(null);
   const [recheckDecisionComment, setRecheckDecisionComment] = useState('');
   const [recheckDeciding, setRecheckDeciding] = useState(false);
+  const [assignDialogOpen, setAssignDialogOpen] = useState(false);
+  const [assignEvaluators, setAssignEvaluators] = useState<Array<{ id: string; name: string; employeeId?: string }>>([]);
+  const [assigneeEvaluatorId, setAssigneeEvaluatorId] = useState('');
+  const [assignReason, setAssignReason] = useState('');
 
   const [adminSentInterviewIds, setAdminSentInterviewIds] = useState<Set<string>>(() => new Set());
 
@@ -170,9 +177,12 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
     if (!link || !isEvaluatorAdmin) return;
 
     if (!link.filterApplied) {
-      if (link.status === 'Recheck' || link.focus === 'recheck') setStatusFilter('Recheck');
-      else if (link.status === 'Returned for Correction' || link.status === 'Pending Review' || link.status === 'All') {
+      if (link.status === 'Recheck' || link.status === 'Reevaluation' || link.focus === 'recheck') setStatusFilter('Recheck');
+      else if (link.status === 'Approved' || link.status === 'Completed') setStatusFilter('Approved');
+      else if (link.status === 'Returned for Correction' || link.status === 'Pending Review') {
         setStatusFilter(link.status);
+      } else if (link.status === 'All') {
+        setStatusFilter(isEvaluatorAdmin ? 'Pending Review' : 'All');
       }
       link.filterApplied = true;
     }
@@ -189,6 +199,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       setSelectedRecheck(row);
       setRecheckDecision(null);
       setRecheckDecisionComment('');
+      setAssignDialogOpen(false);
+      setAssigneeEvaluatorId('');
+      setAssignReason('');
       link.detailApplied = true;
       return;
     }
@@ -508,13 +521,13 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   const canReturnSheet = (sheet: TechEvaluationSheetRecord) => {
     if (isMySubmission(sheet as unknown as Record<string, unknown>)) return false;
     const status = String((sheet as unknown as Record<string, unknown>).reportStatus || sheet.status || 'Submitted');
-    return !['Draft', 'Forwarded to Recruiter'].includes(status);
+    return !['Draft', 'Approved', 'Completed', 'Forwarded to Recruiter'].includes(status);
   };
 
   const canReturnFeedback = (record: Record<string, unknown>) => {
     if (isMySubmission(record)) return false;
     const status = String(record.status || 'Submitted');
-    return !['Draft', 'Forwarded to Recruiter'].includes(status);
+    return !['Draft', 'Approved', 'Completed', 'Forwarded to Recruiter'].includes(status);
   };
 
   const handleSheetReview = async (
@@ -548,17 +561,24 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           reportStatus: action === 'Returned for Correction' ? 'Correction Required' : action === 'Approved' ? 'Approved' : (sheet as unknown as Record<string, unknown>).reportStatus,
           reviewComments: sheetReviewComment.trim() || undefined,
         } as TechEvaluationSheetRecord);
-      setSelectedSheet(next);
-      showToast(
-        action === 'Returned for Correction'
-          ? `Returned evaluation sheet for correction — ${sheet.candidateName}`
-          : `Technical evaluation sheet ${action.toLowerCase()} for ${sheet.candidateName}`,
-        action === 'Approved' ? 'success' : 'info'
-      );
       setSheetReviewComment('');
-      if (action === 'Returned for Correction') {
+      if (isEvaluatorAdmin && action === 'Approved') {
         setSelectedSheet(null);
+        setStatusFilter('Approved');
+        showToast(`Evaluation reviewed and marked completed — ${sheet.candidateName}`, 'success');
         reloadReviewQueues();
+      } else {
+        setSelectedSheet(next);
+        showToast(
+          action === 'Returned for Correction'
+            ? `Returned evaluation sheet for correction — ${sheet.candidateName}`
+            : `Technical evaluation sheet ${action.toLowerCase()} for ${sheet.candidateName}`,
+          action === 'Approved' ? 'success' : 'info'
+        );
+        if (action === 'Returned for Correction') {
+          setSelectedSheet(null);
+          reloadReviewQueues();
+        }
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to update sheet review status', 'error');
@@ -591,12 +611,15 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       showToast(
         action === 'Returned for Correction'
           ? `Returned feedback for correction — ${String(record.candidateName || 'candidate')}`
-          : `Evaluator feedback ${action.toLowerCase()}`,
+          : isEvaluatorAdmin && action === 'Approved'
+            ? `Evaluation reviewed and marked completed — ${String(record.candidateName || 'candidate')}`
+            : `Evaluator feedback ${action.toLowerCase()}`,
         action === 'Approved' ? 'success' : 'info'
       );
       setFeedbackReviewComment('');
       setSelectedFeedback(null);
-      if (action === 'Returned for Correction') reloadReviewQueues();
+      if (isEvaluatorAdmin && action === 'Approved') setStatusFilter('Approved');
+      if (action === 'Returned for Correction' || (isEvaluatorAdmin && action === 'Approved')) reloadReviewQueues();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to update evaluator feedback.', 'error');
     } finally {
@@ -604,25 +627,74 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
     }
   };
 
+  const selfEvaluatorId = currentUser?.evaluatorId || 'EV-ADMIN';
+  const selfEvaluatorName = currentUser?.name || 'Meera Nair';
+
+  const closeRecheckDialogs = () => {
+    setSelectedRecheck(null);
+    setRecheckDecision(null);
+    setRecheckDecisionComment('');
+    setAssignDialogOpen(false);
+    setAssigneeEvaluatorId('');
+    setAssignReason('');
+  };
+
+  const openAssignDialog = () => {
+    setRecheckDecision('Selected');
+    setAssigneeEvaluatorId('');
+    setAssignReason('');
+    setAssignDialogOpen(true);
+    void evaluatorsApi.list()
+      .then((res) => {
+        const rows = Array.isArray(res.evaluators) ? res.evaluators : [];
+        const active = rows
+          .filter((row) => row.active !== false && String(row.profileStatus || 'Active') === 'Active')
+          .map((row) => ({ id: row.id, name: row.name, employeeId: row.employeeId }));
+        const self = active.find((row) => row.id === selfEvaluatorId) || {
+          id: selfEvaluatorId,
+          name: selfEvaluatorName,
+          employeeId: 'EMP-TE-ADMIN',
+        };
+        setAssignEvaluators([self, ...active.filter((row) => row.id !== selfEvaluatorId)]);
+      })
+      .catch(() => setAssignEvaluators([]));
+  };
+
   const confirmRecheckDecision = async () => {
     if (!selectedRecheck || !recheckDecision) return;
+    const reason = (recheckDecision === 'Selected' ? assignReason : recheckDecisionComment).trim();
+    if (!reason) {
+      showToast('Enter a reason before confirming.', 'error');
+      return;
+    }
+    if (recheckDecision === 'Selected' && !assigneeEvaluatorId) {
+      showToast('Assign this Re-Evaluation to an evaluator.', 'error');
+      return;
+    }
+    const assignee = assignEvaluators.find((row) => row.id === assigneeEvaluatorId);
     setRecheckDeciding(true);
     try {
       await feedbackApi.decideRecheck(
         String(selectedRecheck.id),
         recheckDecision,
-        recheckDecisionComment.trim() || undefined
+        reason,
+        recheckDecision === 'Selected'
+          ? {
+              assigneeEvaluatorId,
+              assigneeEvaluatorName: assignee?.name || (assigneeEvaluatorId === selfEvaluatorId ? selfEvaluatorName : undefined),
+            }
+          : undefined
       );
       showToast(
-        `${String(selectedRecheck.candidateName || 'Candidate')} marked ${recheckDecision}`,
+        recheckDecision === 'Selected'
+          ? `${String(selectedRecheck.candidateName || 'Candidate')} assigned for Re-Evaluation to ${assignee?.name || selfEvaluatorName}`
+          : `${String(selectedRecheck.candidateName || 'Candidate')} rejected and sent to Recruiter`,
         recheckDecision === 'Selected' ? 'success' : 'info'
       );
-      setSelectedRecheck(null);
-      setRecheckDecision(null);
-      setRecheckDecisionComment('');
+      closeRecheckDialogs();
       reloadReviewQueues();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Unable to record recheck decision.', 'error');
+      showToast(error instanceof Error ? error.message : 'Unable to record Re-Evaluation decision.', 'error');
     } finally {
       setRecheckDeciding(false);
     }
@@ -832,7 +904,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
           {[
             ['Visible', reviewSummary.total],
             ['Pending', reviewSummary.pending],
-            ['Approved', reviewSummary.approved],
+            [isEvaluatorAdmin ? 'Completed' : 'Approved', reviewSummary.approved],
             ...(isEvaluatorAdmin
               ? []
               : ([['Forwarded', reviewSummary.forwarded]] as Array<[string, number]>)),
@@ -979,10 +1051,10 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
             <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
               <FilterAltOutlinedIcon fontSize="small" sx={{ color: 'var(--color-primary)' }} />
               {[
-                ['All', 'All'],
                 ['Pending Review', 'Pending'],
-                ['Returned for Correction', 'Returned'],
-                ['Recheck', 'Recheck'],
+                ['Returned for Correction', 'Return'],
+                ['Recheck', 'Re-Evaluation'],
+                ['Approved', 'Completed'],
               ].map(([value, label]) => (
                 <Chip
                   key={value}
@@ -1027,7 +1099,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   size="small"
                   aria-label="Reset filters"
                   onClick={() => {
-                    setStatusFilter('All');
+                    setStatusFilter('Pending Review');
                     setAppliedFromDate('');
                     setAppliedToDate('');
                   }}
@@ -1066,10 +1138,14 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
             }}
           >
             <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
-              Recheck Requests · {filteredRechecks.length}
+              {isEvaluatorAdmin ? 'Re-Evaluation Requests' : 'Recheck Requests'} · {filteredRechecks.length}
             </Typography>
             {filteredRechecks.length === 0 ? (
-              <Alert severity="info">No pending recheck requests from Recruiters.</Alert>
+              <Alert severity="info">
+                {isEvaluatorAdmin
+                  ? 'No pending Re-Evaluation requests from Recruiters.'
+                  : 'No pending recheck requests from Recruiters.'}
+              </Alert>
             ) : (
               <DataTable
                 rows={filteredRechecks}
@@ -1129,7 +1205,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   },
                   {
                     id: 'reason',
-                    label: 'Recheck Reason',
+                    label: isEvaluatorAdmin ? 'Re-Evaluation Reason' : 'Recheck Reason',
                     render: (row) => <Typography variant="body2">{String(row.reason || '—')}</Typography>,
                   },
                   {
@@ -1157,6 +1233,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                           setSelectedRecheck(row);
                           setRecheckDecision(null);
                           setRecheckDecisionComment('');
+                          setAssignDialogOpen(false);
+                          setAssigneeEvaluatorId('');
+                          setAssignReason('');
                         }}
                       >
                         Review
@@ -1165,9 +1244,9 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   },
                 ]}
                 getRowId={(row) => String(row.id)}
-                searchPlaceholder="Search recheck by candidate..."
-                emptyTitle="No recheck requests"
-                emptyDescription="Recruiter recheck requests will appear here."
+                searchPlaceholder={isEvaluatorAdmin ? 'Search Re-Evaluation by candidate...' : 'Search recheck by candidate...'}
+                emptyTitle={isEvaluatorAdmin ? 'No Re-Evaluation requests' : 'No recheck requests'}
+                emptyDescription={isEvaluatorAdmin ? 'Recruiter Re-Evaluation requests will appear here.' : 'Recruiter recheck requests will appear here.'}
               />
             )}
           </Paper>
@@ -1680,7 +1759,19 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                 {feedbackReturnBusy ? 'Returning...' : 'Return for Correction'}
               </Button>
             )}
-            {!mine
+            {isEvaluatorAdmin
+              && !mine
+              && ['Submitted', 'Pending Review', 'Feedback Submitted'].includes(String(selectedFeedback.status || 'Submitted')) && (
+              <Button
+                variant="contained"
+                startIcon={<CheckCircleOutlineIcon fontSize="small" />}
+                onClick={() => void handleFeedbackReview(selectedFeedback, 'Approved')}
+              >
+                Completed
+              </Button>
+            )}
+            {!isEvaluatorAdmin
+              && !mine
               && selectedFeedback.status !== 'Approved'
               && selectedFeedback.status !== 'Draft'
               && selectedFeedback.status !== 'Forwarded to Recruiter'
@@ -1847,7 +1938,19 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                   {sheetReturnBusy ? 'Returning...' : 'Return for Correction'}
                 </Button>
               )}
-              {!mine
+              {isEvaluatorAdmin
+                && !mine
+                && String((selectedSheet as unknown as Record<string, unknown>).reportStatus || selectedSheet.status || 'Submitted') === 'Submitted' && (
+                <Button
+                  variant="contained"
+                  startIcon={<CheckCircleOutlineIcon fontSize="small" />}
+                  onClick={() => void handleSheetReview(selectedSheet, 'Approved')}
+                >
+                  Completed
+                </Button>
+              )}
+              {!isEvaluatorAdmin
+                && !mine
                 && !['Approved', 'Draft', 'Forwarded to Recruiter', 'Correction Required', 'Returned for Correction'].includes(
                   String((selectedSheet as unknown as Record<string, unknown>).reportStatus || 'Submitted')
                 ) && (
@@ -1936,55 +2039,105 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       </Dialog>
 
       <Dialog
-        open={Boolean(selectedRecheck)}
+        open={Boolean(selectedRecheck) && !assignDialogOpen}
         onClose={() => {
-          if (!recheckDeciding) {
-            setSelectedRecheck(null);
-            setRecheckDecision(null);
-            setRecheckDecisionComment('');
-          }
+          if (!recheckDeciding) closeRecheckDialogs();
         }}
-        maxWidth="md"
+        maxWidth="lg"
         fullWidth
       >
-        <DialogTitle sx={{ fontWeight: 800 }}>Recheck Review</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 800 }}>{isEvaluatorAdmin ? 'Re-Evaluation Review' : 'Recheck Review'}</DialogTitle>
         <DialogContent dividers>
           {selectedRecheck && (
             <Box sx={{ display: 'grid', gap: 1.5 }}>
               <Typography variant="body2">
-                <strong>Candidate:</strong> {String(selectedRecheck.candidateName || '—')}
-              </Typography>
-              <Typography variant="body2">
-                <strong>Client / Role:</strong> {String(selectedRecheck.clientName || '—')} · {String(selectedRecheck.appliedPosition || '—')}
-              </Typography>
-              <Typography variant="body2">
                 <strong>Requested by:</strong> {String(selectedRecheck.recruiterName || 'Recruiter')} · {formatDateTime(String(selectedRecheck.requestedAt || ''))}
               </Typography>
               <Alert severity="warning" sx={{ borderRadius: '10px' }}>
-                <strong>Recheck reason:</strong> {String(selectedRecheck.reason || '—')}
+                <strong>{isEvaluatorAdmin ? 'Re-Evaluation reason:' : 'Recheck reason:'}</strong> {String(selectedRecheck.reason || '—')}
               </Alert>
               {(() => {
                 const evaluationId = String(selectedRecheck.evaluationId || selectedRecheck.interviewId || '');
-                const sheet = submittedSheets.find((item) => item.evaluationId === evaluationId);
+                const sheetId = String(selectedRecheck.sheetId || '');
+                const sheet = submittedSheets.find((item) => item.id === sheetId)
+                  || submittedSheets.find((item) => item.evaluationId === evaluationId);
                 const feedback = submittedFeedback.find(
                   (item) => String(item.interviewId || item.evaluationId || '') === evaluationId
                 );
+                const sheetStatus = sheet
+                  ? String((sheet as unknown as Record<string, unknown>).reportStatus || sheet.status || 'Submitted')
+                  : '';
+                const criteria = sheet && Array.isArray(sheet.criteria) ? sheet.criteria : [];
                 return (
                   <>
-                    <Paper variant="outlined" sx={{ p: 1.5, borderRadius: '12px' }}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>Technical Evaluation Sheet</Typography>
-                      {sheet ? (
-                        <>
-                          <Typography variant="body2">Status: {String((sheet as unknown as Record<string, unknown>).reportStatus || sheet.status)}</Typography>
-                          <Typography variant="body2">Rating: {sheet.overallRating} / 5 · Recommendation: {sheet.finalRecommendation || '—'}</Typography>
-                          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
-                            Submitted {formatDateTime(sheet.submittedAt || sheet.updatedAt)} by {sheet.evaluatorName}
-                          </Typography>
-                        </>
-                      ) : (
-                        <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>No evaluation sheet found for this candidate.</Typography>
-                      )}
-                    </Paper>
+                    {sheet ? (
+                      <>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
+                          <Box>
+                            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                              Technical Evaluation Sheet — {sheet.candidateName}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {sheet.evaluationId} · Evaluator: {sheet.evaluatorName} · Client: <ClientName name={sheet.clientName} />
+                            </Typography>
+                          </Box>
+                          <StatusBadge status={sheetStatus} size="md" />
+                        </Box>
+                        <Box sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
+                          <Typography variant="body2"><strong>Candidate:</strong> {sheet.candidateName} ({sheet.candidateId})</Typography>
+                          <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation ID' : 'Interview ID'}:</strong> {sheet.evaluationId}</Typography>
+                          <Typography variant="body2"><strong>Job Position:</strong> {Array.isArray(sheet.skills) && sheet.skills.length ? sheet.skills.join(', ') : String(selectedRecheck.appliedPosition || '—')}</Typography>
+                          <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation Date' : 'Interview Date'}:</strong> {sheet.evaluationDate ? formatDateOnly(sheet.evaluationDate) : '—'}</Typography>
+                          <Typography variant="body2"><strong>Submitted by:</strong> {sheet.submittedBy || sheet.evaluatorName}</Typography>
+                          <Typography variant="body2"><strong>Status:</strong> {sheetStatus}</Typography>
+                        </Box>
+                        <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto' }}>
+                          <Table size="small" sx={{ minWidth: 650 }}>
+                            <TableHead>
+                              <TableRow sx={{ background: 'var(--color-bg-subtle)' }}>
+                                <TableCell sx={{ fontWeight: 700, width: 55 }}>Sr. No.</TableCell>
+                                <TableCell sx={{ fontWeight: 700, minWidth: 220 }}>Criteria</TableCell>
+                                <TableCell sx={{ fontWeight: 700, width: 130 }}>Evaluator Rating</TableCell>
+                                <TableCell sx={{ fontWeight: 700, minWidth: 300 }}>Remarks / Notes / Observation</TableCell>
+                              </TableRow>
+                            </TableHead>
+                            <TableBody>
+                              {criteria.map((criterion, index) => (
+                                <TableRow key={criterion.id || `${criterion.criterion}-${index}`}>
+                                  <TableCell>{index + 1}</TableCell>
+                                  <TableCell>{criterion.criterion || '—'}</TableCell>
+                                  <TableCell sx={{ fontWeight: 700 }}>{criterion.rating ?? '—'} / 5</TableCell>
+                                  <TableCell>{criterion.remarks || '—'}</TableCell>
+                                </TableRow>
+                              ))}
+                              <TableRow sx={{ background: 'var(--color-bg-subtle)' }}>
+                                <TableCell colSpan={2} sx={{ fontWeight: 800 }}>Calculated Overall Rating</TableCell>
+                                <TableCell sx={{ fontWeight: 800, color: 'var(--color-primary)' }}>{sheet.overallRating} / 5.0</TableCell>
+                                <TableCell />
+                              </TableRow>
+                            </TableBody>
+                          </Table>
+                        </TableContainer>
+                        {(sheet.finalRecommendation || sheet.strengths || sheet.areasOfImprovement || sheet.additionalComments) && (
+                          <Paper variant="outlined" sx={{ p: 2, borderRadius: '8px' }}>
+                            {sheet.finalRecommendation && (
+                              <Typography variant="body2" sx={{ mb: 1 }}><strong>Final Recommendation:</strong> {sheet.finalRecommendation}</Typography>
+                            )}
+                            {sheet.strengths && (
+                              <Typography variant="body2" sx={{ mb: 1 }}><strong>Strengths:</strong> {sheet.strengths}</Typography>
+                            )}
+                            {sheet.areasOfImprovement && (
+                              <Typography variant="body2" sx={{ mb: 1 }}><strong>Areas of Improvement:</strong> {sheet.areasOfImprovement}</Typography>
+                            )}
+                            {sheet.additionalComments && (
+                              <Typography variant="body2"><strong>Additional Comments:</strong> {sheet.additionalComments}</Typography>
+                            )}
+                          </Paper>
+                        )}
+                      </>
+                    ) : (
+                      <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>No evaluation sheet found for this candidate.</Typography>
+                    )}
                     <Paper variant="outlined" sx={{ p: 1.5, borderRadius: '12px' }}>
                       <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>Feedback Form</Typography>
                       {feedback ? (
@@ -2004,20 +2157,23 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               })()}
               {String(selectedRecheck.status) === 'Recheck Pending' && (
                 <>
-                  <TextField
-                    label="Decision notes (optional)"
-                    value={recheckDecisionComment}
-                    onChange={(event) => setRecheckDecisionComment(event.target.value)}
-                    multiline
-                    minRows={2}
-                    fullWidth
-                  />
+                  {recheckDecision === 'Rejected' && (
+                    <TextField
+                      label="Reason for rejection"
+                      value={recheckDecisionComment}
+                      onChange={(event) => setRecheckDecisionComment(event.target.value)}
+                      multiline
+                      minRows={2}
+                      fullWidth
+                      required
+                    />
+                  )}
                   <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                     <Button
                       variant={recheckDecision === 'Selected' ? 'contained' : 'outlined'}
                       color="success"
                       startIcon={<HowToRegOutlinedIcon fontSize="small" />}
-                      onClick={() => setRecheckDecision('Selected')}
+                      onClick={() => openAssignDialog()}
                     >
                       Selected
                     </Button>
@@ -2036,24 +2192,95 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
           <Button
-            onClick={() => {
-              setSelectedRecheck(null);
-              setRecheckDecision(null);
-              setRecheckDecisionComment('');
-            }}
+            onClick={() => closeRecheckDialogs()}
             disabled={recheckDeciding}
           >
             Close
           </Button>
-          {String(selectedRecheck?.status || '') === 'Recheck Pending' && (
+          {String(selectedRecheck?.status || '') === 'Recheck Pending' && recheckDecision === 'Rejected' && (
             <Button
               variant="contained"
-              disabled={!recheckDecision || recheckDeciding}
+              color="error"
+              disabled={!recheckDecisionComment.trim() || recheckDeciding}
               onClick={() => void confirmRecheckDecision()}
             >
-              {recheckDeciding ? 'Saving…' : `Confirm ${recheckDecision || 'Decision'}`}
+              {recheckDeciding ? 'Saving…' : 'Confirm Rejected'}
             </Button>
           )}
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={assignDialogOpen && Boolean(selectedRecheck)}
+        onClose={() => {
+          if (!recheckDeciding) {
+            setAssignDialogOpen(false);
+            setRecheckDecision(null);
+            setAssigneeEvaluatorId('');
+            setAssignReason('');
+          }
+        }}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 800 }}>Assign Re-Evaluation</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" sx={{ mb: 1.5 }}>
+            Assign {String(selectedRecheck?.candidateName || 'this candidate')} to an evaluator, including yourself.
+          </Typography>
+          <RadioGroup
+            value={assigneeEvaluatorId}
+            onChange={(event) => setAssigneeEvaluatorId(event.target.value)}
+          >
+            {assignEvaluators.map((evaluator) => (
+              <FormControlLabel
+                key={evaluator.id}
+                value={evaluator.id}
+                control={<Radio />}
+                label={
+                  evaluator.id === selfEvaluatorId
+                    ? `Assign to myself (${evaluator.name})`
+                    : `${evaluator.name}${evaluator.employeeId ? ` · ${evaluator.employeeId}` : ''}`
+                }
+              />
+            ))}
+          </RadioGroup>
+          {assignEvaluators.length === 0 && (
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mb: 1.5 }}>
+              No evaluators are available to assign.
+            </Typography>
+          )}
+          <TextField
+            label="Reason"
+            value={assignReason}
+            onChange={(event) => setAssignReason(event.target.value)}
+            multiline
+            minRows={2}
+            fullWidth
+            required
+            sx={{ mt: 1.5 }}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+          <Button
+            onClick={() => {
+              setAssignDialogOpen(false);
+              setRecheckDecision(null);
+              setAssigneeEvaluatorId('');
+              setAssignReason('');
+            }}
+            disabled={recheckDeciding}
+          >
+            Back
+          </Button>
+          <Button
+            variant="contained"
+            color="success"
+            disabled={!assigneeEvaluatorId || !assignReason.trim() || recheckDeciding}
+            onClick={() => void confirmRecheckDecision()}
+          >
+            {recheckDeciding ? 'Saving…' : 'Confirm Selected'}
+          </Button>
         </DialogActions>
       </Dialog>
     </PageTransition>

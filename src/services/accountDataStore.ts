@@ -70,10 +70,44 @@ function ensureAdminEvaluatorInAccount(data: AccountData): void {
   data.snapshots['/evaluators'] = snapshot;
 }
 
+function mergeMissingSeedRows(
+  data: AccountData,
+  path: string,
+  key: string
+): boolean {
+  const seedSnap = (workspace as Record<string, unknown>)[path];
+  const seedRows =
+    seedSnap && typeof seedSnap === 'object' && Array.isArray((seedSnap as Record<string, unknown>)[key])
+      ? ((seedSnap as Record<string, unknown>)[key] as Array<Record<string, unknown>>)
+      : [];
+  const currentSnap = (data.snapshots[path] as Record<string, unknown> | undefined) || { [key]: [] };
+  const currentRows = Array.isArray(currentSnap[key])
+    ? [...(currentSnap[key] as Array<Record<string, unknown>>)]
+    : [];
+  const ids = new Set(currentRows.map((row) => String(row.id || '')));
+  let added = false;
+  for (const row of seedRows) {
+    const id = String(row.id || '');
+    if (!id || ids.has(id)) continue;
+    currentRows.push(structuredClone(row));
+    ids.add(id);
+    added = true;
+  }
+  if (added) data.snapshots[path] = { ...currentSnap, [key]: currentRows };
+  return added;
+}
+
+function ensureReviewSeedRows(userId: string, data: AccountData): void {
+  const addedSheets = mergeMissingSeedRows(data, '/feedback/sheets/list', 'sheets');
+  const addedFeedback = mergeMissingSeedRows(data, '/feedback', 'feedback');
+  if (addedSheets || addedFeedback) saveAccountData(userId, data);
+}
+
 function getAccountData(userId: string): AccountData {
   const inMemory = memoryStore.get(userId);
   if (inMemory) {
     ensureAdminEvaluatorInAccount(inMemory);
+    ensureReviewSeedRows(userId, inMemory);
     return inMemory;
   }
 
@@ -85,6 +119,7 @@ function getAccountData(userId: string): AccountData {
         parsed.snapshots = { ...structuredClone(workspace), ...parsed.snapshots };
         ensureAdminEvaluatorInAccount(parsed);
         memoryStore.set(userId, parsed);
+        ensureReviewSeedRows(userId, parsed);
         return parsed;
       }
     }
@@ -1045,39 +1080,163 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
     const existing = listSharedRechecks().find((row) => row.id === recheckId);
     if (!existing) throw new Error('Recheck request not found.');
     if (existing.status !== 'Recheck Pending') throw new Error('This recheck was already decided.');
+    const comments = String(payload.comments || '').trim();
+    if (!comments) throw new Error('Enter a reason before confirming.');
     const now = new Date().toISOString();
     const decidedBy = getActiveApiAccountName() || 'Technical Evaluator Admin';
+
+    if (decision === 'Selected') {
+      const assigneeEvaluatorId = String(payload.assigneeEvaluatorId || '').trim();
+      if (!assigneeEvaluatorId) throw new Error('Assign this Re-Evaluation to an evaluator.');
+      const evaluator = findExistingEntity('evaluators', assigneeEvaluatorId) || {};
+      const assigneeEvaluatorName = String(
+        payload.assigneeEvaluatorName || evaluator.name || (assigneeEvaluatorId === 'EV-ADMIN' ? 'Meera Nair' : 'Evaluator')
+      );
+      const original = findExistingEntity('interviews', existing.evaluationId) || {};
+      const reevaluationInterviewId = `INT-REEVAL-${existing.id}`;
+      const start = new Date(Date.now() + 60 * 60 * 1000);
+      const end = new Date(start.getTime() + Number(original.durationMins || 60) * 60 * 1000);
+      const meetingLink = String(
+        original.meetingLink || original.recruiterInviteLink || 'https://teams.microsoft.com/l/meetup-join/reevaluation'
+      );
+      const reevaluationInterview: Record<string, unknown> = {
+        ...original,
+        id: reevaluationInterviewId,
+        candidateId: existing.candidateId,
+        candidateName: existing.candidateName || original.candidateName || '',
+        candidateEmail: original.candidateEmail || '',
+        candidatePhone: original.candidatePhone || '',
+        clientId: original.clientId || '',
+        clientName: existing.clientName || original.clientName || '',
+        appliedPosition: existing.appliedPosition || original.appliedPosition || '',
+        requiredSkills: Array.isArray(original.requiredSkills) ? original.requiredSkills : [],
+        evaluatorId: assigneeEvaluatorId,
+        evaluatorName: assigneeEvaluatorName,
+        evaluatorEmployeeId: String(evaluator.employeeId || (assigneeEvaluatorId === 'EV-ADMIN' ? 'EMP-TE-ADMIN' : '')),
+        status: 'Scheduled',
+        scheduledStart: start.toISOString(),
+        scheduledEnd: end.toISOString(),
+        durationMins: Number(original.durationMins || 60),
+        timezone: String(original.timezone || 'Asia/Kolkata'),
+        meetingPlatform: original.meetingPlatform || 'Microsoft Teams',
+        meetingLink,
+        recruiterInviteLink: original.recruiterInviteLink || meetingLink,
+        startedAt: null,
+        completedAt: null,
+        completionOutcome: null,
+        candidateDecision: null,
+        incompleteReason: null,
+        rejectionRemarks: null,
+        reevaluation: true,
+        reevaluationReason: comments,
+        recheckId: existing.id,
+        originalEvaluationId: existing.evaluationId,
+        requestedAt: now,
+      };
+      patchSharedInterview(reevaluationInterviewId, reevaluationInterview);
+      const updated: RecheckRecord = {
+        ...existing,
+        status: 'Selected',
+        decision: 'Selected',
+        decidedAt: now,
+        decidedBy,
+        decisionComments: comments,
+        assigneeEvaluatorId,
+        assigneeEvaluatorName,
+        reevaluationInterviewId,
+      };
+      upsertSharedRecheck(updated);
+      patchSharedCandidate(existing.candidateId, {
+        evaluationStatus: 'Re-Evaluation',
+        recheckStatus: 'Selected',
+        recheckDecision: 'Selected',
+        recheckDecidedAt: now,
+        recheckDecidedBy: decidedBy,
+        recheckAssigneeEvaluatorId: assigneeEvaluatorId,
+        recheckAssigneeEvaluatorName: assigneeEvaluatorName,
+        reevaluationInterviewId,
+        reevaluationReason: comments,
+      });
+      patchSharedInterview(existing.evaluationId, {
+        recheckStatus: 'Selected',
+        recheckDecidedAt: now,
+        recheckDecidedBy: decidedBy,
+        recheckAssigneeEvaluatorId: assigneeEvaluatorId,
+        reevaluationInterviewId,
+      });
+      pushSharedNotification({
+        title: 'Re-Evaluation assigned',
+        message: `${existing.candidateName}: assigned to ${assigneeEvaluatorName} for Re-Evaluation — ${comments}`,
+        audience: assigneeEvaluatorId === 'EV-ADMIN' ? ['EVALUATOR_ADMIN'] : ['EVALUATOR'],
+        candidateId: existing.candidateId,
+        evaluationId: reevaluationInterviewId,
+      });
+      notifyAccountDataChanged({ family: 'rechecks', path: cleanPath, entityId: updated.id, entity: updated as unknown as Record<string, unknown>, method });
+      notifyAccountDataChanged({ family: 'interviews', path: `/interviews/${encodeURIComponent(reevaluationInterviewId)}`, entityId: reevaluationInterviewId, entity: reevaluationInterview, method: 'POST' });
+      return { recheck: updated, interview: reevaluationInterview };
+    }
+
     const updated: RecheckRecord = {
       ...existing,
-      status: decision,
-      decision,
+      status: 'Rejected',
+      decision: 'Rejected',
       decidedAt: now,
       decidedBy,
-      decisionComments: String(payload.comments || ''),
+      decisionComments: comments,
     };
     upsertSharedRecheck(updated);
+    const rejectionFeedback = {
+      id: `FDB-REEVAL-REJECT-${existing.id}`,
+      interviewId: existing.evaluationId,
+      evaluationId: existing.evaluationId,
+      candidateId: existing.candidateId,
+      candidateName: existing.candidateName,
+      clientName: existing.clientName || '',
+      appliedPosition: existing.appliedPosition || '',
+      submissionSource: 'ADMIN',
+      documentKind: 'rejection_remarks',
+      recommendation: 'Not Recommended',
+      conclusion: 'Rejected',
+      additionalComments: comments,
+      remark: comments,
+      reason: comments,
+      rejectionRemarks: comments,
+      candidateDecision: 'Rejected',
+      status: 'Forwarded to Recruiter',
+      recruiterVisible: true,
+      isLocked: true,
+      submittedAt: now,
+      submittedBy: decidedBy,
+      forwardedAt: now,
+      forwardedBy: decidedBy,
+      updatedAt: now,
+    };
+    upsertSharedFeedback(rejectionFeedback);
     patchSharedCandidate(existing.candidateId, {
-      evaluationStatus: decision,
-      recheckStatus: decision,
-      recheckDecision: decision,
+      evaluationStatus: 'Rejected',
+      recheckStatus: 'Rejected',
+      recheckDecision: 'Rejected',
       recheckDecidedAt: now,
       recheckDecidedBy: decidedBy,
-      candidateDecision: decision,
+      candidateDecision: 'Rejected',
+      rejectionRemarks: comments,
     });
     patchSharedInterview(existing.evaluationId, {
-      candidateDecision: decision,
-      recheckStatus: decision,
+      candidateDecision: 'Rejected',
+      recheckStatus: 'Rejected',
       recheckDecidedAt: now,
       recheckDecidedBy: decidedBy,
+      rejectionRemarks: comments,
     });
     pushSharedNotification({
-      title: `Candidate ${decision}`,
-      message: `${existing.candidateName}: TE Admin marked ${decision}${payload.comments ? ` — ${payload.comments}` : ''}`,
+      title: 'Re-Evaluation rejected',
+      message: `${existing.candidateName}: TE Admin rejected the Re-Evaluation — ${comments}`,
       audience: ['RECRUITER'],
       candidateId: existing.candidateId,
       evaluationId: existing.evaluationId,
     });
     notifyAccountDataChanged({ family: 'rechecks', path: cleanPath, entityId: updated.id, entity: updated as unknown as Record<string, unknown>, method });
+    notifyAccountDataChanged({ family: 'feedback', path: `/feedback/${encodeURIComponent(String(rejectionFeedback.id))}`, entityId: rejectionFeedback.id, entity: rejectionFeedback, method: 'POST' });
     return { recheck: updated };
   }
 

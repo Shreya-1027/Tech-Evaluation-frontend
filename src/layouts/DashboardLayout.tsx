@@ -554,8 +554,8 @@ export const DashboardLayout: React.FC = () => {
               justifyContent: collapsed ? 'center' : 'flex-start',
               gap: 1,
               px: collapsed ? 0 : 1,
-              color: tokens.sidebarMuted,
-              '&:hover': { color: tokens.sidebarActiveText, backgroundColor: tokens.sidebarActive },
+              color: '#111111',
+              '&:hover': { color: '#111111', backgroundColor: 'rgba(17, 17, 17, 0.08)' },
             }}
           >
             {collapsed ? <ChevronRightIcon fontSize="small" /> : <ChevronLeftIcon fontSize="small" />}
@@ -938,7 +938,7 @@ export const DashboardLayout: React.FC = () => {
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>
                   {currentUser?.email}
                 </Typography>
-                <Typography variant="caption" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+                <Typography variant="caption" sx={{ color: '#000000', fontWeight: 600 }}>
                   {currentUser ? ROLE_LABELS[currentUser.role] : ''}
                 </Typography>
               </Box>

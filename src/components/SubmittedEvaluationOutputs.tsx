@@ -214,9 +214,18 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
             correctionInProgress: !visible && (status === 'Correction Required' || f.recruiterVisible === false),
           } as SharedFeedbackRow;
         });
-        const byInterviewId = new Map<string, SharedFeedbackRow>(
-          mapped.map((item) => [item.interviewId, item] as const)
-        );
+        const byInterviewId = new Map<string, SharedFeedbackRow>();
+        mapped.forEach((item) => {
+          const key = String(item.interviewId || item.id || '');
+          const prior = byInterviewId.get(key);
+          const itemIsRejection = String((item as unknown as Record<string, unknown>).documentKind || '') === 'rejection_remarks'
+            || item.candidateDecision === 'Rejected';
+          const priorIsRejection = prior
+            ? String((prior as unknown as Record<string, unknown>).documentKind || '') === 'rejection_remarks'
+              || prior.candidateDecision === 'Rejected'
+            : false;
+          if (!prior || itemIsRejection || !priorIsRejection) byInterviewId.set(key, item);
+        });
         outcomesResult.interviews
           .filter((interview) => interview.status === 'Completed' && (
             interview.completionOutcome === 'Incomplete' || interview.candidateDecision === 'Rejected'

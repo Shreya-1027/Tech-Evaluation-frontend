@@ -48,12 +48,14 @@ import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { candidatesApi, feedbackApi, interviewsApi, transcriptsApi } from '../../services/apiClient';
+import { getAccountSnapshot, saveAccountSnapshot } from '../../services/accountDataStore';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
+import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
 import { TeAdminCandidateDetailsDrawer } from '../candidates/TeAdminCandidateDetailsDrawer';
 import { CandidateDto, InterviewDto, TranscriptBundleDto } from '../../types';
 import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
 
-type AdminInterviewTab = 'upcoming' | 'completed' | 'incomplete';
+type AdminInterviewTab = 'upcoming' | 'completed' | 'incomplete' | 'reevaluation';
 type CompletionStatusFilter =
   | 'all'
   | 'pending-sheet'
@@ -580,8 +582,44 @@ function buildTeAdminUpcomingMocks(timezone: string): InterviewDto[] {
 
 function mergeTeAdminUpcomingMocks(list: InterviewDto[], timezone: string): InterviewDto[] {
   const mocks = buildTeAdminUpcomingMocks(timezone);
-  const existingIds = new Set(list.map((item) => item.id));
-  return [...mocks.filter((item) => !existingIds.has(item.id)), ...list];
+  const mockById = new Map(mocks.map((item) => [item.id, item]));
+  // Completing a demo upcoming row can persist only the outcome fields. Restore the
+  // candidate details so the interview stays readable after it moves to Completed.
+  const restored = list.map((item) => {
+    const mock = mockById.get(item.id);
+    if (!mock) return item;
+    return {
+      ...mock,
+      ...item,
+      candidateId: item.candidateId || mock.candidateId,
+      candidateName: item.candidateName || mock.candidateName,
+      appliedPosition: item.appliedPosition || mock.appliedPosition,
+      clientId: item.clientId || mock.clientId,
+      clientName: item.clientName || mock.clientName,
+      requiredSkills: item.requiredSkills?.length ? item.requiredSkills : mock.requiredSkills,
+      scheduledStart: item.scheduledStart || mock.scheduledStart,
+      scheduledEnd: item.scheduledEnd || mock.scheduledEnd,
+      timezone: item.timezone || mock.timezone,
+      meetingLink: item.meetingLink || mock.meetingLink,
+      recruiterInviteLink: item.recruiterInviteLink || mock.recruiterInviteLink,
+      inviteSentBy: item.inviteSentBy || mock.inviteSentBy,
+      evaluatorId: item.evaluatorId || mock.evaluatorId,
+      evaluatorName: item.evaluatorName || mock.evaluatorName,
+    };
+  });
+  const existingIds = new Set(restored.map((item) => item.id));
+  return [...mocks.filter((item) => !existingIds.has(item.id)), ...restored];
+}
+
+/** Demo upcoming rows live only in this view until they are completed. Save the full interview first so completion keeps the candidate details. */
+function persistTeAdminInterview(interview: InterviewDto): void {
+  const snapshot = getAccountSnapshot<{ interviews?: InterviewDto[] }>('/interviews');
+  if (!snapshot || !Array.isArray(snapshot.interviews)) return;
+  const interviews = [...snapshot.interviews];
+  const index = interviews.findIndex((item) => item.id === interview.id);
+  if (index >= 0) interviews[index] = { ...interviews[index], ...interview };
+  else interviews.unshift(interview);
+  saveAccountSnapshot('/interviews', { ...snapshot, interviews });
 }
 
 function isIncompleteDecision(interview: InterviewDto): boolean {
@@ -627,20 +665,6 @@ function hasSubmittedHistory(interview: InterviewDto): boolean {
     return outcomeRemarksSubmitted(interview);
   }
   return false;
-}
-
-function adminEvalLabel(interview: InterviewDto): string {
-  if (isIncompleteDecision(interview) || isRejectedDecision(interview)) return 'Not required';
-  if (interview.adminEvaluationStatus === 'Submitted') return 'Submitted';
-  if (interview.adminEvaluationStatus === 'Draft') return 'Draft';
-  return 'Pending';
-}
-
-function outcomeDisplayLabel(interview: InterviewDto): string {
-  if (isIncompleteDecision(interview)) return 'Incomplete';
-  if (isRejectedDecision(interview)) return 'Rejected';
-  if (interview.candidateDecision === 'Selected') return 'Selected';
-  return 'Completed';
 }
 
 function hasReviewSheetSubmitted(interview: InterviewDto): boolean {
@@ -962,10 +986,14 @@ export const TeAdminInterviewsView: React.FC = () => {
   useTeAdminAccountSync(() => {
     void loadInterviews();
   });
+  useSharedWorkflowSync(() => {
+    void loadInterviews();
+  });
 
   const filteredBase = useMemo(() => {
     return interviews.filter((interview) => {
       if (interview.status === 'Cancelled') return false;
+      if (interview.reevaluation && String(interview.evaluatorId || '') !== 'EV-ADMIN') return false;
       if (appliedFromDate || appliedToDate) {
         const dateKey = getLocalDateKey(interview.scheduledStart || interview.requestedAt, interview.timezone || timezone);
         if (!dateKey) return false;
@@ -976,9 +1004,16 @@ export const TeAdminInterviewsView: React.FC = () => {
     });
   }, [interviews, appliedFromDate, appliedToDate, timezone]);
 
+  const reevaluation = useMemo(() => {
+    return filteredBase
+      .filter((interview) => interview.reevaluation && interview.status !== 'Completed')
+      .sort((a, b) => Date.parse(a.scheduledStart || '') - Date.parse(b.scheduledStart || ''));
+  }, [filteredBase]);
+
   const upcoming = useMemo(() => {
     const now = Date.now();
     return filteredBase
+      .filter((interview) => !interview.reevaluation)
       .filter((interview) => interview.status !== 'Completed')
       .filter((interview) => {
         if (JOINABLE_STATUSES.has(interview.status) || interview.status === 'Assigned') return true;
@@ -1031,12 +1066,18 @@ export const TeAdminInterviewsView: React.FC = () => {
     });
   }, [completed, completionFilter, submittedRecords]);
 
-  const rows = activeTab === 'upcoming' ? upcoming : activeTab === 'incomplete' ? incomplete : completedVisible;
+  const rows = activeTab === 'upcoming'
+    ? upcoming
+    : activeTab === 'reevaluation'
+      ? reevaluation
+      : activeTab === 'incomplete'
+        ? incomplete
+        : completedVisible;
 
   useEffect(() => {
     const paramId = searchParams.get('id');
     const tabParam = searchParams.get('tab');
-    if (tabParam === 'completed' || tabParam === 'upcoming' || tabParam === 'incomplete') {
+    if (tabParam === 'completed' || tabParam === 'upcoming' || tabParam === 'incomplete' || tabParam === 'reevaluation') {
       setActiveTab(tabParam);
     }
     if (!paramId || interviews.length === 0) return;
@@ -1212,6 +1253,7 @@ export const TeAdminInterviewsView: React.FC = () => {
       setBusy(true);
       let saved: InterviewDto | null = null;
       try {
+        persistTeAdminInterview(interview);
         const res = await interviewsApi.complete(interview.id, {
           completionOutcome: options.completionOutcome,
           ...(options.candidateDecision ? { candidateDecision: options.candidateDecision } : {}),
@@ -1275,6 +1317,7 @@ export const TeAdminInterviewsView: React.FC = () => {
     const interview = completeDialogInterview;
     try {
       if (interview.status !== 'Completed') {
+        persistTeAdminInterview(interview);
         await interviewsApi.complete(interview.id, {
           completionOutcome: 'Completed Successfully',
           candidateDecision: 'Rejected',
@@ -1355,6 +1398,7 @@ export const TeAdminInterviewsView: React.FC = () => {
     }
     if (canJoinInterview(interview) && ['Scheduled', 'Upcoming', 'Rescheduled'].includes(interview.status)) {
       try {
+        persistTeAdminInterview(interview);
         const res = await interviewsApi.start(interview.id);
         const updated = res?.interview
           ? mergeCompletedInterview(interview, res.interview, { status: res.interview.status || 'In Progress' })
@@ -1540,7 +1584,7 @@ export const TeAdminInterviewsView: React.FC = () => {
               My Evaluations
             </Typography>
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-              Candidates grouped by Upcoming, Completed, and Incomplete Evaluations
+              Candidates grouped by Upcoming, Re-Evaluation, Completed, and Incomplete Evaluations
             </Typography>
           </Box>
 
@@ -1592,6 +1636,7 @@ export const TeAdminInterviewsView: React.FC = () => {
             }}
           >
             <Tab value="upcoming" label={`Upcoming (${upcoming.length})`} />
+            <Tab value="reevaluation" label={`Re-Evaluation (${reevaluation.length})`} />
             <Tab value="completed" label={`Completed (${completed.length})`} />
             <Tab value="incomplete" label={`Incomplete (${incomplete.length})`} />
           </Tabs>
@@ -1672,6 +1717,8 @@ export const TeAdminInterviewsView: React.FC = () => {
                   <TableCell colSpan={7} align="center" sx={{ py: 5, color: 'var(--color-text-secondary)' }}>
                     {activeTab === 'upcoming'
                       ? 'No upcoming evaluations scheduled right now.'
+                      : activeTab === 'reevaluation'
+                        ? 'No Re-Evaluation assignments right now.'
                       : activeTab === 'incomplete'
                         ? 'No incomplete evaluations recorded.'
                         : completionFilter === 'completed'
@@ -1698,7 +1745,12 @@ export const TeAdminInterviewsView: React.FC = () => {
                           <Typography variant="body2" sx={{ fontWeight: 700 }}>
                             {interview.candidateName || '—'}
                           </Typography>
-                          {activeTab === 'upcoming' && <StatusBadge status={interview.status} />}
+                          {(activeTab === 'upcoming' || activeTab === 'reevaluation') && <StatusBadge status={interview.status} />}
+                          {activeTab === 'reevaluation' && interview.reevaluationReason && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                              Reason: {interview.reevaluationReason}
+                            </Typography>
+                          )}
                           {activeTab === 'completed' && submission !== 'Submitted' && (
                             <Typography
                               variant="caption"
@@ -1750,7 +1802,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                         </Typography>
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {activeTab === 'upcoming' ? (
+                        {activeTab === 'upcoming' || activeTab === 'reevaluation' ? (
                           <Box
                             sx={{
                               display: 'flex',
@@ -1781,18 +1833,6 @@ export const TeAdminInterviewsView: React.FC = () => {
                               onClick={() => void handleJoin(interview)}
                             >
                               Join Interview
-                            </Button>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              startIcon={<CheckCircleOutlineIcon fontSize="small" />}
-                              sx={{ whiteSpace: 'nowrap' }}
-                              onClick={() => {
-                                resetCompleteDialog();
-                                setCompleteDialogId(interview.id);
-                              }}
-                            >
-                              Complete
                             </Button>
                           </Box>
                         ) : (
@@ -1877,13 +1917,7 @@ export const TeAdminInterviewsView: React.FC = () => {
             </DialogTitle>
             <DialogContent dividers sx={{ pt: 1.5 }}>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1.5 }}>
-                <Chip size="small" label={outcomeDisplayLabel(formInterview)} sx={{ fontWeight: 700 }} />
                 <Chip size="small" label={submissionStatusLabel(formInterview)} sx={{ fontWeight: 700 }} />
-                <Chip
-                  size="small"
-                  label={`Evaluation · ${adminEvalLabel(formInterview)}`}
-                  sx={{ fontWeight: 700 }}
-                />
               </Box>
               <AdminInterviewEvaluationPanel
                 interview={{

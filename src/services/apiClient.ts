@@ -1101,10 +1101,15 @@ export const feedbackApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  decideRecheck: (recheckId: string, decision: 'Selected' | 'Rejected', comments?: string) =>
+  decideRecheck: (
+    recheckId: string,
+    decision: 'Selected' | 'Rejected',
+    comments?: string,
+    assignment?: { assigneeEvaluatorId?: string; assigneeEvaluatorName?: string }
+  ) =>
     apiFetch<{ recheck: Record<string, unknown> }>(`/feedback/rechecks/${encodeURIComponent(recheckId)}/decide`, {
       method: 'POST',
-      body: JSON.stringify({ decision, comments }),
+      body: JSON.stringify({ decision, comments, ...assignment }),
     }),
 };
 
