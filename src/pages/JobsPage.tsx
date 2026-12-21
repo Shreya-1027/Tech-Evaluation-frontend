@@ -4,6 +4,7 @@ import {
   IconButton, MenuItem, Paper, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import AutorenewIcon from '@mui/icons-material/Autorenew';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
@@ -355,18 +356,22 @@ export const JobsPage: React.FC = () => {
           slotProps={{ inputLabel: { shrink: true } }}
           sx={{ minWidth: 205 }}
         />
-        {(fromDateTime || toDateTime) && (
-          <Button
+        <Tooltip title="Clear filters">
+          <IconButton
             size="small"
-            variant="text"
+            aria-label="Clear filters"
             onClick={() => {
+              setSearch('');
+              setStatusFilter('All');
+              setClientFilter('All');
               setFromDateTime('');
               setToDateTime('');
             }}
+            sx={{ border: '1px solid var(--color-border)', borderRadius: '50%', width: 36, height: 36 }}
           >
-            Reset
-          </Button>
-        )}
+            <AutorenewIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
       </Paper>
       <Paper sx={{ overflowX: 'auto' }}>
         <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', minWidth: 1050 }}>

@@ -679,14 +679,14 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           </Box>
         </Box>
 
-        <Paper sx={{ p: 2, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexWrap: { xs: 'wrap', xl: 'nowrap' }, gap: 1.5, alignItems: 'center' }}>
+        <Paper sx={{ p: 1.25, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'grid', gridTemplateColumns: 'minmax(190px, 1.5fr) minmax(150px, 1fr) minmax(145px, 1fr) minmax(145px, 1fr) 36px', gap: 1, alignItems: 'center' }}>
           <TextField
             select
             size="small"
             label="Shift"
             value={selectedRecruiterShiftId}
             onChange={(e) => setSelectedRecruiterShiftId(e.target.value)}
-            sx={{ flex: '1 1 300px', minWidth: { xs: '100%', sm: 260, xl: 280 } }}
+            sx={{ minWidth: 0, width: '100%', '& .MuiInputBase-root': { height: 40 } }}
             disabled={!recruiterShifts.length}
           >
             {recruiterShifts.map((shift) => {
@@ -702,36 +702,39 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             label="Availability Status"
             value={availabilityStatus}
             onChange={(e) => setAvailabilityStatus(e.target.value as EvaluatorAvailabilityStatus)}
-            sx={{ flex: '0 1 180px', minWidth: 160 }}
+            sx={{ minWidth: 0, width: '100%', '& .MuiInputBase-root': { height: 40 } }}
           >
             <MenuItem value="Available">Available</MenuItem>
             <MenuItem value="Unavailable">Unavailable</MenuItem>
             <MenuItem value="Busy">Busy</MenuItem>
           </TextField>
 
-          <Box sx={{
-            flex: '1 1 520px',
-            minWidth: { xs: '100%', md: 500 },
-            '& > .MuiBox-root': { flexWrap: 'nowrap', gap: 1, width: '100%' },
-            '& .MuiTextField-root': { flex: '1 1 145px', minWidth: { xs: 110, md: 125 } },
-            '& .MuiButton-root': { flex: '0 0 auto', whiteSpace: 'nowrap' },
-          }}>
-            <DateRangeFilter
-              label=""
-              autoApply
-              appliedFrom={appliedFromDate}
-              appliedTo={appliedToDate}
-              clearIcon={<AutorenewIcon fontSize="small" />}
-              clearTooltip="Clear filters"
-              onApply={(from, to) => { setAppliedFromDate(from); setAppliedToDate(to); }}
-              onClear={() => {
-                setAppliedFromDate('');
-                setAppliedToDate('');
-                setSelectedRecruiterShiftId(recruiterShifts[0]?.id || '');
-                setAvailabilityStatus('Available');
-              }}
-            />
-          </Box>
+          <TextField
+            size="small"
+            type="date"
+            label="From Date"
+            value={appliedFromDate}
+            onChange={(e) => {
+              const next = e.target.value;
+              if (!next || !appliedToDate || next <= appliedToDate) setAppliedFromDate(next);
+            }}
+            slotProps={{ inputLabel: { shrink: true } }}
+            sx={{ minWidth: 0, width: '100%', '& .MuiInputBase-root': { height: 40 } }}
+          />
+          <TextField
+            size="small"
+            type="date"
+            label="To Date"
+            value={appliedToDate}
+            onChange={(e) => {
+              const next = e.target.value;
+              if (!next || !appliedFromDate || next >= appliedFromDate) setAppliedToDate(next);
+            }}
+            slotProps={{ inputLabel: { shrink: true } }}
+            sx={{ minWidth: 0, width: '100%', '& .MuiInputBase-root': { height: 40 } }}
+          />
+
+          <Tooltip title="Clear filters"><IconButton aria-label="Clear filters" size="small" onClick={() => { setAppliedFromDate(''); setAppliedToDate(''); setSelectedRecruiterShiftId(recruiterShifts[0]?.id || ''); setAvailabilityStatus('Available'); }} sx={{ justifySelf: 'center', border: '1px solid var(--color-border)', width: 36, height: 36 }}><AutorenewIcon fontSize="small" /></IconButton></Tooltip>
 
         </Paper>
 
@@ -757,6 +760,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             fromDate={appliedFromDate}
             toDate={appliedToDate}
             showShiftMetadata={false}
+            hideEvaluatorNames
             onSelectAvailableSlot={(selectedAvailability) => navigate('/evaluation-requests', { state: { selectedAvailability } })}
           />
         )}

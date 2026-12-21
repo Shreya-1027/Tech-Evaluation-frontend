@@ -443,7 +443,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
         <PageTransition>
           <Box sx={{ mb: 3 }}>
             <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-              Feedback & Evaluation Sheets
+              Evaluations Review and Feedback
             </Typography>
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
               View approved technical evaluation sheets and submitted evaluation feedback.

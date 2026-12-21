@@ -54,6 +54,8 @@ interface Props {
   fromDate: string;
   toDate: string;
   showShiftMetadata?: boolean;
+  /** Hide evaluator identities in the grid header for recruiter viewing. */
+  hideEvaluatorNames?: boolean;
   /** Slot grid step in minutes (independent of interview duration). Default 60. */
   slotIntervalMins?: number;
   /** Include Sunday columns in week view. */
@@ -220,6 +222,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
   fromDate,
   toDate,
   showShiftMetadata = true,
+  hideEvaluatorNames = false,
   slotIntervalMins = 60,
   includeSunday = false,
   protectPastSlots = false,
@@ -552,12 +555,12 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                 const assignedShift = shifts.find((item) => item.id === evaluator.shiftId || item.id === evaluator.workingShift || item.name === evaluator.shiftName || item.name === evaluator.workingShift);
                 return <TableCell key={evaluator.id} align="center" sx={{ minWidth: polished ? 156 : 150, fontWeight: 700, whiteSpace: 'nowrap', position: polished ? 'sticky' : undefined, top: polished ? 0 : undefined, zIndex: polished ? 3 : undefined, backgroundColor: polished ? '#fff' : undefined, borderBottom: polished ? '1px solid #EEF2F6' : undefined, color: polished ? '#1E293B' : undefined, py: polished ? 0.75 : undefined, boxShadow: polished ? '0 1px 0 #EEF2F6' : undefined }}>
                   <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0.6 }}>
-                    {polished && (
+                    {polished && !hideEvaluatorNames && (
                       <Box sx={{ width: 22, height: 22, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'linear-gradient(180deg, #F3F7FF 0%, #E8EEFF 100%)', color: '#4068F0', flex: '0 0 auto', boxShadow: 'inset 0 0 0 1px rgba(37, 99, 235, 0.1)' }}>
                         <PersonOutlinedIcon sx={{ fontSize: 14 }} />
                       </Box>
                     )}
-                    <Typography variant="body2" sx={{ fontWeight: 700, letterSpacing: '-0.01em' }}>{evaluator.name}</Typography>
+                    {!hideEvaluatorNames && <Typography variant="body2" sx={{ fontWeight: 700, letterSpacing: '-0.01em' }}>{evaluator.name}</Typography>}
                     {enableSlotStatusEdit && onEditEvaluatorDay && (
                       <Tooltip title="Update availability" arrow slotProps={polished ? polishedTooltipSlot : undefined}>
                         <IconButton
@@ -707,7 +710,9 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                             }
                             onSelectAvailableSlot?.(selection);
                           } : undefined}
-                          aria-label={selectable ? `Edit ${evaluator.name}, ${key}, ${selection!.startTime} to ${selection!.endTime}` : undefined}
+                          aria-label={selectable ? (hideEvaluatorNames
+                            ? `Select available slot, ${key}, ${selection!.startTime} to ${selection!.endTime}`
+                            : `Edit ${evaluator.name}, ${key}, ${selection!.startTime} to ${selection!.endTime}`) : undefined}
                           sx={{
                             width: '100%',
                             minHeight: polished ? 34 : undefined,

@@ -81,7 +81,7 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
         { label: 'Candidates', path: '/candidates', icon: <BadgeOutlinedIcon fontSize="small" /> },
         { label: 'Evaluator Availability', path: '/availability', icon: <EventAvailableOutlinedIcon fontSize="small" /> },
         { label: 'Evaluation Requests', path: '/evaluation-requests', icon: <PlaylistAddCheckOutlinedIcon fontSize="small" /> },
-        { label: 'Feedback & Evaluation Sheets', path: '/tech-evaluation-sheet', icon: <RateReviewOutlinedIcon fontSize="small" /> },
+        { label: 'Evaluations Review and Feedback', path: '/tech-evaluation-sheet', icon: <RateReviewOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.EVALUATOR_ADMIN:
       // Preserve Technical Evaluation Admin navigation (do not merge other portals).
@@ -771,6 +771,8 @@ export const DashboardLayout: React.FC = () => {
                   ? 'Candidate Profile'
                   : currentUser?.role === UserRole.EVALUATOR_ADMIN && seg === 'candidates'
                     ? 'Evaluation Request'
+                    : currentUser?.role === UserRole.RECRUITER && seg === 'tech-evaluation-sheet'
+                      ? 'Evaluations Review and Feedback'
                     : currentUser?.role === UserRole.EVALUATOR_ADMIN && seg === 'interviews'
                         ? 'My Evaluations'
                         : currentUser?.role === UserRole.EVALUATOR && seg === 'transcripts'

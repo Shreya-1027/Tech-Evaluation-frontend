@@ -40,7 +40,7 @@ import { TechEvaluationSheetCriterion, TechEvaluationSheetImage, TechEvaluationS
 import { formatDateOnly, formatDateTime } from '../utils/formatters';
 import { exportEvaluationSheetToExcel, isEvaluationSheetComplete } from '../utils/evaluationSheet';
 import { buildEvaluationSheetPdfBytes, buildSimplePdfBytes, triggerPdfDownload } from '../utils/pdfExport';
-import { recruiterDemoFeedback, recruiterDemoSheets } from '../mocks/recruiterEvaluationMocks';
+import { recruiterDemoFeedback, recruiterDemoSheets, recruiterDemoStatusFeedback } from '../mocks/recruiterEvaluationMocks';
 import { isRecruiterDocumentVisible, listSharedCandidates } from '../services/sharedWorkflowStore';
 import { useSharedWorkflowSync } from '../hooks/useSharedWorkflowSync';
 import { TechEvaluationSheetImageAttachments } from '../pages/evaluations/TechEvaluationSheetImageAttachments';
@@ -337,12 +337,12 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
   );
 
   const recruiterSheets: SharedTechSheet[] = [...recruiterDemoSheets, ...scopedSheets];
-  const recruiterFeedback: SharedFeedbackItem[] = [...recruiterDemoFeedback, ...scopedFeedbacks];
+  const recruiterFeedback: SharedFeedbackItem[] = [...recruiterDemoFeedback, ...recruiterDemoStatusFeedback, ...scopedFeedbacks];
 
   const [recruiterTab, setRecruiterTab] = useState(0);
   const [recruiterClientFilter, setRecruiterClientFilter] = useState('All');
+  const [recruiterFeedbackStatusFilter, setRecruiterFeedbackStatusFilter] = useState<'All' | 'Incomplete' | 'Rejected'>('All');
   const [recruiterMarketFilter, setRecruiterMarketFilter] = useState('All');
-  const [recruiterRecommendationFilter, setRecruiterRecommendationFilter] = useState('All');
   const [recruiterDateFrom, setRecruiterDateFrom] = useState('');
   const [recruiterDateTo, setRecruiterDateTo] = useState('');
   const [recruiterSearchResetKey, setRecruiterSearchResetKey] = useState(0);
@@ -351,32 +351,40 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
     const date = sheet.evaluationDate.slice(0, 10);
     return (recruiterClientFilter === 'All' || sheet.clientName === recruiterClientFilter)
       && (recruiterMarketFilter === 'All' || sheet.market === recruiterMarketFilter)
-      && (recruiterRecommendationFilter === 'All' || sheet.finalRecommendation === recruiterRecommendationFilter)
       && (!recruiterDateFrom || date >= recruiterDateFrom)
       && (!recruiterDateTo || date <= recruiterDateTo);
   });
   const visibleRecruiterFeedback = recruiterFeedback.filter((feedback) => {
     const date = (feedback.interviewDate || '').slice(0, 10);
+    const feedbackStatus = feedback.completionOutcome === 'Incomplete' || feedback.status === 'Incomplete'
+      ? 'Incomplete'
+      : feedback.candidateDecision === 'Rejected' || feedback.status === 'Rejected'
+        ? 'Rejected'
+        : null;
+    if (!feedbackStatus) return false;
     return (recruiterClientFilter === 'All' || feedback.clientName === recruiterClientFilter)
+      && (recruiterFeedbackStatusFilter === 'All' || feedbackStatus === recruiterFeedbackStatusFilter)
       && (!recruiterDateFrom || !date || date >= recruiterDateFrom)
       && (!recruiterDateTo || !date || date <= recruiterDateTo);
   });
+  const recruiterFeedbackCount = recruiterFeedback.filter((feedback) =>
+    feedback.completionOutcome === 'Incomplete' || feedback.status === 'Incomplete'
+    || feedback.candidateDecision === 'Rejected' || feedback.status === 'Rejected'
+  ).length;
   const recruiterClientOptions = Array.from(new Set((recruiterTab === 0 ? recruiterSheets : recruiterFeedback).map((record) => record.clientName)));
-  const recruiterRecommendationOptions = Array.from(new Set((recruiterTab === 0 ? recruiterSheets.map((sheet) => sheet.finalRecommendation || '') : recruiterFeedback.map((feedback) => feedback.recommendation)).filter(Boolean)));
-
   const recruiterToolbarFilters = (
     <>
       <TextField select size="small" label="Client" value={recruiterClientFilter} onChange={(event) => setRecruiterClientFilter(event.target.value)} sx={{ minWidth: 180 }}>
         {['All', ...recruiterClientOptions].map((client) => <MenuItem key={client} value={client}>{client}</MenuItem>)}
       </TextField>
+      {recruiterTab === 1 && (
+        <TextField select size="small" label="Status" value={recruiterFeedbackStatusFilter} onChange={(event) => setRecruiterFeedbackStatusFilter(event.target.value as 'All' | 'Incomplete' | 'Rejected')} sx={{ minWidth: 135 }}>
+          {(['All', 'Incomplete', 'Rejected'] as const).map((status) => <MenuItem key={status} value={status}>{status}</MenuItem>)}
+        </TextField>
+      )}
       {recruiterTab === 0 && <TextField select size="small" label="Market" value={recruiterMarketFilter} onChange={(event) => setRecruiterMarketFilter(event.target.value)} sx={{ minWidth: 130 }}>
         {['All', ...Array.from(new Set(recruiterSheets.map((sheet) => sheet.market)))].map((market) => <MenuItem key={market} value={market}>{market}</MenuItem>)}
       </TextField>}
-      {recruiterTab === 0 && (
-        <TextField select size="small" label="Recommendation" value={recruiterRecommendationFilter} onChange={(event) => setRecruiterRecommendationFilter(event.target.value)} sx={{ minWidth: 185 }}>
-          {['All', ...recruiterRecommendationOptions.filter((recommendation) => recommendation !== 'Not Recommended'), 'Not Recommended'].map((recommendation) => <MenuItem key={recommendation} value={recommendation}>{recommendation}</MenuItem>)}
-        </TextField>
-      )}
       <TextField type="date" size="small" label="Evaluation from" value={recruiterDateFrom} onChange={(event) => setRecruiterDateFrom(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
       <TextField type="date" size="small" label="Evaluation to" value={recruiterDateTo} onChange={(event) => setRecruiterDateTo(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
       <Tooltip title="Clear filters">
@@ -385,8 +393,8 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
           aria-label="Clear filters"
           onClick={() => {
             setRecruiterClientFilter('All');
+            setRecruiterFeedbackStatusFilter('All');
             setRecruiterMarketFilter('All');
-            setRecruiterRecommendationFilter('All');
             setRecruiterDateFrom('');
             setRecruiterDateTo('');
             setRecruiterSearchResetKey((currentKey) => currentKey + 1);
@@ -649,25 +657,6 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
     { id: 'evaluationDate', label: 'Evaluation Date', sortable: true, sortValue: (sheet) => sheet.evaluationDate, render: (sheet) => <Typography variant="body2">{formatDateOnly(sheet.evaluationDate)}</Typography> },
     { id: 'submitted', label: 'Submitted Date', sortable: true, sortValue: (sheet) => sheet.submittedAt || sheet.updatedAt, render: (sheet) => <Typography variant="body2">{formatDateTime(sheet.submittedAt || sheet.updatedAt)}</Typography> },
     { id: 'rating', label: 'Overall Rating', render: (sheet) => <Typography variant="body2" sx={{ fontWeight: 700 }}>{sheet.correctionInProgress ? '—' : `${sheet.overallRating} / 5`}</Typography> },
-    { id: 'recommendation', label: 'Final Recommendation', render: (sheet) => <Typography variant="body2">{sheet.correctionInProgress ? '—' : (sheet.finalRecommendation || '—')}</Typography> },
-    {
-      id: 'status',
-      label: 'Status',
-      render: (sheet) => (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-          <StatusBadge
-            status={
-              sheet.correctionInProgress
-                ? 'Correction in Progress'
-                : String(sheet.reportStatus || sheet.status || 'Submitted')
-            }
-          />
-          {candidateDecisions[sheet.candidateId] && (
-            <StatusBadge status={candidateDecisions[sheet.candidateId]} />
-          )}
-        </Box>
-      ),
-    },
     {
       id: 'actions',
       label: 'Actions',
@@ -735,7 +724,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
       <>
       <Tabs value={recruiterTab} onChange={(_, tab: number) => setRecruiterTab(tab)} sx={{ mb: 2, borderBottom: '1px solid var(--color-border)' }}>
           <Tab label={`Tech Evaluation Sheets (${recruiterSheets.length})`} />
-          <Tab label={`Evaluation Feedback (${recruiterFeedback.length})`} />
+          <Tab label={`Evaluation Feedback (${recruiterFeedbackCount})`} />
         </Tabs>
         {recruiterTab === 0 ? (
           <DataTable
@@ -828,7 +817,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
               <Button onClick={() => setSelectedSheet(null)}>Close</Button>
               {!candidateDecisions[selectedSheet.candidateId] && (
                 <Button variant="outlined" color="warning" startIcon={<AutorenewIcon fontSize="small" />} onClick={() => { setRecheckTarget(selectedSheet); setRecheckReason(''); }}>
-                  Reevaluation
+                  Re-Evaluation
                 </Button>
               )}
               <Button variant="contained" onClick={() => downloadSheetPdf(selectedSheet)}>Download PDF</Button>
@@ -878,6 +867,34 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
                     )}
                   </Paper>
 
+                  {recruiterTabbedView ? (
+                    <>
+                      <Paper variant="outlined" sx={{ p: 2 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>Remark / Reason</Typography>
+                        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+                          {selectedFeedback.conclusion || selectedFeedback.incompleteReason || selectedFeedback.additionalComments || selectedFeedback.incompleteRemarks || 'No remark or reason was submitted.'}
+                        </Typography>
+                      </Paper>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Submission history</Typography>
+                      {(selectedFeedback.versions || []).length > 0 ? (selectedFeedback.versions || []).map((version) => (
+                        <React.Fragment key={String(version.id || version.version)}>
+                          <Alert severity={version.reviewAction === 'Approved' ? 'success' : 'info'}>
+                            {`v${String(version.version)} · Submitted by ${String(version.submittedBy || selectedFeedback.submittedBy || selectedFeedback.evaluatorName)} · ${version.submittedAt ? formatDateTime(String(version.submittedAt)) : 'Date unavailable'}${version.reviewAction ? ` · ${String(version.reviewAction)} by ${String(version.reviewerName || 'Admin')}${version.reviewedAt ? ` on ${formatDateTime(String(version.reviewedAt))}` : ''}` : ''}`}
+                          </Alert>
+                          {version.reviewComments && (
+                            <Paper variant="outlined" sx={{ p: 2 }}>
+                              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>Admin review comments</Typography>
+                              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{String(version.reviewComments)}</Typography>
+                            </Paper>
+                          )}
+                        </React.Fragment>
+                      )) : (
+                        <Alert severity={selectedFeedback.status === 'Approved' ? 'success' : 'info'}>
+                          Submitted by {selectedFeedback.submittedBy || selectedFeedback.evaluatorName} · {selectedFeedback.submittedAt ? formatDateTime(selectedFeedback.submittedAt) : 'Submission date unavailable'} · {selectedFeedback.status}
+                        </Alert>
+                      )}
+                    </>
+                  ) : <>
                   <Typography variant="h6" sx={{ fontWeight: 700 }}>Submitted Ratings</Typography>
                   <TableContainer component={Paper} variant="outlined">
                     <Table size="small">
@@ -909,6 +926,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
                   )) : (
                     <Alert severity="success">Submitted by {selectedFeedback.submittedBy || selectedFeedback.evaluatorName} · {selectedFeedback.submittedAt ? formatDateTime(selectedFeedback.submittedAt) : 'Submission date unavailable'} · {selectedFeedback.status}</Alert>
                   )}
+                  </>}
                 </>
               )}
             </DialogContent>
@@ -916,7 +934,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
               <Button onClick={() => setSelectedFeedback(null)}>Close</Button>
               {!candidateDecisions[selectedFeedback.candidateId] && (
                 <Button variant="outlined" color="warning" startIcon={<AutorenewIcon fontSize="small" />} onClick={() => { setRecheckTarget(selectedFeedback as SharedFeedbackRow); setRecheckReason(''); }}>
-                  Reevaluation
+                  Re-Evaluation
                 </Button>
               )}
               <Button variant="contained" onClick={() => downloadFeedbackPdf(selectedFeedback)}>Download PDF</Button>

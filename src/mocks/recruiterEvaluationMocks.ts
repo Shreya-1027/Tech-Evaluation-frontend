@@ -89,8 +89,8 @@ export interface RecruiterDemoFeedback {
   appliedPosition: string;
   interviewDate: string;
   evaluatorName: string;
-  incompleteReason: null;
-  status: 'Approved';
+  incompleteReason: string | null;
+  status: 'Approved' | 'Incomplete' | 'Rejected';
   overallRating: number;
   recommendation: string;
   strengths: string;
@@ -99,6 +99,9 @@ export interface RecruiterDemoFeedback {
   submittedAt: string;
   ratings: Array<{ skillName: string; rating: number; remarks: string }>;
   isDemo: true;
+  submittedBy?: string;
+  conclusion?: string;
+  versions?: Array<Record<string, unknown>>;
 }
 
 const feedbackSeeds = [
@@ -138,3 +141,64 @@ export const recruiterDemoFeedback: RecruiterDemoFeedback[] = feedbackSeeds.map(
   ratings: competencyNames.map((skillName, i) => ({ skillName, rating: feedback.scores[i], remarks: competencyRemarks[i] })),
   isDemo: true,
 }));
+
+/** Isolated Recruiter tab demo records for the Incomplete and Rejected status filters. */
+export const recruiterDemoStatusFeedback: RecruiterDemoFeedback[] = [
+  {
+    id: 'DEMO-FEEDBACK-201', interviewId: 'DEMO-EV-201', candidateId: 'DEMO-CAND-201',
+    candidateName: 'Isabella Chen', appliedPosition: 'Senior API Engineer', clientName: 'LumenPay',
+    evaluatorName: 'Marcus Lee', submittedBy: 'Marcus Lee', interviewDate: '2026-12-03', submittedAt: '2026-12-03T16:20:00Z',
+    incompleteReason: 'The system design portion could not be completed within the scheduled interview window.',
+    status: 'Incomplete', overallRating: 0, recommendation: '', strengths: '', areasOfImprovement: '',
+    additionalComments: 'Candidate completed the API exercise; system design discussion needs a follow-up session.',
+    ratings: [], isDemo: true, versions: [{ version: 1, submittedBy: 'Marcus Lee', submittedAt: '2026-12-03T16:20:00Z' }],
+  },
+  {
+    id: 'DEMO-FEEDBACK-202', interviewId: 'DEMO-EV-202', candidateId: 'DEMO-CAND-202',
+    candidateName: 'Noah Williams', appliedPosition: 'Cloud Security Engineer', clientName: 'Harborline Systems',
+    evaluatorName: 'Anika Shah', submittedBy: 'Anika Shah', interviewDate: '2026-12-06', submittedAt: '2026-12-06T14:05:00Z',
+    incompleteReason: 'A connectivity issue interrupted the final security scenario.',
+    status: 'Incomplete', overallRating: 0, recommendation: '', strengths: '', areasOfImprovement: '',
+    additionalComments: 'Resume the final threat-modeling scenario before completing the evaluation.',
+    ratings: [], isDemo: true, versions: [{ version: 1, submittedBy: 'Anika Shah', submittedAt: '2026-12-06T14:05:00Z' }],
+  },
+  {
+    id: 'DEMO-FEEDBACK-203', interviewId: 'DEMO-EV-203', candidateId: 'DEMO-CAND-203',
+    candidateName: 'Olivia Martin', appliedPosition: 'Data Platform Engineer', clientName: 'Juniper Analytics',
+    evaluatorName: 'Ravi Menon', submittedBy: 'Ravi Menon', interviewDate: '2026-12-09', submittedAt: '2026-12-09T11:40:00Z',
+    incompleteReason: 'The candidate had to leave before the final evaluation questions.',
+    status: 'Incomplete', overallRating: 0, recommendation: '', strengths: '', areasOfImprovement: '',
+    additionalComments: 'Technical discussion was positive so far; remaining competency areas are not yet assessed.',
+    ratings: [], isDemo: true, versions: [{ version: 1, submittedBy: 'Ravi Menon', submittedAt: '2026-12-09T11:40:00Z' }],
+  },
+  {
+    id: 'DEMO-FEEDBACK-204', interviewId: 'DEMO-EV-204', candidateId: 'DEMO-CAND-204',
+    candidateName: 'Ethan Brooks', appliedPosition: 'Frontend Platform Lead', clientName: 'Cobalt Commerce',
+    evaluatorName: 'Meera Joshi', submittedBy: 'Meera Joshi', interviewDate: '2026-12-11', submittedAt: '2026-12-11T17:10:00Z',
+    incompleteReason: null, status: 'Rejected', overallRating: 2.4, recommendation: 'Not Recommended',
+    strengths: 'Communicated implementation choices clearly.', areasOfImprovement: 'Needs stronger experience with accessible component systems.',
+    conclusion: 'Not Fit', additionalComments: 'The role requires deeper platform architecture experience than demonstrated in the interview.',
+    ratings: [{ skillName: 'Frontend architecture', rating: 2, remarks: 'Limited discussion of platform scale.' }], isDemo: true,
+    versions: [{ version: 1, submittedBy: 'Meera Joshi', submittedAt: '2026-12-11T17:10:00Z', reviewAction: 'Approved', reviewerName: 'Technical Evaluator Admin', reviewedAt: '2026-12-12T09:30:00Z' }],
+  },
+  {
+    id: 'DEMO-FEEDBACK-205', interviewId: 'DEMO-EV-205', candidateId: 'DEMO-CAND-205',
+    candidateName: 'Amara Okafor', appliedPosition: 'Machine Learning Engineer', clientName: 'Vela Health',
+    evaluatorName: 'Daniel Kim', submittedBy: 'Daniel Kim', interviewDate: '2026-12-14', submittedAt: '2026-12-14T15:25:00Z',
+    incompleteReason: null, status: 'Rejected', overallRating: 2.8, recommendation: 'Not Recommended',
+    strengths: 'Good grasp of model evaluation concepts.', areasOfImprovement: 'Production deployment and monitoring examples were limited.',
+    conclusion: 'Not Fit', additionalComments: 'The demonstrated deployment experience does not yet meet the needs of this role.',
+    ratings: [{ skillName: 'ML systems', rating: 3, remarks: 'Sound fundamentals; limited production depth.' }], isDemo: true,
+    versions: [{ version: 1, submittedBy: 'Daniel Kim', submittedAt: '2026-12-14T15:25:00Z', reviewAction: 'Approved', reviewerName: 'Technical Evaluator Admin', reviewedAt: '2026-12-15T10:00:00Z' }],
+  },
+  {
+    id: 'DEMO-FEEDBACK-206', interviewId: 'DEMO-EV-206', candidateId: 'DEMO-CAND-206',
+    candidateName: 'Lucas Ferreira', appliedPosition: 'QA Automation Engineer', clientName: 'Northwind Logistics',
+    evaluatorName: 'Priyanka Rao', submittedBy: 'Priyanka Rao', interviewDate: '2026-12-17', submittedAt: '2026-12-17T13:50:00Z',
+    incompleteReason: null, status: 'Rejected', overallRating: 2.2, recommendation: 'Not Recommended',
+    strengths: 'Familiar with core test case design.', areasOfImprovement: 'Automation framework design and CI integration need more depth.',
+    conclusion: 'Not Fit', additionalComments: 'The practical exercise did not demonstrate the required automation ownership.',
+    ratings: [{ skillName: 'Automation design', rating: 2, remarks: 'Framework structure was incomplete.' }], isDemo: true,
+    versions: [{ version: 1, submittedBy: 'Priyanka Rao', submittedAt: '2026-12-17T13:50:00Z', reviewAction: 'Approved', reviewerName: 'Technical Evaluator Admin', reviewedAt: '2026-12-18T08:45:00Z' }],
+  },
+];

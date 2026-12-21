@@ -4,10 +4,13 @@ import {
   Box,
   Button,
   Divider,
+  IconButton,
   Paper,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
+import AutorenewIcon from '@mui/icons-material/Autorenew';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import HourglassTopOutlinedIcon from '@mui/icons-material/HourglassTopOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
@@ -243,6 +246,16 @@ export const RecruiterDashboard: React.FC = () => {
             helperText={dateRangeError || undefined}
             sx={{ minWidth: 145 }}
           />
+          <Tooltip title="Clear filters">
+            <IconButton
+              size="small"
+              aria-label="Clear filters"
+              onClick={resetDateRange}
+              sx={{ border: '1px solid var(--color-border)', borderRadius: '50%', width: 36, height: 36 }}
+            >
+              <AutorenewIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </Box>
       </Box>
 
