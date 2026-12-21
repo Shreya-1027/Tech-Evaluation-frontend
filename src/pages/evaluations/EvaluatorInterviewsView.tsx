@@ -1274,6 +1274,10 @@ export const EvaluatorInterviewsView: React.FC = () => {
                                         startIcon={<CheckCircleOutlineIcon fontSize="small" />}
                                         sx={{ whiteSpace: 'nowrap' }}
                                         onClick={() => {
+                                          if (sheetState.isSubmitted) {
+                                            openEvaluatorSection(iv.id, 'sheet');
+                                            return;
+                                          }
                                           setDetailInterviewId(iv.id);
                                           setRowModalSection(null);
                                           openCompleteDialog(iv);
@@ -2149,18 +2153,26 @@ export const EvaluatorInterviewsView: React.FC = () => {
                     />
 
                     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 0.5 }}>
-                      <TextField
-                        select
-                        label="Final Conclusion"
-                        value={sheetConclusion}
-                        slotProps={{ select: { readOnly: isSheetReadOnly } }}
-                        sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-                        onChange={(e) => setSheetConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
-                      >
-                        <MenuItem value="Fit">Fit</MenuItem>
-                        <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
-                        <MenuItem value="Not Fit">Not Fit</MenuItem>
-                      </TextField>
+                      {isSheetReadOnly ? (
+                        <TextField
+                          label="Final Conclusion"
+                          value={sheetConclusion || '—'}
+                          slotProps={{ input: { readOnly: true } }}
+                          sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                        />
+                      ) : (
+                        <TextField
+                          select
+                          label="Final Conclusion"
+                          value={sheetConclusion}
+                          sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                          onChange={(e) => setSheetConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
+                        >
+                          <MenuItem value="Fit">Fit</MenuItem>
+                          <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
+                          <MenuItem value="Not Fit">Not Fit</MenuItem>
+                        </TextField>
+                      )}
                       <TextField
                         label="Strengths"
                         slotProps={{ input: { readOnly: isSheetReadOnly } }}

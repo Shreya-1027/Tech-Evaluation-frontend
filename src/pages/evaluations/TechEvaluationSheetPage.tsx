@@ -89,7 +89,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
     interviewsApi
       .list()
       .then((res) => syncBackendInterviews(res.interviews))
-      .catch(() => {});
+      .catch(() => { });
   }, [currentUser?.role, syncBackendInterviews]);
 
   const myEvaluations = useMemo(
@@ -166,9 +166,9 @@ export const TechEvaluationSheetPage: React.FC = () => {
   }, [isTechAdmin]);
 
   useEffect(() => {
-    void refreshSubmittedSheets().catch(() => {});
+    void refreshSubmittedSheets().catch(() => { });
     const onShared = () => {
-      void refreshSubmittedSheets().catch(() => {});
+      void refreshSubmittedSheets().catch(() => { });
     };
     window.addEventListener('sylvaeval:shared-workflow-changed', onShared);
     window.addEventListener('sylvaeval:account-data-changed', onShared);
@@ -315,11 +315,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
   const savedSheetFromBackend = submittedSheetsFromBackend.find((sheet) => sheet.evaluationId === selectedEvalId);
   const savedSheet = savedSheetFromBackend
     ? {
-        ...savedSheetFromState,
-        ...savedSheetFromBackend,
-        problemStatements:
-          savedSheetFromState?.problemStatements ?? savedSheetFromBackend.problemStatements,
-      }
+      ...savedSheetFromState,
+      ...savedSheetFromBackend,
+      problemStatements:
+        savedSheetFromState?.problemStatements ?? savedSheetFromBackend.problemStatements,
+    }
     : savedSheetFromState;
   const sheetReportStatus = String(
     (savedSheet as (TechEvaluationSheetRecord & { reportStatus?: string; reviewComments?: string }) | undefined)?.reportStatus
@@ -363,11 +363,11 @@ export const TechEvaluationSheetPage: React.FC = () => {
   );
   const overallRating = ratedCriteria.length
     ? Number(
-        (
-          ratedCriteria.reduce((total, criterion) => total + (criterion.rating ?? 0), 0) /
-          ratedCriteria.length
-        ).toFixed(1)
-      )
+      (
+        ratedCriteria.reduce((total, criterion) => total + (criterion.rating ?? 0), 0) /
+        ratedCriteria.length
+      ).toFixed(1)
+    )
     : 0;
 
   const updateCriterion = (id: string, patch: Partial<TechEvaluationSheetCriterion>) => {
@@ -620,7 +620,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
     if (!asDraft && !completenessCheck.complete) {
       showToast(
         completenessCheck.error ||
-          'Complete Criterion, Rating (1-5), and Remarks before submitting. Incomplete sheets cannot be shared.',
+        'Complete Criterion, Rating (1-5), and Remarks before submitting. Incomplete sheets cannot be shared.',
         'error'
       );
       return;
@@ -1089,79 +1089,87 @@ export const TechEvaluationSheetPage: React.FC = () => {
             </Box>
           )}
 
-        {selectedEvaluation ? (
-          <>
-            {needsSheetCorrection && (
-              <Alert severity="warning" sx={{ mb: 2 }}>
-                Returned for correction{sheetCorrectionComments ? `: ${sheetCorrectionComments}` : '.'} Update the sheet and resubmit to Technical Evaluator Admin.
-              </Alert>
-            )}
-            <Box sx={{ mb: 2, p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
-              <Typography variant="h6" sx={{ fontWeight: 700, textAlign: 'center', mb: 1 }}>
-                Technical Evaluation Sheet
-              </Typography>
-              <Typography variant="body2"><strong>Name of Candidate:</strong> {selectedEvaluation.candidateName}</Typography>
-              <Typography variant="body2"><strong>Skill:</strong> {selectedEvaluation.requiredSkills.join(', ') || '—'}</Typography>
-              <Typography variant="body2">
-                <strong>Evaluation Date:</strong> {formatDateOnly(selectedEvaluation.scheduledStart || selectedEvaluation.requestedAt)}
-              </Typography>
-            </Box>
-
-            <Typography variant="body2" sx={{ fontWeight: 700, mb: 1 }}>
-              Rating (1–5): 1 Unsatisfactory · 2 Needs Improvement · 3 Meets Expectations · 4 Exceeds Expectations · 5 Outstanding
-            </Typography>
-
-            {!isSheetLocked && (
-              <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
-                <Button size="small" variant="outlined" startIcon={<AddIcon fontSize="small" />} onClick={addCriterion}>
-                  Add Criterion
-                </Button>
+          {selectedEvaluation ? (
+            <>
+              {needsSheetCorrection && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  Returned for correction{sheetCorrectionComments ? `: ${sheetCorrectionComments}` : '.'} Update the sheet and resubmit to Technical Evaluator Admin.
+                </Alert>
+              )}
+              <Box sx={{ mb: 2, p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
+                <Typography variant="h6" sx={{ fontWeight: 700, textAlign: 'center', mb: 1 }}>
+                  Technical Evaluation Sheet
+                </Typography>
+                <Typography variant="body2"><strong>Name of Candidate:</strong> {selectedEvaluation.candidateName}</Typography>
+                <Typography variant="body2"><strong>Skill:</strong> {selectedEvaluation.requiredSkills.join(', ') || '—'}</Typography>
+                <Typography variant="body2">
+                  <strong>Evaluation Date:</strong> {formatDateOnly(selectedEvaluation.scheduledStart || selectedEvaluation.requestedAt)}
+                </Typography>
               </Box>
-            )}
 
-            <SheetTable
-              criteria={criteria}
-              overallRating={overallRating}
-              readOnly={isSheetLocked}
-              manualRatingInput={currentUser?.role === UserRole.EVALUATOR}
-              onChange={updateCriterion}
-              onRemove={(id) => setCriteria((current) => current.filter((criterion) => criterion.id !== id))}
-            />
+              <Typography variant="body2" sx={{ fontWeight: 700, mb: 1 }}>
+                Rating (1–5): 1 Unsatisfactory · 2 Needs Improvement · 3 Meets Expectations · 4 Exceeds Expectations · 5 Outstanding
+              </Typography>
 
-            {currentUser?.role === UserRole.EVALUATOR && (
-              <ProblemStatementsTable
-                statements={problemStatements}
-                readOnly={isSheetLocked}
-                onChange={setProblemStatements}
-              />
-            )}
-
-            <TechEvaluationSheetImageAttachments
-              images={images}
-              readOnly={isSheetLocked}
-              onImagesChange={setImages}
-            />
-
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
-              <TextField
-                select
-                label="Final Conclusion"
-                value={conclusion}
-                slotProps={{ select: { readOnly: isSheetLocked } }}
-                sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
-                onChange={(e) => setConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
-              >
-                <MenuItem value="Fit">Fit</MenuItem>
-                <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
-                <MenuItem value="Not Fit">Not Fit</MenuItem>
-              </TextField>
-              <TextField label="Strengths" slotProps={{ input: { readOnly: isSheetLocked } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
-              <TextField label="Areas of Improvement" slotProps={{ input: { readOnly: isSheetLocked } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
-              <TextField label="Additional Comments" slotProps={{ input: { readOnly: isSheetLocked } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
-            </Box>
-
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
               {!isSheetLocked && (
+                <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
+                  <Button size="small" variant="outlined" startIcon={<AddIcon fontSize="small" />} onClick={addCriterion}>
+                    Add Criterion
+                  </Button>
+                </Box>
+              )}
+
+              <SheetTable
+                criteria={criteria}
+                overallRating={overallRating}
+                readOnly={isSheetLocked}
+                manualRatingInput={currentUser?.role === UserRole.EVALUATOR}
+                onChange={updateCriterion}
+                onRemove={(id) => setCriteria((current) => current.filter((criterion) => criterion.id !== id))}
+              />
+
+              {currentUser?.role === UserRole.EVALUATOR && (
+                <ProblemStatementsTable
+                  statements={problemStatements}
+                  readOnly={isSheetLocked}
+                  onChange={setProblemStatements}
+                />
+              )}
+
+              <TechEvaluationSheetImageAttachments
+                images={images}
+                readOnly={isSheetLocked}
+                onImagesChange={setImages}
+              />
+
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 2.5 }}>
+                {isSheetLocked ? (
+                  <TextField
+                    label="Final Conclusion"
+                    value={conclusion || '—'}
+                    slotProps={{ input: { readOnly: true } }}
+                    sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                  />
+                ) : (
+                  <TextField
+                    select
+                    label="Final Conclusion"
+                    value={conclusion}
+                    sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }}
+                    onChange={(e) => setConclusion(e.target.value as 'Fit' | 'Borderline Fit' | 'Not Fit')}
+                  >
+                    <MenuItem value="Fit">Fit</MenuItem>
+                    <MenuItem value="Borderline Fit">Borderline Fit</MenuItem>
+                    <MenuItem value="Not Fit">Not Fit</MenuItem>
+                  </TextField>
+                )}
+                <TextField label="Strengths" slotProps={{ input: { readOnly: isSheetLocked } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={strengths} onChange={(e) => setStrengths(e.target.value)} multiline minRows={2} />
+                <TextField label="Areas of Improvement" slotProps={{ input: { readOnly: isSheetLocked } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={areasOfImprovement} onChange={(e) => setAreasOfImprovement(e.target.value)} multiline minRows={2} />
+                <TextField label="Additional Comments" slotProps={{ input: { readOnly: isSheetLocked } }} sx={{ '& .MuiInputBase-input, & .MuiInputLabel-root': { color: 'var(--color-text-primary)' } }} value={additionalComments} onChange={(e) => setAdditionalComments(e.target.value)} multiline minRows={2} />
+              </Box>
+
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
+                {!isSheetLocked && (
                 <Button variant="text" onClick={handleCancelSheet}>
                   Cancel
                 </Button>
@@ -1185,14 +1193,14 @@ export const TechEvaluationSheetPage: React.FC = () => {
                 </Button>
               )}
             </Box>
-          </>
-        ) : (
-          <Alert severity="info">
-            {myEvaluator
-              ? 'No assigned evaluations are available for this evaluator.'
-              : 'No evaluator profile is linked to this account.'}
-          </Alert>
-        )}
+            </>
+          ) : (
+            <Alert severity="info">
+              {myEvaluator
+                ? 'No assigned evaluations are available for this evaluator.'
+                : 'No evaluator profile is linked to this account.'}
+            </Alert>
+          )}
         </DialogContent>
       </Dialog>
     </PageTransition>
