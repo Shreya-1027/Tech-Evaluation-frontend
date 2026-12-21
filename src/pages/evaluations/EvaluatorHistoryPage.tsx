@@ -70,7 +70,7 @@ export const EvaluatorHistoryPage: React.FC = () => {
   const [clientFilter, setClientFilter] = useState('All');
   const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>('All');
   const [historyPage, setHistoryPage] = useState(0);
-  const [historyRowsPerPage, setHistoryRowsPerPage] = useState(10);
+  const [historyRowsPerPage, setHistoryRowsPerPage] = useState(8);
 
   const tz = profile?.timezone || currentUser?.timezone || 'Asia/Kolkata';
 

@@ -121,7 +121,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
   const appliedParamRef = useRef<string | null>(null);
   const [sheetTab, setSheetTab] = useState<'pending' | 'submitted' | 'needsCorrection'>('pending');
   const [sheetPage, setSheetPage] = useState(0);
-  const [sheetRowsPerPage, setSheetRowsPerPage] = useState(10);
+  const [sheetRowsPerPage, setSheetRowsPerPage] = useState(8);
 
   const refreshSubmittedSheets = useCallback(async () => {
     const res = await feedbackApi.listSheets();

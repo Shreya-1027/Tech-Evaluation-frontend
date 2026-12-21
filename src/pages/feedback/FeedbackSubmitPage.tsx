@@ -117,7 +117,7 @@ export const FeedbackSubmitPage: React.FC = () => {
   const appliedParamRef = useRef<string | null>(null);
   const [fbTab, setFbTab] = useState<'pending' | 'submitted' | 'needsCorrection'>('pending');
   const [fbPage, setFbPage] = useState(0);
-  const [fbRowsPerPage, setFbRowsPerPage] = useState(10);
+  const [fbRowsPerPage, setFbRowsPerPage] = useState(8);
 
   const getFeedbackApiRecord = useCallback(
     (evaluationId: string) =>
