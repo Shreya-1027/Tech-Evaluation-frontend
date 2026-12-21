@@ -1079,7 +1079,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               }}
             >
               <DateRangeFilter
-                label="Submitted"
+                label=""
                 autoApply
                 hideActionButtons
                 hideClearIcon
