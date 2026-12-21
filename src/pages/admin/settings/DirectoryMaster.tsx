@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import {
   Autocomplete, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField,
@@ -6,6 +6,8 @@ import {
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import { useAppState } from '../../../context/AppStateContext';
+import { TablePaginationFooter } from '../../../components/TablePaginationFooter';
+import { useTablePagination } from '../../../hooks/useTablePagination';
 
 const identifiers = ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])];
 
@@ -26,6 +28,11 @@ export function DirectoryMaster({ zone, query, open, setOpen, confirmDelete }: P
   const title = zone ? 'Time Zone' : 'Team';
   const rows = zone ? zones : teams.map(label => ({ label, iana: '' }));
   const visible = rows.filter(row => (row.label + ' ' + row.iana).toLowerCase().includes(query));
+  const pagination = useTablePagination(visible);
+
+  useEffect(() => {
+    pagination.resetPage();
+  }, [query, zone, pagination.resetPage]);
 
   function close() {
     setEditing('');
@@ -69,7 +76,7 @@ export function DirectoryMaster({ zone, query, open, setOpen, confirmDelete }: P
           <TableCell align="right">Actions</TableCell>
         </TableRow></TableHead>
         <TableBody>
-          {visible.map(row => <TableRow key={row.iana || row.label}>
+          {pagination.pagedRows.map(row => <TableRow key={row.iana || row.label}>
             <TableCell>{row.label}</TableCell>
             {zone && <TableCell>{row.iana}</TableCell>}
             <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -93,6 +100,13 @@ export function DirectoryMaster({ zone, query, open, setOpen, confirmDelete }: P
         </TableBody>
       </Table>
     </TableContainer>
+    <TablePaginationFooter
+      count={visible.length}
+      page={pagination.page}
+      rowsPerPage={pagination.rowsPerPage}
+      onPageChange={pagination.setPage}
+      onRowsPerPageChange={pagination.handleRowsPerPageChange}
+    />
     <Dialog open={open} onClose={close} fullWidth maxWidth="xs">
       <form onSubmit={save}>
         <DialogTitle>{editing ? 'Edit ' : 'Add '}{title}</DialogTitle>

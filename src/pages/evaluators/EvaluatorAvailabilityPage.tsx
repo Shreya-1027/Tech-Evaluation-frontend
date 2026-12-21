@@ -49,10 +49,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useAppTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { PageTransition } from '../../components/PageTransition';
+import { TablePaginationFooter } from '../../components/TablePaginationFooter';
 import { StatusBadge } from '../../components/StatusBadge';
 import { evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
+import { useTablePagination } from '../../hooks/useTablePagination';
 import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, InterviewDto, ShiftDayName, UserRole, WeeklyAvailabilityDto } from '../../types';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { useShiftMasterStore } from '../../services/shiftMasterStorage';
@@ -189,6 +191,8 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
     () => evaluators.find((e) => e.id === selectedEvaluatorId) || evaluators[0] || null,
     [evaluators, selectedEvaluatorId]
   );
+
+  const slotPagination = useTablePagination(activeEvaluator?.slots || []);
 
   const recruiterShifts = useMemo(() => {
     const validTime = (value: string | undefined) => Boolean(value && /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
@@ -1506,7 +1510,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                   </TableCell>
                 </TableRow>
               ) : (
-                activeEvaluator.slots.map((s) => (
+                slotPagination.pagedRows.map((s) => (
                   <TableRow key={s.id} hover>
                     <TableCell>
                       <StatusBadge
@@ -1550,6 +1554,13 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={activeEvaluator?.slots.length || 0}
+          page={slotPagination.page}
+          rowsPerPage={slotPagination.rowsPerPage}
+          onPageChange={slotPagination.setPage}
+          onRowsPerPageChange={slotPagination.handleRowsPerPageChange}
+        />
       </Paper>
       )}
 

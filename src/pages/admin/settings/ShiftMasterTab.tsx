@@ -1,4 +1,4 @@
-import React, { Dispatch, SetStateAction, useMemo, useState } from 'react';
+import React, { Dispatch, SetStateAction, useEffect, useMemo, useState } from 'react';
 import {
   Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControlLabel, IconButton, MenuItem, Paper, Table, TableBody, TableCell,
@@ -14,6 +14,8 @@ import { evaluatorsApi } from '../../../services/apiClient';
 import { workingShiftToMasterRecord } from '../../../services/shiftMasterStorage';
 import { useAppState } from '../../../context/AppStateContext';
 import { MarketType, ShiftDayName, ShiftDayTiming, ShiftBreakRecord, ShiftMasterRecord } from '../../../types';
+import { TablePaginationFooter } from '../../../components/TablePaginationFooter';
+import { useTablePagination } from '../../../hooks/useTablePagination';
 
 const DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 type DayName = ShiftDayName;
@@ -52,6 +54,12 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
         || shift.market === marketFilter)
       && (statusFilter === 'All' || (statusFilter === 'Active') === shift.active);
   }), [shifts, search, marketFilter, statusFilter]);
+
+  const pagination = useTablePagination(visibleShifts);
+
+  useEffect(() => {
+    pagination.resetPage();
+  }, [search, marketFilter, statusFilter, pagination.resetPage]);
 
   const open = (kind: 'edit' | 'view', shift?: ShiftMaster) => {
     setEditingId(shift?.id || null);
@@ -162,7 +170,7 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
         <TableHead><TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
           {['Shift Code', 'Shift Name', 'Market', 'Time Zone', 'Working Days', 'Shift Timing', 'Breaks', 'Status', 'Actions'].map((label) => <TableCell key={label} sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{label}</TableCell>)}
         </TableRow></TableHead>
-        <TableBody>{visibleShifts.map((shift) => {
+        <TableBody>{pagination.pagedRows.map((shift) => {
           const days = DAYS.filter((day) => shift.days[day].enabled);
           const timing = days.map((day) => `${day.slice(0, 3)} ${shift.days[day].start}–${shift.days[day].end}`).join(' · ');
           return <TableRow key={shift.id} hover>
@@ -180,6 +188,13 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
         {visibleShifts.length === 0 && <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5, color: 'text.secondary' }}>No shifts found. Add a shift to get started.</TableCell></TableRow>}</TableBody>
       </Table>
     </TableContainer>
+    <TablePaginationFooter
+      count={visibleShifts.length}
+      page={pagination.page}
+      rowsPerPage={pagination.rowsPerPage}
+      onPageChange={pagination.setPage}
+      onRowsPerPageChange={pagination.handleRowsPerPageChange}
+    />
 
     <Dialog open={dialog !== 'closed'} onClose={() => !saving && setDialog('closed')} fullWidth maxWidth="md" slotProps={{ paper: { sx: { borderRadius: 2 } } }}>
       <form onSubmit={save}>

@@ -17,6 +17,8 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import { TechEvaluationProblemStatement } from '../../types';
+import { TablePaginationFooter } from '../../components/TablePaginationFooter';
+import { useTablePagination } from '../../hooks/useTablePagination';
 
 export function createDefaultProblemStatements(): TechEvaluationProblemStatement[] {
   return [{ id: `ps-${Date.now()}-0`, topic: '', question: '' }];
@@ -36,6 +38,8 @@ export const ProblemStatementsTable: React.FC<ProblemStatementsTableProps> = ({
   readOnly = false,
   onChange,
 }) => {
+  const pagination = useTablePagination(statements);
+
   const handleUpdate = (id: string, patch: Partial<TechEvaluationProblemStatement>) => {
     onChange?.(statements.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   };
@@ -82,9 +86,11 @@ export const ProblemStatementsTable: React.FC<ProblemStatementsTableProps> = ({
                 </TableCell>
               </TableRow>
             ) : (
-              statements.map((row, index) => (
+              pagination.pagedRows.map((row, index) => (
                 <TableRow key={row.id}>
-                  <TableCell className="font-mono-tabular">{index + 1}</TableCell>
+                  <TableCell className="font-mono-tabular">
+                    {pagination.page * pagination.rowsPerPage + index + 1}
+                  </TableCell>
                   <TableCell>
                     {readOnly ? (
                       <Typography variant="body2" sx={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>
@@ -123,7 +129,7 @@ export const ProblemStatementsTable: React.FC<ProblemStatementsTableProps> = ({
                         <span>
                           <IconButton
                             size="small"
-                            aria-label={`Remove problem statement ${index + 1}`}
+                            aria-label={`Remove problem statement ${pagination.page * pagination.rowsPerPage + index + 1}`}
                             onClick={() => handleRemoveRow(row.id)}
                           >
                             <DeleteOutlineIcon fontSize="small" />
@@ -138,6 +144,13 @@ export const ProblemStatementsTable: React.FC<ProblemStatementsTableProps> = ({
           </TableBody>
         </Table>
       </TableContainer>
+      <TablePaginationFooter
+        count={statements.length}
+        page={pagination.page}
+        rowsPerPage={pagination.rowsPerPage}
+        onPageChange={pagination.setPage}
+        onRowsPerPageChange={pagination.handleRowsPerPageChange}
+      />
     </Box>
   );
 };

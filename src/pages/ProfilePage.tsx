@@ -38,9 +38,11 @@ import {
   UserRole,
 } from '../types';
 import { PageTransition } from '../components/PageTransition';
+import { TablePaginationFooter } from '../components/TablePaginationFooter';
 import { EditableProfile, saveUserProfile } from '../services/profileStorage';
 import { adminApi, evaluatorsApi } from '../services/apiClient';
 import { SkillsetManagementPage } from './evaluators/SkillsetManagementPage';
+import { useTablePagination } from '../hooks/useTablePagination';
 
 const EXPERTISE_LEVELS: ExpertiseLevel[] = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
 const SKILL_CATEGORIES = ['Backend', 'Frontend', 'Cloud & DevOps', 'Data & AI', 'Security & QA', 'Architecture'];
@@ -156,6 +158,8 @@ export const ProfilePage: React.FC = () => {
     () => (evalProfile ? [...evalProfile.skillsets].sort((a, b) => a.preferenceRank - b.preferenceRank) : []),
     [evalProfile]
   );
+
+  const skillsetPagination = useTablePagination(sortedSkillsets);
 
   if (!profileUser) {
     return null;
@@ -651,8 +655,9 @@ export const ProfilePage: React.FC = () => {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  sortedSkillsets.map((skill, index) => {
-                    const priority = resolveSkillPriority(skill, index);
+                  skillsetPagination.pagedRows.map((skill, index) => {
+                    const globalIndex = skillsetPagination.page * skillsetPagination.rowsPerPage + index;
+                    const priority = resolveSkillPriority(skill, globalIndex);
                     return (
                       <TableRow key={skill.id} hover>
                         <TableCell>
@@ -691,6 +696,13 @@ export const ProfilePage: React.FC = () => {
               </TableBody>
             </Table>
           </TableContainer>
+          <TablePaginationFooter
+            count={sortedSkillsets.length}
+            page={skillsetPagination.page}
+            rowsPerPage={skillsetPagination.rowsPerPage}
+            onPageChange={skillsetPagination.setPage}
+            onRowsPerPageChange={skillsetPagination.handleRowsPerPageChange}
+          />
         </Paper>
       )}
 

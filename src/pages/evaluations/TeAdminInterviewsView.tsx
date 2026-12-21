@@ -43,6 +43,7 @@ import { useSearchParams } from 'react-router-dom';
 import { AdminInterviewEvaluationPanel } from '../../components/AdminInterviewEvaluationPanel';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { PageTransition } from '../../components/PageTransition';
+import { TablePaginationFooter } from '../../components/TablePaginationFooter';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
@@ -54,6 +55,7 @@ import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
 import { TeAdminCandidateDetailsDrawer } from '../candidates/TeAdminCandidateDetailsDrawer';
 import { CandidateDto, InterviewDto, TranscriptBundleDto } from '../../types';
 import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
+import { useTablePagination } from '../../hooks/useTablePagination';
 
 type AdminInterviewTab = 'upcoming' | 'completed' | 'incomplete' | 'reevaluation';
 type CompletionStatusFilter =
@@ -1074,6 +1076,12 @@ export const TeAdminInterviewsView: React.FC = () => {
         ? incomplete
         : completedVisible;
 
+  const rowsPagination = useTablePagination(rows);
+
+  useEffect(() => {
+    rowsPagination.resetPage();
+  }, [activeTab, completionFilter, rowsPagination.resetPage]);
+
   useEffect(() => {
     const paramId = searchParams.get('id');
     const tabParam = searchParams.get('tab');
@@ -1729,7 +1737,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                   </TableCell>
                 </TableRow>
               ) : (
-                rows.map((interview, idx) => {
+                rowsPagination.pagedRows.map((interview, idx) => {
                   const joinable = canJoinInterview(interview);
                   const zone = interview.timezone || timezone;
                   const submission = submissionStatusLabel(interview);
@@ -1737,7 +1745,7 @@ export const TeAdminInterviewsView: React.FC = () => {
                     <TableRow key={interview.id} hover>
                       <TableCell>
                         <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 600 }}>
-                          {idx + 1}
+                          {rowsPagination.page * rowsPagination.rowsPerPage + idx + 1}
                         </Typography>
                       </TableCell>
                       <TableCell>
@@ -1868,6 +1876,13 @@ export const TeAdminInterviewsView: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={rows.length}
+          page={rowsPagination.page}
+          rowsPerPage={rowsPagination.rowsPerPage}
+          onPageChange={rowsPagination.setPage}
+          onRowsPerPageChange={rowsPagination.handleRowsPerPageChange}
+        />
       </Box>
 
       <TeAdminCandidateDetailsDrawer

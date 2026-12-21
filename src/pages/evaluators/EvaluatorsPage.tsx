@@ -23,7 +23,6 @@ import {
   TableCell,
   TableContainer,
   TableHead,
-  TablePagination,
   TableRow,
   TableSortLabel,
   TextField,
@@ -43,6 +42,7 @@ import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../context/ToastContext';
+import { TablePaginationFooter } from '../../components/TablePaginationFooter';
 import { useAuth } from '../../context/AuthContext';
 import { ExportMenu } from '../../components/ExportMenu';
 import { EmptyState } from '../../components/EmptyState';
@@ -1636,36 +1636,16 @@ export const EvaluatorsPage: React.FC = () => {
                 </Table>
               </TableContainer>
 
-              <Box
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  px: 2,
-                  borderTop: '1px solid var(--color-border-subtle)',
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, transparent)',
+              <TablePaginationFooter
+                count={directoryRows.length}
+                page={directoryPage}
+                onPageChange={setDirectoryPage}
+                rowsPerPage={directoryRowsPerPage}
+                onRowsPerPageChange={(rowsPerPage) => {
+                  setDirectoryRowsPerPage(rowsPerPage);
+                  setDirectoryPage(0);
                 }}
-              >
-                <Typography
-                  variant="caption"
-                  className="tabular-nums"
-                  sx={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}
-                >
-                  Showing {directoryRows.length} record{directoryRows.length === 1 ? '' : 's'}
-                </Typography>
-                <TablePagination
-                  component="div"
-                  count={directoryRows.length}
-                  page={directoryPage}
-                  onPageChange={(_, newPage) => setDirectoryPage(newPage)}
-                  rowsPerPage={directoryRowsPerPage}
-                  onRowsPerPageChange={(e) => {
-                    setDirectoryRowsPerPage(parseInt(e.target.value, 10));
-                    setDirectoryPage(0);
-                  }}
-                  rowsPerPageOptions={[5, 8, 12, 25]}
-                />
-              </Box>
+              />
             </>
           )}
         </Paper>

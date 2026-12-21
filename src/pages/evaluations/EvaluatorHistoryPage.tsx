@@ -11,7 +11,6 @@ import {
   TableCell,
   TableContainer,
   TableHead,
-  TablePagination,
   TableRow,
   TextField,
   Typography,
@@ -24,6 +23,7 @@ import StarOutlineOutlinedIcon from '@mui/icons-material/StarOutlineOutlined';
 import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
 import { PageTransition } from '../../components/PageTransition';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TablePaginationFooter } from '../../components/TablePaginationFooter';
 import { StatCard } from '../../components/StatCard';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
@@ -576,17 +576,15 @@ export const EvaluatorHistoryPage: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
-        <TablePagination
-          component="div"
+        <TablePaginationFooter
           count={filteredHistory.length}
           page={historyPage}
-          onPageChange={(_, newPage) => setHistoryPage(newPage)}
+          onPageChange={setHistoryPage}
           rowsPerPage={historyRowsPerPage}
-          onRowsPerPageChange={(e) => {
-            setHistoryRowsPerPage(parseInt(e.target.value, 10));
+          onRowsPerPageChange={(rowsPerPage) => {
+            setHistoryRowsPerPage(rowsPerPage);
             setHistoryPage(0);
           }}
-          rowsPerPageOptions={[10, 25, 50]}
         />
       </Paper>
     </PageTransition>

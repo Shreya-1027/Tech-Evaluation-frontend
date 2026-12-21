@@ -2,6 +2,7 @@ import { DirectoryMaster } from './DirectoryMaster';
 import { adminApi, evaluatorsApi } from '../../../services/apiClient';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ClientName } from '../../../components/ClientName';
+import { TablePaginationFooter } from '../../../components/TablePaginationFooter';
 import {
   Box,
   Button,
@@ -43,6 +44,7 @@ import {
   SkillCategory,
   SkillMasterItem,
 } from '../../../types';
+import { useTablePagination } from '../../../hooks/useTablePagination';
 
 type MasterCatalog = 'teams' | 'zones' | 'clients' | 'skills' | 'rounds' | 'markets' | 'shifts' | 'employee-types';
 
@@ -206,6 +208,21 @@ export const MastersTab: React.FC = () => {
     () => employeeTypes.filter((type) => !q || type.name.toLowerCase().includes(q)),
     [employeeTypes, q]
   );
+
+  const clientsPagination = useTablePagination(filteredClients);
+  const skillsPagination = useTablePagination(filteredSkills);
+  const roundsPagination = useTablePagination(filteredRounds);
+  const employeeTypesPagination = useTablePagination(filteredEmployeeTypes);
+  const marketsPagination = useTablePagination(marketConfigs);
+
+  useEffect(() => {
+    clientsPagination.resetPage();
+    skillsPagination.resetPage();
+    roundsPagination.resetPage();
+    employeeTypesPagination.resetPage();
+    marketsPagination.resetPage();
+  }, [catalog, q, clientsPagination.resetPage, skillsPagination.resetPage, roundsPagination.resetPage,
+    employeeTypesPagination.resetPage, marketsPagination.resetPage]);
 
   const openAddCurrent = () => {
     if (catalog === 'teams' || catalog === 'zones') {
@@ -498,6 +515,7 @@ export const MastersTab: React.FC = () => {
       )}
       {/* 2. Clients & Markets */}
       {catalog === 'clients' && (
+        <>
         <TableContainer sx={{ border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
           <Table size="small">
             <TableHead>
@@ -510,7 +528,7 @@ export const MastersTab: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {filteredClients.map((c) => (
+              {clientsPagination.pagedRows.map((c) => (
                 <TableRow key={c.id} hover>
                   <TableCell className="font-mono-tabular" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
                     {c.id}
@@ -550,10 +568,19 @@ export const MastersTab: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={filteredClients.length}
+          page={clientsPagination.page}
+          rowsPerPage={clientsPagination.rowsPerPage}
+          onPageChange={clientsPagination.setPage}
+          onRowsPerPageChange={clientsPagination.handleRowsPerPageChange}
+        />
+        </>
       )}
 
       {/* 3. Skills & Tech Stacks Master */}
       {catalog === 'skills' && (
+        <>
         <TableContainer sx={{ border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
           <Table size="small">
             <TableHead>
@@ -567,7 +594,7 @@ export const MastersTab: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {filteredSkills.map((s) => (
+              {skillsPagination.pagedRows.map((s) => (
                 <TableRow key={s.id} hover>
                   <TableCell className="font-mono-tabular" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
                     {s.id}
@@ -621,10 +648,19 @@ export const MastersTab: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={filteredSkills.length}
+          page={skillsPagination.page}
+          rowsPerPage={skillsPagination.rowsPerPage}
+          onPageChange={skillsPagination.setPage}
+          onRowsPerPageChange={skillsPagination.handleRowsPerPageChange}
+        />
+        </>
       )}
 
       {/* 4. Evaluation Rounds & Rubrics Master */}
       {catalog === 'rounds' && (
+        <>
         <TableContainer sx={{ border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
           <Table size="small">
             <TableHead>
@@ -639,7 +675,7 @@ export const MastersTab: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {filteredRounds.map((r) => (
+              {roundsPagination.pagedRows.map((r) => (
                 <TableRow key={r.id} hover>
                   <TableCell className="font-mono-tabular" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
                     {r.code}
@@ -706,9 +742,18 @@ export const MastersTab: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={filteredRounds.length}
+          page={roundsPagination.page}
+          rowsPerPage={roundsPagination.rowsPerPage}
+          onPageChange={roundsPagination.setPage}
+          onRowsPerPageChange={roundsPagination.handleRowsPerPageChange}
+        />
+        </>
       )}
 
       {catalog === 'employee-types' && (
+        <>
         <TableContainer sx={{ border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
           <Table size="small">
             <TableHead>
@@ -719,7 +764,7 @@ export const MastersTab: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {filteredEmployeeTypes.map((type) => (
+              {employeeTypesPagination.pagedRows.map((type) => (
                 <TableRow key={type.id} hover>
                   <TableCell sx={{ fontWeight: 700 }}>{type.name}</TableCell>
                   <TableCell align="center">
@@ -774,10 +819,19 @@ export const MastersTab: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={filteredEmployeeTypes.length}
+          page={employeeTypesPagination.page}
+          rowsPerPage={employeeTypesPagination.rowsPerPage}
+          onPageChange={employeeTypesPagination.setPage}
+          onRowsPerPageChange={employeeTypesPagination.handleRowsPerPageChange}
+        />
+        </>
       )}
 
       {/* Market Rates, Currencies & SLA Master */}
       {catalog === 'markets' && (
+        <>
         <TableContainer sx={{ border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
           <Table size="small">
             <TableHead>
@@ -802,7 +856,7 @@ export const MastersTab: React.FC = () => {
                   </TableCell>
                 </TableRow>
               )}
-              {marketConfigs.map((m) => (
+              {marketsPagination.pagedRows.map((m) => (
                 <TableRow key={m.id} hover>
                   <TableCell sx={{ fontWeight: 700 }}>{m.market}</TableCell>
                   <TableCell className="font-mono-tabular" sx={{ fontWeight: 700, color: 'var(--color-primary)' }}>
@@ -844,6 +898,14 @@ export const MastersTab: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={marketConfigs.length}
+          page={marketsPagination.page}
+          rowsPerPage={marketsPagination.rowsPerPage}
+          onPageChange={marketsPagination.setPage}
+          onRowsPerPageChange={marketsPagination.handleRowsPerPageChange}
+        />
+        </>
       )}
 
 

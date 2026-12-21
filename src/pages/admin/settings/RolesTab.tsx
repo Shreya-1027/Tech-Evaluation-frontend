@@ -1,5 +1,5 @@
 import { useAuth } from '../../../context/AuthContext';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -34,6 +34,8 @@ import {
   marketScopeOptionsToMarkets,
   marketScopesToOptions,
 } from '../../../utils/markets';
+import { TablePaginationFooter } from '../../../components/TablePaginationFooter';
+import { useTablePagination } from '../../../hooks/useTablePagination';
 
 export const RolesTab: React.FC = () => {
   const { roles, users, addRole, updateRole, deleteRole } = useAppState();
@@ -61,6 +63,12 @@ export const RolesTab: React.FC = () => {
         r.description.toLowerCase().includes(q)
     );
   }, [roles, search]);
+
+  const rolesPagination = useTablePagination(filteredRoles);
+
+  useEffect(() => {
+    rolesPagination.resetPage();
+  }, [search, rolesPagination.resetPage]);
 
   const { hasPermission } = useAuth();
   const editable = hasPermission('User Management', 'edit');
@@ -193,7 +201,7 @@ export const RolesTab: React.FC = () => {
             </TableRow>
           </TableHead>
           <TableBody>
-            {filteredRoles.map((r) => {
+            {rolesPagination.pagedRows.map((r) => {
               return (
                 <TableRow key={r.id} hover>
                   <TableCell sx={{ minWidth: 170 }}>
@@ -259,6 +267,13 @@ export const RolesTab: React.FC = () => {
           </TableBody>
         </Table>
       </TableContainer>
+      <TablePaginationFooter
+        count={filteredRoles.length}
+        page={rolesPagination.page}
+        rowsPerPage={rolesPagination.rowsPerPage}
+        onPageChange={rolesPagination.setPage}
+        onRowsPerPageChange={rolesPagination.handleRowsPerPageChange}
+      />
 
       {/* Create / Edit Role Modal */}
       <Dialog open={modalOpen} onClose={() => setModalOpen(false)} maxWidth="sm" fullWidth>

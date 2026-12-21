@@ -46,6 +46,7 @@ import { AdminInterviewEvaluationPanel } from '../../components/AdminInterviewEv
 import { CandidateInterviewDetails } from '../../components/CandidateInterviewDetails';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { PageTransition } from '../../components/PageTransition';
+import { TablePaginationFooter } from '../../components/TablePaginationFooter';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { useAppState } from '../../context/AppStateContext';
@@ -77,6 +78,7 @@ import { exportRows } from '../../utils/exportData';
 import { TeAdminCandidateDetailsDrawer } from '../candidates/TeAdminCandidateDetailsDrawer';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
 import { ProblemStatementsTable, createDefaultProblemStatements } from './ProblemStatementsTable';
+import { useTablePagination } from '../../hooks/useTablePagination';
 import {
   CrossAccountSheetReview,
   SheetCorrectionBanner,
@@ -402,6 +404,12 @@ export const EvaluatorInterviewsView: React.FC = () => {
     if (activeTab === 'incomplete') return buckets.incomplete;
     return filteredCompleted;
   }, [activeTab, buckets, evaluatorBuckets, filteredCompleted, isEvaluatorAdmin]);
+
+  const tabPagination = useTablePagination(tabList);
+
+  useEffect(() => {
+    tabPagination.resetPage();
+  }, [activeTab, completedFormFilter, tabPagination.resetPage]);
 
   const getSheetState = useCallback(
     (interviewId: string) =>
@@ -1083,7 +1091,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                   </TableCell>
                 </TableRow>
               ) : (
-                tabList.map((iv, idx) => {
+                tabPagination.pagedRows.map((iv, idx) => {
                   const evalDone = adminEvalSubmitted(iv);
                   const feedbackDone = adminFeedbackSubmitted(iv);
                   return (
@@ -1095,7 +1103,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                     >
                       <TableCell>
                         <Typography variant="body2" className="font-mono-tabular" sx={{ fontWeight: 600 }}>
-                          {idx + 1}
+                          {tabPagination.page * tabPagination.rowsPerPage + idx + 1}
                         </Typography>
                       </TableCell>
                       <TableCell>
@@ -1328,6 +1336,13 @@ export const EvaluatorInterviewsView: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={tabList.length}
+          page={tabPagination.page}
+          rowsPerPage={tabPagination.rowsPerPage}
+          onPageChange={tabPagination.setPage}
+          onRowsPerPageChange={tabPagination.handleRowsPerPageChange}
+        />
       </Box>
 
 

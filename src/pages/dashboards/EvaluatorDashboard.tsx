@@ -20,6 +20,8 @@ import { useToast } from '../../context/ToastContext';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { StatCard } from '../../components/StatCard';
 import { PageTransition } from '../../components/PageTransition';
+import { TablePaginationFooter } from '../../components/TablePaginationFooter';
+import { useTablePagination } from '../../hooks/useTablePagination';
 import { evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { EvaluatorProfileDto, InterviewDto } from '../../types';
 import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
@@ -96,6 +98,15 @@ export const EvaluatorDashboard: React.FC = () => {
         ? completedInterviews
         : filteredInterviews;
 
+  const {
+    page,
+    rowsPerPage,
+    pagedRows,
+    setPage,
+    resetPage,
+    handleRowsPerPageChange,
+  } = useTablePagination(visibleInterviews);
+
   return (
     <PageTransition>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 2 }}>
@@ -141,7 +152,10 @@ export const EvaluatorDashboard: React.FC = () => {
             label="Total Interviews"
             value={filteredInterviews.length}
             icon={<AssignmentTurnedInOutlinedIcon fontSize="small" />}
-            onClick={() => setSelectedCard('total')}
+            onClick={() => {
+              setSelectedCard('total');
+              resetPage();
+            }}
           />
         </Box>
         <Box
@@ -156,7 +170,10 @@ export const EvaluatorDashboard: React.FC = () => {
             value={upcomingInterviews.length}
             icon={<CalendarMonthOutlinedIcon fontSize="small" />}
             accentTone="pending"
-            onClick={() => setSelectedCard('pending')}
+            onClick={() => {
+              setSelectedCard('pending');
+              resetPage();
+            }}
           />
         </Box>
         <Box
@@ -171,7 +188,10 @@ export const EvaluatorDashboard: React.FC = () => {
             value={completedInterviews.length}
             icon={<CheckCircleOutlineIcon fontSize="small" />}
             accentTone="success"
-            onClick={() => setSelectedCard('completed')}
+            onClick={() => {
+              setSelectedCard('completed');
+              resetPage();
+            }}
           />
         </Box>
       </Box>
@@ -193,17 +213,17 @@ export const EvaluatorDashboard: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {visibleInterviews.length === 0 ? (
+              {pagedRows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'var(--color-text-secondary)' }}>
                     No records found in {selectedCardHeading.toLowerCase()}.
                   </TableCell>
                 </TableRow>
               ) : (
-                visibleInterviews.map((ev, idx) => (
+                pagedRows.map((ev, idx) => (
                   <TableRow key={ev.id} hover>
                     <TableCell className="font-mono-tabular" sx={{ fontWeight: 600 }}>
-                      {idx + 1}
+                      {page * rowsPerPage + idx + 1}
                     </TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>{ev.candidateName}</TableCell>
                     <TableCell>{ev.appliedPosition}</TableCell>
@@ -218,6 +238,13 @@ export const EvaluatorDashboard: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={visibleInterviews.length}
+          page={page}
+          rowsPerPage={rowsPerPage}
+          onPageChange={setPage}
+          onRowsPerPageChange={handleRowsPerPageChange}
+        />
       </Paper>
     </PageTransition>
   );

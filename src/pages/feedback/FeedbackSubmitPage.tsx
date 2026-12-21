@@ -17,7 +17,6 @@ import {
   TableCell,
   TableContainer,
   TableHead,
-  TablePagination,
   TableRow,
   Tabs,
   TextField,
@@ -30,6 +29,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { TablePaginationFooter } from '../../components/TablePaginationFooter';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PageTransition } from '../../components/PageTransition';
@@ -753,17 +753,15 @@ export const FeedbackSubmitPage: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
-        <TablePagination
-          component="div"
+        <TablePaginationFooter
           count={fbTab === 'needsCorrection' ? needsCorrectionFeedbackRows.length : activeFeedbackCandidates.length}
           page={fbPage}
-          onPageChange={(_, newPage) => setFbPage(newPage)}
+          onPageChange={setFbPage}
           rowsPerPage={fbRowsPerPage}
-          onRowsPerPageChange={(e) => {
-            setFbRowsPerPage(parseInt(e.target.value, 10));
+          onRowsPerPageChange={(rowsPerPage) => {
+            setFbRowsPerPage(rowsPerPage);
             setFbPage(0);
           }}
-          rowsPerPageOptions={[10, 25, 50]}
         />
       </Paper>
 

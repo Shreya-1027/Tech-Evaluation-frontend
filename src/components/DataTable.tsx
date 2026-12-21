@@ -10,11 +10,9 @@ import {
   TableCell,
   TableContainer,
   TableHead,
-  TablePagination,
   TableRow,
   TableSortLabel,
   TextField,
-  Typography,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
@@ -22,6 +20,8 @@ import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import { EmptyState } from './EmptyState';
 import { TableSkeleton } from './TableSkeleton';
 import { useAppTheme } from '../context/ThemeContext';
+import { TablePaginationFooter } from './TablePaginationFooter';
+import { useTablePagination } from '../hooks/useTablePagination';
 
 export interface ColumnDef<T> {
   id: string;
@@ -79,8 +79,6 @@ export function DataTable<T>({
   const query = searchQuery ?? internalQuery;
   const [sortCol, setSortCol] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(defaultRowsPerPage);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const previousSearchResetKey = React.useRef(searchResetKey);
 
@@ -130,17 +128,13 @@ export function DataTable<T>({
     notify(filteredRows);
   }, [filteredRows, getRowId]);
 
-  const pagedRows = useMemo(() => {
-    const lastPage = Math.max(0, Math.ceil(filteredRows.length / rowsPerPage) - 1);
-    const safePage = Math.min(page, lastPage);
-    const start = safePage * rowsPerPage;
-    return (filteredRows || []).slice(start, start + rowsPerPage);
-  }, [filteredRows, page, rowsPerPage]);
-
-  React.useEffect(() => {
-    const lastPage = Math.max(0, Math.ceil(filteredRows.length / rowsPerPage) - 1);
-    if (page > lastPage) setPage(lastPage);
-  }, [filteredRows.length, page, rowsPerPage]);
+  const {
+    page,
+    rowsPerPage,
+    pagedRows,
+    setPage,
+    handleRowsPerPageChange,
+  } = useTablePagination(filteredRows, defaultRowsPerPage);
 
   const handleSort = (colId: string) => {
     if (sortCol === colId) {
@@ -322,23 +316,13 @@ export function DataTable<T>({
             </Table>
           </TableContainer>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 2, borderTop: '1px solid var(--color-border-subtle)' }}>
-            <Typography variant="caption" className="tabular-nums" sx={{ color: 'var(--color-text-secondary)' }}>
-              Showing {filteredRows.length} record{filteredRows.length === 1 ? '' : 's'}
-            </Typography>
-            <TablePagination
-              component="div"
-              count={filteredRows.length}
-              page={page}
-              onPageChange={(_, newPage) => setPage(newPage)}
-              rowsPerPage={rowsPerPage}
-              onRowsPerPageChange={(e) => {
-                setRowsPerPage(parseInt(e.target.value, 10));
-                setPage(0);
-              }}
-              rowsPerPageOptions={[5, 8, 12, 25]}
-            />
-          </Box>
+          <TablePaginationFooter
+            count={filteredRows.length}
+            page={page}
+            rowsPerPage={rowsPerPage}
+            onPageChange={setPage}
+            onRowsPerPageChange={handleRowsPerPageChange}
+          />
         </>
       )}
     </Paper>

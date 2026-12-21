@@ -13,6 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import { PageTransition } from '../../components/PageTransition';
+import { TablePaginationFooter } from '../../components/TablePaginationFooter';
 import { ClientName } from '../../components/ClientName';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
@@ -22,6 +23,7 @@ import { formatDateTime } from '../../utils/formatters';
 import * as XLSX from 'xlsx';
 import { buildSimplePdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { buildWordDocxBytes, downloadWordDocx } from '../../utils/evaluationSheet';
+import { useTablePagination } from '../../hooks/useTablePagination';
 
 type RecruiterFeedback = Record<string, unknown>;
 type RecruiterSheet = Record<string, unknown>;
@@ -101,9 +103,15 @@ export const RecruiterFeedbackPage: React.FC = () => {
           String(row.id || '').includes('REJECT') ||
           String(row.candidateDecision || '') === 'Rejected'
         );
+
       }),
     [feedback]
   );
+
+  const sheetsPagination = useTablePagination(sheets);
+  const rejectionPagination = useTablePagination(rejectionRemarks);
+  const incompletePagination = useTablePagination(incompleteRemarks);
+  const reportsPagination = useTablePagination(reports);
 
   const remarkText = (row: RecruiterFeedback) =>
     String(
@@ -180,7 +188,7 @@ export const RecruiterFeedbackPage: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {sheets.map((row) => {
+              {sheetsPagination.pagedRows.map((row) => {
                 const candidateId = String(row.candidateId || row.candidate_id || '');
                 const decision =
                   String(row.candidateDecision || candidateDecisions[candidateId] || 'Selected');
@@ -228,6 +236,13 @@ export const RecruiterFeedbackPage: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={sheets.length}
+          page={sheetsPagination.page}
+          rowsPerPage={sheetsPagination.rowsPerPage}
+          onPageChange={sheetsPagination.setPage}
+          onRowsPerPageChange={sheetsPagination.handleRowsPerPageChange}
+        />
       </Paper>
 
       <Paper sx={{ mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
@@ -248,7 +263,7 @@ export const RecruiterFeedbackPage: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {rejectionRemarks.map((row) => (
+              {rejectionPagination.pagedRows.map((row) => (
                 <TableRow key={String(row.id)} hover>
                   <TableCell>
                     {String(row.candidateName || '—')}
@@ -281,6 +296,13 @@ export const RecruiterFeedbackPage: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={rejectionRemarks.length}
+          page={rejectionPagination.page}
+          rowsPerPage={rejectionPagination.rowsPerPage}
+          onPageChange={rejectionPagination.setPage}
+          onRowsPerPageChange={rejectionPagination.handleRowsPerPageChange}
+        />
       </Paper>
 
       <Paper sx={{ mb: 3, border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
@@ -301,7 +323,7 @@ export const RecruiterFeedbackPage: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {incompleteRemarks.map((row) => (
+              {incompletePagination.pagedRows.map((row) => (
                 <TableRow key={String(row.id)} hover>
                   <TableCell>
                     {String(row.candidateName || '—')}
@@ -334,6 +356,13 @@ export const RecruiterFeedbackPage: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={incompleteRemarks.length}
+          page={incompletePagination.page}
+          rowsPerPage={incompletePagination.rowsPerPage}
+          onPageChange={incompletePagination.setPage}
+          onRowsPerPageChange={incompletePagination.handleRowsPerPageChange}
+        />
       </Paper>
 
       {reports.length > 0 && (
@@ -355,7 +384,7 @@ export const RecruiterFeedbackPage: React.FC = () => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {reports.map((report) => (
+                {reportsPagination.pagedRows.map((report) => (
                   <TableRow key={String(report.id || report.title)} hover>
                     <TableCell>{String(report.title || 'Report')}</TableCell>
                     <TableCell>
@@ -376,6 +405,13 @@ export const RecruiterFeedbackPage: React.FC = () => {
               </TableBody>
             </Table>
           </TableContainer>
+          <TablePaginationFooter
+            count={reports.length}
+            page={reportsPagination.page}
+            rowsPerPage={reportsPagination.rowsPerPage}
+            onPageChange={reportsPagination.setPage}
+            onRowsPerPageChange={reportsPagination.handleRowsPerPageChange}
+          />
         </Paper>
       )}
     </PageTransition>

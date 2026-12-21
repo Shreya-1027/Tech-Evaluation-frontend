@@ -26,10 +26,12 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { PageTransition } from '../../components/PageTransition';
+import { TablePaginationFooter } from '../../components/TablePaginationFooter';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { adminApi, evaluatorsApi } from '../../services/apiClient';
 import { EvaluatorProfileDto, EvaluatorSkillsetDto, ExpertiseLevel, UserRole } from '../../types';
+import { useTablePagination } from '../../hooks/useTablePagination';
 
 const EXPERTISE_LEVELS: ExpertiseLevel[] = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
 
@@ -197,6 +199,8 @@ export const SkillsetManagementPage: React.FC<SkillsetManagementPageProps> = ({ 
     ? [...activeEvaluator.skillsets].sort((a, b) => a.preferenceRank - b.preferenceRank)
     : [];
 
+  const skillsetPagination = useTablePagination(sortedSkillsets);
+
   const body = (
     <>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: embedded ? 2 : 3 }}>
@@ -230,7 +234,10 @@ export const SkillsetManagementPage: React.FC<SkillsetManagementPageProps> = ({ 
             size="small"
             label="Select Evaluator"
             value={selectedEvalId}
-            onChange={(e) => setSelectedEvalId(e.target.value)}
+            onChange={(e) => {
+              setSelectedEvalId(e.target.value);
+              skillsetPagination.resetPage();
+            }}
             sx={{ minWidth: 280 }}
           >
             {evaluators.map((ev) => (
@@ -283,7 +290,7 @@ export const SkillsetManagementPage: React.FC<SkillsetManagementPageProps> = ({ 
                   </TableCell>
                 </TableRow>
               ) : (
-                sortedSkillsets.map((sk, idx) => (
+                skillsetPagination.pagedRows.map((sk, idx) => (
                   <TableRow key={sk.id} hover>
                     <TableCell>
                       <Chip
@@ -314,14 +321,26 @@ export const SkillsetManagementPage: React.FC<SkillsetManagementPageProps> = ({ 
                     <TableCell align="right" sx={embedded ? { whiteSpace: 'nowrap' } : undefined}>
                       <Tooltip title="Move priority up">
                         <span>
-                          <IconButton size="small" disabled={idx === 0} onClick={() => handleMovePreference(idx, -1)}>
+                          <IconButton
+                            size="small"
+                            disabled={skillsetPagination.page * skillsetPagination.rowsPerPage + idx === 0}
+                            onClick={() =>
+                              handleMovePreference(skillsetPagination.page * skillsetPagination.rowsPerPage + idx, -1)
+                            }
+                          >
                             <ArrowUpwardIcon fontSize="small" />
                           </IconButton>
                         </span>
                       </Tooltip>
                       <Tooltip title="Move priority down">
                         <span>
-                          <IconButton size="small" disabled={idx === sortedSkillsets.length - 1} onClick={() => handleMovePreference(idx, 1)}>
+                          <IconButton
+                            size="small"
+                            disabled={skillsetPagination.page * skillsetPagination.rowsPerPage + idx === sortedSkillsets.length - 1}
+                            onClick={() =>
+                              handleMovePreference(skillsetPagination.page * skillsetPagination.rowsPerPage + idx, 1)
+                            }
+                          >
                             <ArrowDownwardIcon fontSize="small" />
                           </IconButton>
                         </span>
@@ -343,6 +362,13 @@ export const SkillsetManagementPage: React.FC<SkillsetManagementPageProps> = ({ 
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationFooter
+          count={sortedSkillsets.length}
+          page={skillsetPagination.page}
+          rowsPerPage={skillsetPagination.rowsPerPage}
+          onPageChange={skillsetPagination.setPage}
+          onRowsPerPageChange={skillsetPagination.handleRowsPerPageChange}
+        />
       </Paper>
 
       <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="xs" fullWidth>
