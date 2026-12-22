@@ -66,6 +66,24 @@ function getEvaluatorStatusColors(tokens: ThemePaletteTokens) {
   };
 }
 
+function getEvaluatorStatusCategory(
+  eventType: CalendarEventDto['eventType'],
+  status: string
+): 'scheduled' | 'inProgress' | 'completed' | 'unavailable' {
+  if (
+    eventType === 'unavailable' ||
+    eventType === 'leave' ||
+    eventType === 'holiday' ||
+    status === 'Unavailable' ||
+    status === 'Cancelled'
+  ) {
+    return 'unavailable';
+  }
+  if (status === 'Completed') return 'completed';
+  if (status === 'In Progress') return 'inProgress';
+  return 'scheduled';
+}
+
 function getStatusEventPalette(
   eventType: CalendarEventDto['eventType'],
   status: string,
@@ -896,6 +914,19 @@ export const SchedulingCalendarPage: React.FC = () => {
     return `Daily Allotted Work (${dateFilter || focusedDay})`;
   }, [sidebarScope, activeViewRange.title, dateFilter, focusedDay]);
 
+  const selectedDateKey = dateFilter || focusedDay;
+  const selectedDateLabel = useMemo(() => {
+    if (!selectedDateKey) return '';
+    const date = new Date(`${selectedDateKey}T12:00:00.000Z`);
+    return new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: timezone,
+    }).format(date);
+  }, [selectedDateKey, timezone]);
+
   const dailyAllottedInterviews = useMemo(() => {
     if (!useEvaluatorCalendarChrome) return [];
     const interviews = events.filter((ev) => {
@@ -905,15 +936,21 @@ export const SchedulingCalendarPage: React.FC = () => {
     });
 
     if (sidebarScope === 'week' || sidebarScope === 'month') {
-      if (!activeViewRange.start || !activeViewRange.end) return interviews;
-      return interviews.filter((ev) => {
-        const dayKey = getTimezoneDateKey(ev.start, timezone);
-        return dayKey >= activeViewRange.start && dayKey < activeViewRange.end;
-      });
+      if (!activeViewRange.start || !activeViewRange.end) {
+        return [...interviews].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+      }
+      return interviews
+        .filter((ev) => {
+          const dayKey = getTimezoneDateKey(ev.start, timezone);
+          return dayKey >= activeViewRange.start && dayKey < activeViewRange.end;
+        })
+        .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
     }
 
     const targetDay = dateFilter || focusedDay;
-    return interviews.filter((ev) => getTimezoneDateKey(ev.start, timezone) === targetDay);
+    return interviews
+      .filter((ev) => getTimezoneDateKey(ev.start, timezone) === targetDay)
+      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   }, [
     useEvaluatorCalendarChrome,
     isEvaluatorAdmin,
@@ -925,6 +962,24 @@ export const SchedulingCalendarPage: React.FC = () => {
     focusedDay,
     timezone,
   ]);
+
+  const selectedDateStatusSummary = useMemo(() => {
+    const counts = {
+      scheduled: 0,
+      inProgress: 0,
+      completed: 0,
+      unavailable: 0,
+    };
+    for (const interview of dailyAllottedInterviews) {
+      counts[getEvaluatorStatusCategory(interview.eventType, interview.status)] += 1;
+    }
+    return [
+      { key: 'scheduled' as const, label: 'Scheduled', count: counts.scheduled },
+      { key: 'inProgress' as const, label: 'In Progress', count: counts.inProgress },
+      { key: 'completed' as const, label: 'Completed', count: counts.completed },
+      { key: 'unavailable' as const, label: 'Unavailable / Cancelled', count: counts.unavailable },
+    ].filter((item) => item.count > 0);
+  }, [dailyAllottedInterviews]);
 
   const evaluatorShiftBounds = useMemo(() => {
     const parseHm = (hm: string, fallback: number): number => {
@@ -1282,13 +1337,27 @@ export const SchedulingCalendarPage: React.FC = () => {
       {/* Filters & Status Legend */}
       <Paper
         sx={{
-          p: 2,
-          mb: 2.5,
+          p: 1,
+          mb: 2,
           border: '1px solid var(--color-border)',
           borderRadius: '10px',
+          backgroundColor: 'var(--color-bg-subtle)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 1,
         }}
       >
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 1.75 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 1,
+            flex: '1 1 720px',
+            minWidth: 0,
+          }}
+        >
           {isAdmin && !isEvaluatorAdmin && (
             <TextField
               size="small"
@@ -1315,14 +1384,40 @@ export const SchedulingCalendarPage: React.FC = () => {
             </TextField>
           )}
 
-          <TextField select size="small" label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} sx={{ minWidth: 185 }}>
+          <TextField
+            select
+            size="small"
+            label="Client"
+            value={clientFilter}
+            onChange={(e) => setClientFilter(e.target.value)}
+            slotProps={{ inputLabel: { shrink: true } }}
+            sx={{
+              minWidth: 150,
+              width: 150,
+              '& .MuiOutlinedInput-root': { height: 44 },
+              '& .MuiInputLabel-root': { fontSize: '0.72rem' },
+            }}
+          >
             <MenuItem value="All">All Clients</MenuItem>
             {clients.map((cl) => (
               <MenuItem key={cl.id} value={cl.id}><ClientName name={cl.name} /></MenuItem>
             ))}
           </TextField>
 
-          <TextField select size="small" label={useEvaluatorCalendarChrome ? 'Evaluation Status' : 'Interview Status'} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} sx={{ minWidth: 165 }}>
+          <TextField
+            select
+            size="small"
+            label={useEvaluatorCalendarChrome ? 'Evaluation Status' : 'Interview Status'}
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            slotProps={{ inputLabel: { shrink: true } }}
+            sx={{
+              minWidth: 150,
+              width: 150,
+              '& .MuiOutlinedInput-root': { height: 44 },
+              '& .MuiInputLabel-root': { fontSize: '0.72rem' },
+            }}
+          >
             {(useEvaluatorCalendarChrome
               ? ['All', 'Scheduled', 'In Progress', 'Completed', 'Rescheduled', 'Cancelled', 'Unavailable']
               : ['All', 'Scheduled', 'In Progress', 'Completed', 'Rescheduled', 'Cancelled', 'Buffer', 'Available', 'Unavailable']
@@ -1357,6 +1452,12 @@ export const SchedulingCalendarPage: React.FC = () => {
             label="Jump / Filter Date"
             slotProps={{ inputLabel: { shrink: true } }}
             value={dateFilter}
+            sx={{
+              minWidth: 165,
+              width: 165,
+              '& .MuiOutlinedInput-root': { height: 44 },
+              '& .MuiInputLabel-root': { fontSize: '0.72rem' },
+            }}
             onChange={(e) => {
               const val = e.target.value;
               setDateFilter(val);
@@ -1387,7 +1488,20 @@ export const SchedulingCalendarPage: React.FC = () => {
             />
           )}
 
-          <TextField select size="small" label="Timezone" value={timezone} onChange={(e) => { timezoneManuallySetRef.current = true; setTimezone(e.target.value); }} sx={{ minWidth: 195 }}>
+          <TextField
+            select
+            size="small"
+            label="Timezone"
+            value={timezone}
+            onChange={(e) => { timezoneManuallySetRef.current = true; setTimezone(e.target.value); }}
+            slotProps={{ inputLabel: { shrink: true } }}
+            sx={{
+              minWidth: 180,
+              width: 180,
+              '& .MuiOutlinedInput-root': { height: 44 },
+              '& .MuiInputLabel-root': { fontSize: '0.72rem' },
+            }}
+          >
             {ALL_TIMEZONES.map((tz) => (
               <MenuItem key={tz.iana} value={tz.iana}>{tz.label}</MenuItem>
             ))}
@@ -1422,12 +1536,17 @@ export const SchedulingCalendarPage: React.FC = () => {
           )}
         </Box>
 
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
-          <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
-            {useEvaluatorCalendarChrome
-              ? 'Status Color Guide (No client color coding):'
-              : 'Status Indicators (Consistent styling — no client color coding):'}
-          </Typography>
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 1,
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            flex: '0 1 auto',
+            ml: 'auto',
+          }}
+        >
           {(useEvaluatorCalendarChrome
             ? [
                 { label: 'Scheduled', color: evaluatorStatusColors.scheduled.bg },
@@ -1444,9 +1563,9 @@ export const SchedulingCalendarPage: React.FC = () => {
                 { label: 'Unavailable / Cancelled', color: tokens.error },
               ]
           ).map((item) => (
-            <Box key={item.label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7 }}>
-              <Box sx={{ width: 12, height: 12, borderRadius: '3px', backgroundColor: item.color, flexShrink: 0 }} />
-              <Typography variant="caption" sx={{ fontWeight: useEvaluatorCalendarChrome ? 600 : 400 }} color="text.secondary">
+            <Box key={item.label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.45 }}>
+              <Box sx={{ width: 8, height: 8, borderRadius: '2px', backgroundColor: item.color, flexShrink: 0 }} />
+              <Typography variant="caption" sx={{ fontSize: '0.68rem', lineHeight: 1.2, fontWeight: 600 }} color="text.secondary">
                 {item.label}
               </Typography>
             </Box>
@@ -1457,7 +1576,9 @@ export const SchedulingCalendarPage: React.FC = () => {
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: useEvaluatorCalendarChrome ? { xs: '1fr', lg: '1fr 350px' } : '1fr',
+          gridTemplateColumns: useEvaluatorCalendarChrome
+            ? { xs: '1fr', lg: 'minmax(0, 3fr) minmax(320px, 2fr)' }
+            : '1fr',
           gap: 2.5,
           alignItems: 'start',
         }}
@@ -1470,30 +1591,55 @@ export const SchedulingCalendarPage: React.FC = () => {
             borderRadius: '10px',
             '& .selected-eval-day': {
               backgroundColor: 'var(--color-primary-soft-bg) !important',
+              boxShadow: 'inset 0 0 0 2px var(--color-primary) !important',
             },
             '& .fc .fc-event-main, & .fc .fc-daygrid-block-event .fc-event-time, & .fc .fc-daygrid-block-event .fc-event-title': {
               color: 'inherit',
             },
             ...(useEvaluatorCalendarChrome
               ? {
-                  '& .fc .fc-daygrid-day-frame': {
-                    minHeight: '96px',
+                  '& .fc-dayGridMonth-view .fc-scrollgrid-sync-table': {
+                    tableLayout: 'fixed',
+                    width: '100% !important',
                   },
-                  '& .fc .fc-daygrid-day-events': {
+                  '& .fc-dayGridMonth-view .fc-daygrid-day': {
+                    width: 'calc(100% / 7)',
+                    minWidth: 0,
+                  },
+                  '& .fc-dayGridMonth-view .fc-daygrid-day-frame': {
+                    height: { xs: '72px', sm: '76px' },
+                    minHeight: 0,
+                    overflow: 'hidden',
+                    transition: 'background-color 150ms ease',
+                  },
+                  '& .fc-dayGridMonth-view .fc-daygrid-day-frame:hover': {
+                    backgroundColor: 'var(--color-bg-hover)',
+                  },
+                  '& .fc-dayGridMonth-view .fc-daygrid-day-events': {
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '3px',
+                    gap: '2px',
                     paddingInline: '2px',
                   },
-                  '& .fc .fc-daygrid-event': {
-                    whiteSpace: 'normal',
-                    lineHeight: 1.25,
-                    fontSize: '0.72rem',
-                    padding: '2px 5px',
+                  '& .fc-dayGridMonth-view .fc-daygrid-event': {
+                    height: '22px',
+                    minHeight: '22px',
+                    maxHeight: '22px',
+                    overflow: 'hidden',
+                    fontSize: '0.68rem',
+                    lineHeight: '22px',
+                    padding: 0,
                   },
-                  '& .fc .fc-daygrid-block-event .fc-event-title': {
-                    whiteSpace: 'normal',
-                    overflowWrap: 'anywhere',
+                  '& .fc-dayGridMonth-view .fc-daygrid-more-link': {
+                    display: 'block',
+                    height: '16px',
+                    lineHeight: '16px',
+                    paddingInline: '4px',
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
                   },
                 }
               : {}),
@@ -1509,12 +1655,27 @@ export const SchedulingCalendarPage: React.FC = () => {
                 : new Date().toISOString().slice(0, 10)
             }
             headerToolbar={{
-              left: useEvaluatorCalendarChrome ? 'prev,next' : 'prev,next today',
+              left: useEvaluatorCalendarChrome ? 'prev' : 'prev,next today',
               center: 'title',
-              right: 'timeGridDay,timeGridWeek,dayGridMonth,listWeek',
+              right: useEvaluatorCalendarChrome
+                ? 'next timeGridDay,timeGridWeek,dayGridMonth,listWeek'
+                : 'timeGridDay,timeGridWeek,dayGridMonth,listWeek',
             }}
-            height={useEvaluatorCalendarChrome ? 'auto' : 640}
+            height={
+              useEvaluatorCalendarChrome
+                ? 'clamp(500px, calc(100vh - 300px), 620px)'
+                : 640
+            }
+            fixedWeekCount
+            dayMaxEvents={1}
+            moreLinkClick="popover"
+            moreLinkContent={(arg) => (
+              <Box component="span" sx={{ display: 'block', width: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                +{arg.num} more
+              </Box>
+            )}
             timeZone={timezone === 'UTC' ? 'UTC' : 'local'}
+            eventDisplay={useEvaluatorCalendarChrome ? 'block' : undefined}
             events={calendarEvents.filter(
               (ev) =>
                 typeof ev.start === 'string' &&
@@ -1525,6 +1686,91 @@ export const SchedulingCalendarPage: React.FC = () => {
             eventContent={(arg) => {
               const record = arg.event.extendedProps.record as CalendarEventDto | undefined;
               if (!record || record.eventType !== 'interview') return arg.event.title;
+
+              if (arg.view.type === 'dayGridMonth') {
+                const dayKey = getTimezoneDateKey(record.start, timezone);
+                const dayRecords = calendarEvents
+                  .map((event) => event.extendedProps.record as CalendarEventDto | undefined)
+                  .filter(
+                    (dayRecord): dayRecord is CalendarEventDto =>
+                      Boolean(dayRecord) && getTimezoneDateKey(dayRecord.start, timezone) === dayKey
+                  );
+                const interviewCount = dayRecords.filter((dayRecord) => dayRecord.eventType === 'interview').length;
+                const unavailableCount = dayRecords.filter(
+                  (dayRecord) =>
+                    dayRecord.eventType === 'unavailable' ||
+                    dayRecord.eventType === 'leave' ||
+                    dayRecord.eventType === 'holiday'
+                ).length;
+                const statusCategories = Array.from(
+                  new Set(dayRecords.map((dayRecord) =>
+                    getEvaluatorStatusCategory(dayRecord.eventType, dayRecord.status)
+                  ))
+                );
+                const statusPalette = getEvaluatorStatusColors(tokens);
+                const statusColors: Record<'scheduled' | 'inProgress' | 'completed' | 'unavailable', string> = {
+                  scheduled: statusPalette.scheduled.border,
+                  inProgress: statusPalette.inProgress.border,
+                  completed: statusPalette.completed.border,
+                  unavailable: statusPalette.unavailable.border,
+                };
+                const candidateName = record.candidateName || record.title;
+                const tooltipDetails = (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+                    <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                      {arg.timeText} {candidateName}
+                    </Typography>
+                    <Typography variant="caption">Client: {record.clientName || '—'}</Typography>
+                    <Typography variant="caption">Status: {record.status}</Typography>
+                    <Typography variant="caption">Start: {formatDateTime(record.start, timezone)}</Typography>
+                    <Typography variant="caption">End: {formatDateTime(record.end, timezone)}</Typography>
+                  </Box>
+                );
+
+                return (
+                  <Tooltip title={tooltipDetails} arrow placement="top" enterDelay={350}>
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 0.65,
+                        width: '100%',
+                        height: '22px',
+                        overflow: 'hidden',
+                        px: 0.75,
+                        lineHeight: '22px',
+                      }}
+                    >
+                      <Typography
+                        component="span"
+                        noWrap
+                        sx={{ minWidth: 0, fontSize: '0.68rem', lineHeight: 'inherit', fontWeight: 700 }}
+                      >
+                        {interviewCount > 0
+                          ? `${interviewCount} ${interviewCount === 1 ? 'Interview' : 'Interviews'}`
+                          : unavailableCount === 1
+                          ? 'Unavailable'
+                          : `${unavailableCount} Unavailable`}
+                      </Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.45, flexShrink: 0 }}>
+                        {statusCategories.map((category) => (
+                          <Box
+                            key={category}
+                            sx={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              backgroundColor: statusColors[category],
+                              boxShadow: '0 0 0 1px var(--color-bg-card)',
+                            }}
+                          />
+                        ))}
+                      </Box>
+                    </Box>
+                  </Tooltip>
+                );
+              }
 
               return (
                 <Box sx={{ overflow: 'hidden', lineHeight: 1.25 }}>
@@ -1542,17 +1788,51 @@ export const SchedulingCalendarPage: React.FC = () => {
                 </Box>
               );
             }}
+            dayCellContent={(arg) => {
+              if (arg.view.type !== 'dayGridMonth') return arg.dayNumberText;
+
+              return (
+                <Box
+                  sx={{
+                    position: 'relative',
+                    width: '100%',
+                    height: '100%',
+                    minHeight: 0,
+                  }}
+                >
+                  <Box
+                    component="span"
+                    sx={{
+                      position: 'absolute',
+                      top: 4,
+                      left: 6,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: arg.isToday ? 26 : 'auto',
+                      height: arg.isToday ? 26 : 'auto',
+                      borderRadius: arg.isToday ? '50%' : 0,
+                      backgroundColor: arg.isToday ? 'var(--color-primary)' : 'transparent',
+                      color: arg.isToday ? '#fff' : 'var(--color-text-primary)',
+                      fontSize: '0.78rem',
+                      fontWeight: arg.isToday ? 700 : 600,
+                      lineHeight: 1,
+                    }}
+                  >
+                    {arg.dayNumberText}
+                  </Box>
+                </Box>
+              );
+            }}
             // Avoid passing undefined FullCalendar duration/format props — they wipe defaults and crash.
             {...(useEvaluatorCalendarChrome
               ? {
                   allDaySlot: false,
-                  eventDisplay: 'block' as const,
                   eventTimeFormat: { hour: 'numeric', minute: '2-digit', meridiem: true, hour12: true },
                   slotHeaderFormat: { hour: 'numeric', minute: '2-digit', meridiem: true, hour12: true },
                   slotMinTime: evaluatorShiftBounds.slotMinTime,
                   slotMaxTime: evaluatorShiftBounds.slotMaxTime,
                   slotEventOverlap: false,
-                  dayMaxEvents: false,
                   expandRows: true,
                   dayHeaderContent: (arg: { view: { type: string }; date: Date; text: string }) => {
                     if (arg.view.type === 'timeGridWeek' || arg.view.type === 'timeGridDay') {
@@ -1635,7 +1915,19 @@ export const SchedulingCalendarPage: React.FC = () => {
         </Paper>
 
         {useEvaluatorCalendarChrome && (
-          <Paper sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+          <Paper
+            sx={{
+              p: 2,
+              border: '1px solid var(--color-border)',
+              borderRadius: '10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 1.25,
+              height: 'clamp(500px, calc(100vh - 300px), 620px)',
+              minHeight: 0,
+              overflow: 'hidden',
+            }}
+          >
             <Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
                 <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
@@ -1662,16 +1954,68 @@ export const SchedulingCalendarPage: React.FC = () => {
               </Typography>
             </Box>
             <Divider />
-            {dailyAllottedInterviews.length === 0 ? (
-              <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
-                {sidebarScope === 'week'
-                  ? 'No interviews allotted this week.'
-                  : sidebarScope === 'month'
-                  ? 'No interviews allotted this month.'
-                  : `No interviews allotted on ${dateFilter || focusedDay}.`}
-              </Typography>
-            ) : (
-              dailyAllottedInterviews.map((ev) => (
+            {sidebarScope === 'day' && (
+              <Box
+                sx={{
+                  p: 1.25,
+                  borderRadius: '8px',
+                  backgroundColor: 'var(--color-bg-subtle)',
+                  border: '1px solid var(--color-border-subtle)',
+                }}
+              >
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  Selected date
+                </Typography>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  {selectedDateLabel}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                  {dailyAllottedInterviews.length}{' '}
+                  {dailyAllottedInterviews.length === 1 ? 'interview' : 'interviews'}
+                </Typography>
+                {selectedDateStatusSummary.length > 0 && (
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.75 }}>
+                    {selectedDateStatusSummary.map((item) => {
+                      const statusPalette = getEvaluatorStatusColors(tokens);
+                      const statusColor =
+                        item.key === 'scheduled'
+                          ? statusPalette.scheduled.border
+                          : item.key === 'inProgress'
+                          ? statusPalette.inProgress.border
+                          : item.key === 'completed'
+                          ? statusPalette.completed.border
+                          : statusPalette.unavailable.border;
+                      return (
+                        <Box key={item.key} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.45 }}>
+                          <Box
+                            sx={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              backgroundColor: statusColor,
+                            }}
+                          />
+                          <Typography variant="caption" color="text.secondary">
+                            {item.label}: {item.count}
+                          </Typography>
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                )}
+              </Box>
+            )}
+            <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 0.5 }}>
+              {dailyAllottedInterviews.length === 0 ? (
+                <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+                  {sidebarScope === 'week'
+                    ? 'No interviews allotted this week.'
+                    : sidebarScope === 'month'
+                    ? 'No interviews allotted this month.'
+                    : `No interviews allotted on ${selectedDateLabel || selectedDateKey}.`}
+                </Typography>
+              ) : (
+                dailyAllottedInterviews.map((ev) => (
                 <Box
                   key={ev.id}
                   onClick={() => {
@@ -1680,6 +2024,7 @@ export const SchedulingCalendarPage: React.FC = () => {
                   }}
                   sx={{
                     p: 1.5,
+                    mb: 1,
                     borderRadius: '8px',
                     border: '1px solid var(--color-border-subtle)',
                     backgroundColor: 'var(--color-bg-subtle)',
@@ -1726,8 +2071,9 @@ export const SchedulingCalendarPage: React.FC = () => {
                       </Box>
                     )}
                 </Box>
-              ))
-            )}
+                ))
+              )}
+            </Box>
           </Paper>
         )}
       </Box>
