@@ -1394,8 +1394,18 @@ export const SchedulingCalendarPage: React.FC = () => {
             sx={{
               minWidth: 150,
               width: 150,
-              '& .MuiOutlinedInput-root': { height: 44 },
-              '& .MuiInputLabel-root': { fontSize: '0.72rem' },
+              '& .MuiOutlinedInput-root': { height: 46 },
+              '& .MuiOutlinedInput-input': { fontSize: '0.82rem', fontWeight: 500 },
+              '& .MuiInputLabel-root': {
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                color: 'var(--color-text-primary)',
+              },
+              '& .MuiInputLabel-shrink': {
+                transform: 'translate(14px, -9px) scale(0.82)',
+                backgroundColor: 'var(--color-bg-subtle)',
+                px: 0.5,
+              },
             }}
           >
             <MenuItem value="All">All Clients</MenuItem>
@@ -1414,8 +1424,18 @@ export const SchedulingCalendarPage: React.FC = () => {
             sx={{
               minWidth: 150,
               width: 150,
-              '& .MuiOutlinedInput-root': { height: 44 },
-              '& .MuiInputLabel-root': { fontSize: '0.72rem' },
+              '& .MuiOutlinedInput-root': { height: 46 },
+              '& .MuiOutlinedInput-input': { fontSize: '0.82rem', fontWeight: 500 },
+              '& .MuiInputLabel-root': {
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                color: 'var(--color-text-primary)',
+              },
+              '& .MuiInputLabel-shrink': {
+                transform: 'translate(14px, -9px) scale(0.82)',
+                backgroundColor: 'var(--color-bg-subtle)',
+                px: 0.5,
+              },
             }}
           >
             {(useEvaluatorCalendarChrome
@@ -1455,8 +1475,18 @@ export const SchedulingCalendarPage: React.FC = () => {
             sx={{
               minWidth: 165,
               width: 165,
-              '& .MuiOutlinedInput-root': { height: 44 },
-              '& .MuiInputLabel-root': { fontSize: '0.72rem' },
+              '& .MuiOutlinedInput-root': { height: 46 },
+              '& .MuiOutlinedInput-input': { fontSize: '0.82rem', fontWeight: 500 },
+              '& .MuiInputLabel-root': {
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                color: 'var(--color-text-primary)',
+              },
+              '& .MuiInputLabel-shrink': {
+                transform: 'translate(14px, -9px) scale(0.82)',
+                backgroundColor: 'var(--color-bg-subtle)',
+                px: 0.5,
+              },
             }}
             onChange={(e) => {
               const val = e.target.value;
@@ -1498,8 +1528,18 @@ export const SchedulingCalendarPage: React.FC = () => {
             sx={{
               minWidth: 180,
               width: 180,
-              '& .MuiOutlinedInput-root': { height: 44 },
-              '& .MuiInputLabel-root': { fontSize: '0.72rem' },
+              '& .MuiOutlinedInput-root': { height: 46 },
+              '& .MuiOutlinedInput-input': { fontSize: '0.82rem', fontWeight: 500 },
+              '& .MuiInputLabel-root': {
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                color: 'var(--color-text-primary)',
+              },
+              '& .MuiInputLabel-shrink': {
+                transform: 'translate(14px, -9px) scale(0.82)',
+                backgroundColor: 'var(--color-bg-subtle)',
+                px: 0.5,
+              },
             }}
           >
             {ALL_TIMEZONES.map((tz) => (
