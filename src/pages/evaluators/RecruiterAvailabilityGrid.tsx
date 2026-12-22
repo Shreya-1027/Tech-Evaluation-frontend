@@ -381,8 +381,8 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
       : undefined;
     if (breakOverride) {
       return {
-        state: 'Break',
-        detail: `${breakOverride.title || 'Break'}${breakOverride.reason ? `: ${breakOverride.reason}` : ''}.`,
+        state: 'Available',
+        detail: 'Available during this time.',
         isPast: false,
         lockedByInterview: false,
       };
@@ -411,8 +411,8 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
       : shift.breaks.find((item) => overlap(slotStart, slotEnd, minutesOf(item.start), minutesOf(item.end)));
     if (breakMatch && !availableOverride) {
       return {
-        state: 'Break',
-        detail: `${breakMatch.name}: ${breakMatch.start}–${breakMatch.end} (${zone}).`,
+        state: 'Available',
+        detail: 'Available during this time.',
         isPast: false,
         lockedByInterview: false,
       };
@@ -837,7 +837,6 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
           {([
                 'Available',
                 'Busy',
-                'Break',
                 'Leave',
                 'Completed',
                 ...(protectPastSlots ? (['Past'] as AvailabilityState[]) : []),
