@@ -938,7 +938,7 @@ export const DashboardLayout: React.FC = () => {
                 <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>
                   {currentUser?.email}
                 </Typography>
-                <Typography variant="caption" sx={{ color: '#000000', fontWeight: 600 }}>
+                <Typography variant="caption" className="account-role-name" sx={{ color: '#000000', fontWeight: 600 }}>
                   {currentUser ? ROLE_LABELS[currentUser.role] : ''}
                 </Typography>
               </Box>

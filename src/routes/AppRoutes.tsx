@@ -22,6 +22,8 @@ import { InterviewWorkspacePage } from '../pages/evaluations/InterviewWorkspaceP
 import { TranscriptsPage } from '../pages/evaluations/TranscriptsPage';
 import { FeedbackSubmitPage } from '../pages/feedback/FeedbackSubmitPage';
 import { FeedbackReviewPage } from '../pages/feedback/FeedbackReviewPage';
+import { ReevaluationDetailsPage } from '../pages/feedback/ReevaluationDetailsPage';
+import { ReevaluationReviewPage } from '../pages/feedback/ReevaluationReviewPage';
 import { TechEvaluationSheetPage } from '../pages/evaluations/TechEvaluationSheetPage';
 import { EvaluatorHistoryPage } from '../pages/evaluations/EvaluatorHistoryPage';
 import { BillingManagementPage } from '../pages/billing/BillingManagementPage';
@@ -286,6 +288,22 @@ export const AppRoutes: React.FC = () => {
           element={
             <ProtectedRoute requiredPermissions={routePermissions['/feedback-review']}>
               <FeedbackReviewPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="feedback-review/re-evaluation/:recheckId"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR_ADMIN]} requiredPermissions={routePermissions['/feedback-review']}>
+              <ReevaluationDetailsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="feedback-review/re-evaluation/:recheckId/review"
+          element={
+            <ProtectedRoute allowedRoles={[UserRole.EVALUATOR_ADMIN]} requiredPermissions={routePermissions['/feedback-review']}>
+              <ReevaluationReviewPage />
             </ProtectedRoute>
           }
         />

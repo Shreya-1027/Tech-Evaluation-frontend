@@ -224,11 +224,28 @@ export function getStatusVisual(status: string): {
       };
     case 'Recheck Pending':
     case 'Recheck':
+    case 'In Review':
+    case 'Pending Recruiter Approval':
       return {
         bg: 'var(--color-pending-soft)',
         text: 'var(--color-pending-text)',
         border: 'var(--color-pending-border)',
         dot: 'var(--color-pending)',
+      };
+    case 'Reviewed':
+    case 'Accepted':
+      return {
+        bg: 'var(--color-success-soft)',
+        text: 'var(--color-success-text)',
+        border: 'var(--color-success-border)',
+        dot: 'var(--color-success)',
+      };
+    case 'Re-interview Rejected':
+      return {
+        bg: 'var(--color-error-soft)',
+        text: 'var(--color-error-text)',
+        border: 'var(--color-error-border)',
+        dot: 'var(--color-error)',
       };
     case 'Selected':
       return {

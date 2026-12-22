@@ -57,6 +57,7 @@ import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageA
 import { ProblemStatementsTable, createDefaultProblemStatements } from './ProblemStatementsTable';
 import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
 import { feedbackApi } from '../../services/apiClient';
+import { RecruiterReevaluationPanel } from '../feedback/RecruiterReevaluationPanel';
 import { ExportMenu } from '../../components/ExportMenu';
 
 export const TechEvaluationSheetPage: React.FC = () => {
@@ -449,6 +450,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
               View approved technical evaluation sheets and submitted evaluation feedback.
             </Typography>
           </Box>
+          <RecruiterReevaluationPanel />
           <SubmittedEvaluationOutputs showSheets showFeedbacks recruiterTabbedView />
         </PageTransition>
       );

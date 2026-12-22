@@ -392,7 +392,7 @@ export const ProfilePage: React.FC = () => {
               <Typography variant="h6" sx={{ fontWeight: 700 }}>
                 {name || profileUser.name}
               </Typography>
-              <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
+              <Typography variant="body2" className="account-role-name" sx={{ color: '#000000' }}>
                 {ROLE_LABELS[profileUser.role]}
                 {evalProfile ? ` · Employee ID: ${evalProfile.employeeId}` : ''}
               </Typography>

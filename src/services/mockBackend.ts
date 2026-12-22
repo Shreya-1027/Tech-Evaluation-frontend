@@ -765,6 +765,11 @@ function resolveGet(path: string): unknown {
   if (base === '/feedback/rechecks') {
     return { rechecks: getAccountCollection('rechecks') || [] };
   }
+  if (base.startsWith('/feedback/rechecks/') && segments.length === 3) {
+    const recheck = (getAccountCollection('rechecks') || []).find((row) => String(row.id || '') === segments[2]);
+    if (!recheck) throw new Error('Re-evaluation request not found.');
+    return { recheck };
+  }
   if (base.startsWith('/matching/recommendations/')) {
     const candidateId = segments[2];
     const candidate = (findInCollection('candidates', candidateId) || { id: candidateId }) as Record<string, unknown>;

@@ -467,7 +467,11 @@ export const LoginPage: React.FC = () => {
                       }}
                     >
                       <Box>
-                        <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, lineHeight: 1.3 }}>
+                        <Typography
+                          variant="caption"
+                          className={selectedRole === role ? undefined : 'account-role-name'}
+                          sx={{ display: 'block', fontWeight: 700, lineHeight: 1.3, color: selectedRole === role ? '#FFFFFF' : '#000000' }}
+                        >
                           {ROLE_LABELS[role]}
                         </Typography>
                         <Typography variant="caption" sx={{ display: 'block', opacity: 0.8, lineHeight: 1.3 }}>

@@ -6,6 +6,23 @@
 
 export type RecheckDecision = 'Selected' | 'Rejected';
 
+export type RecheckStatus =
+  | 'Recheck Pending'
+  | RecheckDecision
+  | 'In Review'
+  | 'Reviewed'
+  | 'Pending Recruiter Approval'
+  | 'Accepted'
+  | 'Re-interview Rejected';
+
+export type RecheckHistoryEntry = {
+  action: string;
+  by: string;
+  at: string;
+  reason?: string;
+  details?: string;
+};
+
 export type RecheckRecord = {
   id: string;
   candidateId: string;
@@ -18,7 +35,7 @@ export type RecheckRecord = {
   recruiterName: string;
   reason: string;
   requestedAt: string;
-  status: 'Recheck Pending' | RecheckDecision;
+  status: RecheckStatus;
   decision?: RecheckDecision;
   decidedAt?: string;
   decidedBy?: string;
@@ -28,7 +45,43 @@ export type RecheckRecord = {
   assigneeEvaluatorId?: string;
   assigneeEvaluatorName?: string;
   reevaluationInterviewId?: string;
+  rejectionReason?: string;
+  rejectedBy?: string;
+  rejectedAt?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewStartedAt?: string;
+  reviewStartedBy?: string;
+  sentToRecruiterAt?: string;
+  sentToRecruiterBy?: string;
+  reinterviewReason?: string;
+  reinterviewRequestedAt?: string;
+  reinterviewRequestedBy?: string;
+  recruiterDecision?: 'Accepted' | 'Rejected';
+  recruiterDecisionReason?: string;
+  recruiterDecidedAt?: string;
+  recruiterDecidedBy?: string;
+  scheduledStart?: string;
+  history?: RecheckHistoryEntry[];
 };
+
+export const OPEN_RECHECK_STATUSES: RecheckStatus[] = [
+  'Recheck Pending',
+  'In Review',
+  'Pending Recruiter Approval',
+  'Accepted',
+];
+
+export function isOpenRecheckStatus(status: string | undefined): boolean {
+  return OPEN_RECHECK_STATUSES.includes((status || '') as RecheckStatus);
+}
+
+export function appendRecheckHistory(
+  record: RecheckRecord,
+  entry: RecheckHistoryEntry
+): RecheckHistoryEntry[] {
+  return [...(Array.isArray(record.history) ? record.history : []), entry];
+}
 
 type SharedWorkflowState = {
   sheets: Record<string, Record<string, unknown>>;
@@ -210,6 +263,15 @@ export function listSharedRechecks(): RecheckRecord[] {
   return Object.values(readState().rechecks).sort(
     (a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt)
   );
+}
+
+export function getSharedRecheck(recheckId: string): RecheckRecord | undefined {
+  ensureDemoRechecks();
+  return readState().rechecks[recheckId];
+}
+
+export function getSharedSheet(sheetId: string): Record<string, unknown> | undefined {
+  return readState().sheets[sheetId];
 }
 
 export function listSharedCandidates(): Array<Record<string, unknown>> {

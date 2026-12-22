@@ -1,7 +1,11 @@
 import workspace from '../mock-data/workspace.json';
+import directory from '../mock-data/directory.json';
 import { buildMatchingRecommendationsPayload } from './matchingEngine';
 import {
+  appendRecheckHistory,
   clearSharedWorkflowStore,
+  getSharedRecheck,
+  isOpenRecheckStatus,
   listSharedRechecks,
   mergeSharedIntoRows,
   patchSharedCandidate,
@@ -1010,7 +1014,7 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
       (row) =>
         row.candidateId === candidateId &&
         row.evaluationId === evaluationId &&
-        row.status === 'Recheck Pending'
+        isOpenRecheckStatus(row.status)
     );
     if (existingOpen) {
       throw new Error('A recheck request is already pending for this candidate.');
@@ -1042,6 +1046,7 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
       status: 'Recheck Pending',
       sheetId: sheet ? String(sheet.id) : undefined,
       feedbackId: feedback ? String(feedback.id) : undefined,
+      history: [{ action: 'Requested', by: getActiveApiAccountName() || 'Recruiter', at: now, reason }],
     };
     upsertSharedRecheck(record);
     patchSharedCandidate(candidateId, {
@@ -1067,8 +1072,410 @@ export function saveLocalApiMutation(path: string, method: string, body: BodyIni
     return { recheck: record };
   }
 
-  // TE Admin Selected / Rejected on a recheck
+  const recheckActionId = (() => {
+    if (family !== 'rechecks') return '';
+    const recheckIndex = segments.indexOf('rechecks');
+    return recheckIndex >= 0 ? String(segments[recheckIndex + 1] || '') : '';
+  })();
+
+  if (family === 'rechecks' && method === 'POST' && cleanPath.endsWith('/reject')) {
+    requireAccountRole(['EVALUATOR_ADMIN'], 'Only Technical Evaluator Admin can reject a re-evaluation request.');
+    const existing = getSharedRecheck(recheckActionId);
+    if (!existing) throw new Error('Re-evaluation request not found.');
+    if (existing.status !== 'Recheck Pending' && existing.status !== 'In Review') {
+      throw new Error('This re-evaluation request can no longer be rejected.');
+    }
+    const reason = String(payload.reason || payload.comments || '').trim();
+    if (!reason) throw new Error('Enter a rejection reason.');
+    const now = new Date().toISOString();
+    const rejectedBy = getActiveApiAccountName() || 'Technical Evaluator Admin';
+    const updated: RecheckRecord = {
+      ...existing,
+      status: 'Rejected',
+      decision: 'Rejected',
+      decidedAt: now,
+      decidedBy: rejectedBy,
+      decisionComments: reason,
+      rejectionReason: reason,
+      rejectedBy,
+      rejectedAt: now,
+      history: appendRecheckHistory(existing, { action: 'Rejected', by: rejectedBy, at: now, reason }),
+    };
+    upsertSharedRecheck(updated);
+    patchSharedCandidate(existing.candidateId, {
+      recheckStatus: 'Rejected',
+      recheckDecision: 'Rejected',
+      recheckDecidedAt: now,
+      recheckDecidedBy: rejectedBy,
+      recheckRejectionReason: reason,
+    });
+    patchSharedInterview(existing.evaluationId, {
+      recheckStatus: 'Rejected',
+      recheckDecidedAt: now,
+      recheckDecidedBy: rejectedBy,
+      recheckRejectionReason: reason,
+    });
+    pushSharedNotification({
+      title: 'Re-Evaluation rejected',
+      message: `${existing.candidateName}: TE Admin rejected the Re-Evaluation — ${reason}`,
+      audience: ['RECRUITER'],
+      candidateId: existing.candidateId,
+      evaluationId: existing.evaluationId,
+    });
+    notifyAccountDataChanged({ family: 'rechecks', path: cleanPath, entityId: updated.id, entity: updated as unknown as Record<string, unknown>, method });
+    return { recheck: updated };
+  }
+
+  if (family === 'rechecks' && method === 'POST' && cleanPath.endsWith('/start-review')) {
+    requireAccountRole(['EVALUATOR_ADMIN'], 'Only Technical Evaluator Admin can review a re-evaluation request.');
+    const existing = getSharedRecheck(recheckActionId);
+    if (!existing) throw new Error('Re-evaluation request not found.');
+    if (existing.status !== 'Recheck Pending' && existing.status !== 'In Review') {
+      throw new Error('This re-evaluation request is not available for review.');
+    }
+    const now = new Date().toISOString();
+    const reviewedBy = getActiveApiAccountName() || 'Technical Evaluator Admin';
+    const updated: RecheckRecord = {
+      ...existing,
+      status: 'In Review',
+      reviewStartedAt: existing.reviewStartedAt || now,
+      reviewStartedBy: existing.reviewStartedBy || reviewedBy,
+      history:
+        existing.status === 'In Review'
+          ? existing.history
+          : appendRecheckHistory(existing, { action: 'Review started', by: reviewedBy, at: now }),
+    };
+    upsertSharedRecheck(updated);
+    patchSharedCandidate(existing.candidateId, { recheckStatus: 'In Review' });
+    notifyAccountDataChanged({ family: 'rechecks', path: cleanPath, entityId: updated.id, entity: updated as unknown as Record<string, unknown>, method });
+    return { recheck: updated };
+  }
+
+  if (family === 'rechecks' && method === 'POST' && cleanPath.endsWith('/sheet')) {
+    requireAccountRole(['EVALUATOR_ADMIN'], 'Only Technical Evaluator Admin can edit the re-evaluation sheet.');
+    const existing = getSharedRecheck(recheckActionId);
+    if (!existing) throw new Error('Re-evaluation request not found.');
+    if (existing.status !== 'In Review' && existing.status !== 'Recheck Pending') {
+      throw new Error('The technical evaluation sheet can only be edited during review.');
+    }
+    const sheet = findSheetForRecheck(data, existing);
+    if (!sheet) throw new Error('No technical evaluation sheet found for this interview.');
+    const now = new Date().toISOString();
+    const editedBy = getActiveApiAccountName() || 'Technical Evaluator Admin';
+    const criteria = Array.isArray(payload.criteria) ? (payload.criteria as Array<Record<string, unknown>>) : (Array.isArray(sheet.criteria) ? sheet.criteria as Array<Record<string, unknown>> : []);
+    const priorVersions = Array.isArray(sheet.versions) ? [...(sheet.versions as Array<Record<string, unknown>>)] : [];
+    const nextVersion = Number(sheet.currentVersion || priorVersions.length || 1) + 1;
+    const updatedSheet: Record<string, unknown> = {
+      ...sheet,
+      criteria,
+      overallRating: payload.overallRating !== undefined ? Number(payload.overallRating) : overallFromCriteria(criteria),
+      finalRecommendation: payload.finalRecommendation !== undefined ? payload.finalRecommendation : sheet.finalRecommendation,
+      strengths: payload.strengths !== undefined ? payload.strengths : sheet.strengths,
+      areasOfImprovement: payload.areasOfImprovement !== undefined ? payload.areasOfImprovement : sheet.areasOfImprovement,
+      additionalComments: payload.additionalComments !== undefined ? payload.additionalComments : sheet.additionalComments,
+      problemStatements: Array.isArray(payload.problemStatements) ? payload.problemStatements : sheet.problemStatements,
+      currentVersion: nextVersion,
+      versions: [
+        ...priorVersions,
+        {
+          id: `SHV-${String(sheet.id)}-${nextVersion}`,
+          version: nextVersion,
+          submittedAt: now,
+          submittedBy: editedBy,
+          reportStatus: sheet.reportStatus || sheet.status || 'Submitted',
+          overallRating: payload.overallRating !== undefined ? Number(payload.overallRating) : overallFromCriteria(criteria),
+          criteria,
+          reviewComments: 'Updated during Re-Evaluation review',
+        },
+      ],
+      reviewHistory: [
+        ...(Array.isArray(sheet.reviewHistory) ? sheet.reviewHistory as Array<Record<string, unknown>> : []),
+        { action: 'Re-Evaluation edit', by: editedBy, at: now, recheckId: existing.id },
+      ],
+      updatedAt: now,
+      reevaluationEditedAt: now,
+      reevaluationEditedBy: editedBy,
+      recheckId: existing.id,
+    };
+    upsertSharedSheet(updatedSheet);
+    const updated: RecheckRecord = {
+      ...existing,
+      status: existing.status === 'Recheck Pending' ? 'In Review' : existing.status,
+      sheetId: String(sheet.id),
+      history: appendRecheckHistory(existing, { action: 'Sheet updated', by: editedBy, at: now }),
+    };
+    upsertSharedRecheck(updated);
+    notifyAccountDataChanged({ family: 'sheets', path: `/feedback/sheets/${encodeURIComponent(String(sheet.id))}`, entityId: String(sheet.id), entity: updatedSheet, method: 'PATCH' });
+    notifyAccountDataChanged({ family: 'rechecks', path: cleanPath, entityId: updated.id, entity: updated as unknown as Record<string, unknown>, method });
+    return { recheck: updated, sheet: updatedSheet };
+  }
+
+  if (family === 'rechecks' && method === 'POST' && cleanPath.endsWith('/send-to-recruiter')) {
+    requireAccountRole(['EVALUATOR_ADMIN'], 'Only Technical Evaluator Admin can send a reviewed re-evaluation to the recruiter.');
+    const existing = getSharedRecheck(recheckActionId);
+    if (!existing) throw new Error('Re-evaluation request not found.');
+    if (existing.status !== 'In Review') throw new Error('Review the recording and technical sheet before sending to the recruiter.');
+    const sheet = findSheetForRecheck(data, existing);
+    if (!sheet) throw new Error('No technical evaluation sheet found for this interview.');
+    const now = new Date().toISOString();
+    const sentBy = getActiveApiAccountName() || 'Technical Evaluator Admin';
+    const updatedSheet = {
+      ...sheet,
+      recruiterVisible: true,
+      reportStatus: 'Forwarded to Recruiter',
+      forwardedAt: now,
+      forwardedBy: sentBy,
+      reevaluationReviewed: true,
+      recheckId: existing.id,
+      updatedAt: now,
+    };
+    upsertSharedSheet(updatedSheet);
+    const updated: RecheckRecord = {
+      ...existing,
+      status: 'Reviewed',
+      reviewedBy: sentBy,
+      reviewedAt: now,
+      sentToRecruiterAt: now,
+      sentToRecruiterBy: sentBy,
+      sheetId: String(sheet.id),
+      history: appendRecheckHistory(existing, { action: 'Sent to Recruiter', by: sentBy, at: now }),
+    };
+    upsertSharedRecheck(updated);
+    patchSharedCandidate(existing.candidateId, {
+      recheckStatus: 'Reviewed',
+      reevaluationReviewed: true,
+      reevaluationReviewedAt: now,
+    });
+    patchSharedInterview(existing.evaluationId, {
+      recheckStatus: 'Reviewed',
+      reevaluationReviewed: true,
+    });
+    pushSharedNotification({
+      title: 'Re-Evaluation review completed',
+      message: `${existing.candidateName}: TE Admin completed the Re-Evaluation review and sent the updated technical sheet.`,
+      audience: ['RECRUITER'],
+      candidateId: existing.candidateId,
+      evaluationId: existing.evaluationId,
+    });
+    notifyAccountDataChanged({ family: 'sheets', path: `/feedback/sheets/${encodeURIComponent(String(sheet.id))}`, entityId: String(sheet.id), entity: updatedSheet, method: 'PATCH' });
+    notifyAccountDataChanged({ family: 'rechecks', path: cleanPath, entityId: updated.id, entity: updated as unknown as Record<string, unknown>, method });
+    return { recheck: updated, sheet: updatedSheet };
+  }
+
+  if (family === 'rechecks' && method === 'POST' && cleanPath.endsWith('/reinterview') && !cleanPath.includes('/reinterview/')) {
+    requireAccountRole(['EVALUATOR_ADMIN'], 'Only Technical Evaluator Admin can request a re-interview.');
+    const existing = getSharedRecheck(recheckActionId);
+    if (!existing) throw new Error('Re-evaluation request not found.');
+    if (existing.status !== 'In Review') throw new Error('Review the recording and technical sheet before requesting a re-interview.');
+    const reason = String(payload.reason || payload.comments || '').trim();
+    const now = new Date().toISOString();
+    const requestedBy = getActiveApiAccountName() || 'Technical Evaluator Admin';
+    const updated: RecheckRecord = {
+      ...existing,
+      status: 'Pending Recruiter Approval',
+      reinterviewReason: reason,
+      reinterviewRequestedAt: now,
+      reinterviewRequestedBy: requestedBy,
+      history: appendRecheckHistory(existing, { action: 'Re-interview requested', by: requestedBy, at: now, reason: reason || undefined }),
+    };
+    upsertSharedRecheck(updated);
+    patchSharedCandidate(existing.candidateId, {
+      recheckStatus: 'Pending Recruiter Approval',
+      reinterviewReason: reason,
+    });
+    pushSharedNotification({
+      title: 'Re-interview requested',
+      message: `${existing.candidateName}: TE Admin requested a re-interview${reason ? ` — ${reason}` : ''}`,
+      audience: ['RECRUITER'],
+      candidateId: existing.candidateId,
+      evaluationId: existing.evaluationId,
+    });
+    notifyAccountDataChanged({ family: 'rechecks', path: cleanPath, entityId: updated.id, entity: updated as unknown as Record<string, unknown>, method });
+    return { recheck: updated };
+  }
+
+  if (family === 'rechecks' && method === 'POST' && cleanPath.endsWith('/reinterview/decide')) {
+    requireAccountRole(['RECRUITER'], 'Only the Recruiter can accept or reject a re-interview request.');
+    const existing = getSharedRecheck(recheckActionId);
+    if (!existing) throw new Error('Re-evaluation request not found.');
+    if (existing.status !== 'Pending Recruiter Approval') throw new Error('This re-interview request is not awaiting recruiter approval.');
+    const decision = String(payload.decision || '') as 'Accepted' | 'Rejected';
+    if (decision !== 'Accepted' && decision !== 'Rejected') throw new Error('Choose Accept or Reject.');
+    const reason = String(payload.reason || payload.comments || '').trim();
+    if (decision === 'Rejected' && !reason) throw new Error('Enter a rejection reason.');
+    const now = new Date().toISOString();
+    const decidedBy = getActiveApiAccountName() || 'Recruiter';
+
+    if (decision === 'Rejected') {
+      const updated: RecheckRecord = {
+        ...existing,
+        status: 'Re-interview Rejected',
+        recruiterDecision: 'Rejected',
+        recruiterDecisionReason: reason,
+        recruiterDecidedAt: now,
+        recruiterDecidedBy: decidedBy,
+        history: appendRecheckHistory(existing, { action: 'Re-interview rejected', by: decidedBy, at: now, reason }),
+      };
+      upsertSharedRecheck(updated);
+      patchSharedCandidate(existing.candidateId, {
+        recheckStatus: 'Re-interview Rejected',
+        reinterviewRejectionReason: reason,
+      });
+      pushSharedNotification({
+        title: 'Re-interview rejected',
+        message: `${existing.candidateName}: Recruiter rejected the re-interview — ${reason}`,
+        audience: ['EVALUATOR_ADMIN'],
+        candidateId: existing.candidateId,
+        evaluationId: existing.evaluationId,
+      });
+      notifyAccountDataChanged({ family: 'rechecks', path: cleanPath, entityId: updated.id, entity: updated as unknown as Record<string, unknown>, method });
+      return { recheck: updated };
+    }
+
+    const original = findExistingEntity('interviews', existing.evaluationId) || {};
+    const reevaluationInterviewId = `INT-REINT-${existing.id}`;
+    const alreadyCreated = findExistingEntity('interviews', reevaluationInterviewId);
+    const reevaluationInterview: Record<string, unknown> = alreadyCreated || {
+      ...original,
+      id: reevaluationInterviewId,
+      candidateId: existing.candidateId,
+      candidateName: existing.candidateName || original.candidateName || '',
+      candidateEmail: original.candidateEmail || '',
+      candidatePhone: original.candidatePhone || '',
+      clientId: original.clientId || '',
+      clientName: existing.clientName || original.clientName || '',
+      appliedPosition: existing.appliedPosition || original.appliedPosition || '',
+      requiredSkills: Array.isArray(original.requiredSkills) ? original.requiredSkills : [],
+      evaluatorId: null,
+      evaluatorName: null,
+      evaluatorEmployeeId: null,
+      status: 'Evaluation Requested',
+      scheduledStart: null,
+      scheduledEnd: null,
+      durationMins: Number(original.durationMins || 60),
+      timezone: String(original.timezone || 'Asia/Kolkata'),
+      meetingPlatform: null,
+      meetingLink: null,
+      recruiterInviteLink: null,
+      startedAt: null,
+      completedAt: null,
+      completionOutcome: null,
+      candidateDecision: null,
+      incompleteReason: null,
+      rejectionRemarks: null,
+      transcriptId: null,
+      transcriptStatus: null,
+      adminEvaluationStatus: 'Pending',
+      adminFeedbackStatus: 'Pending',
+      adminSentToReview: false,
+      reevaluation: true,
+      reinterview: true,
+      reevaluationReason: existing.reinterviewReason || existing.reason,
+      recheckId: existing.id,
+      originalEvaluationId: existing.evaluationId,
+      requestedAt: now,
+    };
+    if (!alreadyCreated) patchSharedInterview(reevaluationInterviewId, reevaluationInterview);
+    const updated: RecheckRecord = {
+      ...existing,
+      status: 'Accepted',
+      recruiterDecision: 'Accepted',
+      recruiterDecidedAt: now,
+      recruiterDecidedBy: decidedBy,
+      reevaluationInterviewId,
+      history: appendRecheckHistory(existing, { action: 'Re-interview accepted', by: decidedBy, at: now }),
+    };
+    upsertSharedRecheck(updated);
+    patchSharedCandidate(existing.candidateId, {
+      evaluationStatus: 'Evaluation Requested',
+      interviewId: reevaluationInterviewId,
+      assignedEvaluatorId: null,
+      assignedEvaluatorName: null,
+      scheduledStart: null,
+      recheckStatus: 'Accepted',
+      reevaluationInterviewId,
+      originalEvaluationId: existing.evaluationId,
+    });
+    pushSharedNotification({
+      title: 'Re-interview accepted',
+      message: `${existing.candidateName}: Recruiter accepted the re-interview. Schedule the new interview, then TE Admin can assign it from Evaluation Request.`,
+      audience: ['RECRUITER', 'EVALUATOR_ADMIN'],
+      candidateId: existing.candidateId,
+      evaluationId: reevaluationInterviewId,
+    });
+    notifyAccountDataChanged({ family: 'interviews', path: `/interviews/${encodeURIComponent(reevaluationInterviewId)}`, entityId: reevaluationInterviewId, entity: reevaluationInterview, method: 'POST' });
+    notifyAccountDataChanged({ family: 'candidates', path: `/candidates/${encodeURIComponent(existing.candidateId)}`, entityId: existing.candidateId, method: 'PATCH' });
+    notifyAccountDataChanged({ family: 'rechecks', path: cleanPath, entityId: updated.id, entity: updated as unknown as Record<string, unknown>, method });
+    return { recheck: updated, interview: reevaluationInterview };
+  }
+
+  if (family === 'rechecks' && method === 'POST' && cleanPath.endsWith('/reinterview/schedule')) {
+    requireAccountRole(['RECRUITER'], 'Only the Recruiter can schedule a re-interview.');
+    const existing = getSharedRecheck(recheckActionId);
+    if (!existing) throw new Error('Re-evaluation request not found.');
+    if (existing.status !== 'Accepted') throw new Error('Accept the re-interview request before scheduling.');
+    const interviewId = String(existing.reevaluationInterviewId || '');
+    if (!interviewId) throw new Error('The re-interview request has not been created yet.');
+    const scheduledStart = String(payload.scheduledStart || '').trim();
+    if (!scheduledStart) throw new Error('Choose a date and time for the re-interview.');
+    const interview = findExistingEntity('interviews', interviewId) || {};
+    if (String(interview.originalEvaluationId || '') === interviewId) {
+      throw new Error('The original interview cannot be overwritten.');
+    }
+    const durationMins = Number(payload.durationMins || interview.durationMins || 60);
+    const start = new Date(scheduledStart);
+    if (Number.isNaN(start.getTime())) throw new Error('Choose a valid re-interview date and time.');
+    const end = new Date(start.getTime() + durationMins * 60 * 1000);
+    const now = new Date().toISOString();
+    const scheduledBy = getActiveApiAccountName() || 'Recruiter';
+    const updatedInterview = {
+      ...interview,
+      id: interviewId,
+      scheduledStart: start.toISOString(),
+      scheduledEnd: end.toISOString(),
+      durationMins,
+      timezone: String(payload.timezone || interview.timezone || 'Asia/Kolkata'),
+      instructions: String(payload.instructions || interview.instructions || existing.reinterviewReason || ''),
+      status: interview.evaluatorId ? 'Scheduled' : 'Evaluation Requested',
+      reevaluation: true,
+      reinterview: true,
+      originalEvaluationId: existing.evaluationId,
+      recheckId: existing.id,
+    };
+    patchSharedInterview(interviewId, updatedInterview);
+    const updated: RecheckRecord = {
+      ...existing,
+      scheduledStart: start.toISOString(),
+      history: appendRecheckHistory(existing, {
+        action: 'Re-interview scheduled',
+        by: scheduledBy,
+        at: now,
+        details: start.toISOString(),
+      }),
+    };
+    upsertSharedRecheck(updated);
+    patchSharedCandidate(existing.candidateId, {
+      interviewId,
+      scheduledStart: start.toISOString(),
+      evaluationStatus: interview.evaluatorId ? 'Scheduled' : 'Evaluation Requested',
+      originalEvaluationId: existing.evaluationId,
+    });
+    pushSharedNotification({
+      title: 'Re-interview scheduled',
+      message: `${existing.candidateName}: Recruiter scheduled the re-interview. The candidate is ready on Evaluation Request.`,
+      audience: ['EVALUATOR_ADMIN'],
+      candidateId: existing.candidateId,
+      evaluationId: interviewId,
+    });
+    notifyAccountDataChanged({ family: 'interviews', path: `/interviews/${encodeURIComponent(interviewId)}`, entityId: interviewId, entity: updatedInterview, method: 'PATCH' });
+    notifyAccountDataChanged({ family: 'candidates', path: `/candidates/${encodeURIComponent(existing.candidateId)}`, entityId: existing.candidateId, method: 'PATCH' });
+    notifyAccountDataChanged({ family: 'rechecks', path: cleanPath, entityId: updated.id, entity: updated as unknown as Record<string, unknown>, method });
+    return { recheck: updated, interview: updatedInterview };
+  }
+
+  // MAIN_ADMIN Selected / Rejected on a recheck
   if (family === 'rechecks' && cleanPath.includes('/decide')) {
+    requireAccountRole(['MAIN_ADMIN'], 'Use Review or Reject for Technical Evaluator Admin re-evaluation requests.');
     const recheckId =
       segments[segments.length - 1] === 'decide'
         ? String(segments[segments.length - 2] || '')
@@ -2583,6 +2990,38 @@ export function getActiveApiAccountId(): string | null {
 export function getActiveApiAccountName(): string | null {
   if (activeAccountName) return activeAccountName;
   try { return sessionStorage.getItem('sylvaeval_active_account_name'); } catch { return null; }
+}
+
+export function getActiveApiAccountRole(): string | null {
+  const accountId = getActiveApiAccountId();
+  if (!accountId) return null;
+  const user = directory.users.find((row) => row.id === accountId);
+  return user?.role || null;
+}
+
+function requireAccountRole(allowed: string[], message: string): void {
+  const role = getActiveApiAccountRole();
+  if (!role || !allowed.includes(role)) throw new Error(message);
+}
+
+function findSheetForRecheck(data: AccountData, existing: RecheckRecord): Record<string, unknown> | undefined {
+  const sheets = listAccountEntities(data, 'sheets');
+  if (existing.sheetId) {
+    const byId = sheets.find((row) => String(row.id) === existing.sheetId);
+    if (byId) return byId;
+  }
+  return (
+    sheets.find((row) => String(row.evaluationId || '') === existing.evaluationId && String(row.submissionSource || 'EVALUATOR') !== 'ADMIN') ||
+    sheets.find((row) => String(row.evaluationId || '') === existing.evaluationId)
+  );
+}
+
+function overallFromCriteria(criteria: Array<Record<string, unknown>>): number {
+  const ratings = criteria
+    .map((row) => Number(row.rating))
+    .filter((value) => Number.isFinite(value) && value > 0);
+  if (!ratings.length) return 0;
+  return Math.round((ratings.reduce((sum, value) => sum + value, 0) / ratings.length) * 10) / 10;
 }
 
 function ensureAdminEvaluatorSeed(evaluators: Array<Record<string, unknown>>): Array<Record<string, unknown>> {

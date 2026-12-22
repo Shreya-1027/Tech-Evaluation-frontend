@@ -1111,6 +1111,44 @@ export const feedbackApi = {
       method: 'POST',
       body: JSON.stringify({ decision, comments, ...assignment }),
     }),
+  rejectRecheck: (recheckId: string, reason: string) =>
+    apiFetch<{ recheck: Record<string, unknown> }>(`/feedback/rechecks/${encodeURIComponent(recheckId)}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  startRecheckReview: (recheckId: string) =>
+    apiFetch<{ recheck: Record<string, unknown> }>(`/feedback/rechecks/${encodeURIComponent(recheckId)}/start-review`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  saveRecheckSheet: (recheckId: string, payload: Record<string, unknown>) =>
+    apiFetch<{ recheck: Record<string, unknown>; sheet: Record<string, unknown> }>(
+      `/feedback/rechecks/${encodeURIComponent(recheckId)}/sheet`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+  sendRecheckToRecruiter: (recheckId: string) =>
+    apiFetch<{ recheck: Record<string, unknown>; sheet: Record<string, unknown> }>(
+      `/feedback/rechecks/${encodeURIComponent(recheckId)}/send-to-recruiter`,
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
+  requestReinterview: (recheckId: string, reason?: string) =>
+    apiFetch<{ recheck: Record<string, unknown> }>(`/feedback/rechecks/${encodeURIComponent(recheckId)}/reinterview`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  decideReinterview: (recheckId: string, decision: 'Accepted' | 'Rejected', reason?: string) =>
+    apiFetch<{ recheck: Record<string, unknown>; interview?: Record<string, unknown> }>(
+      `/feedback/rechecks/${encodeURIComponent(recheckId)}/reinterview/decide`,
+      { method: 'POST', body: JSON.stringify({ decision, reason }) }
+    ),
+  scheduleReinterview: (
+    recheckId: string,
+    payload: { scheduledStart: string; durationMins?: number; timezone?: string; instructions?: string }
+  ) =>
+    apiFetch<{ recheck: Record<string, unknown>; interview: Record<string, unknown> }>(
+      `/feedback/rechecks/${encodeURIComponent(recheckId)}/reinterview/schedule`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
 };
 
 export const reportApi = {

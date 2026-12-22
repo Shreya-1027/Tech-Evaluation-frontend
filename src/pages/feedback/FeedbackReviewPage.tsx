@@ -53,7 +53,7 @@ import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
 import { ExportMenu } from '../../components/ExportMenu';
 import { exportRows } from '../../utils/exportData';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 interface FeedbackReviewPageProps {
   approvalsOnly?: boolean;
@@ -62,6 +62,7 @@ interface FeedbackReviewPageProps {
 export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approvalsOnly = false }) => {
   const { currentUser } = useAuth();
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
 
@@ -196,6 +197,11 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       }
       const row = recheckRecords.find((record) => String(record.id) === String(link.id));
       if (!row) return;
+      if (isEvaluatorAdmin) {
+        navigate(`/feedback-review/re-evaluation/${encodeURIComponent(String(row.id))}`);
+        link.detailApplied = true;
+        return;
+      }
       setSelectedRecheck(row);
       setRecheckDecision(null);
       setRecheckDecisionComment('');
@@ -239,7 +245,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
     }
 
     link.detailApplied = true;
-  }, [isEvaluatorAdmin, recheckRecords, submittedFeedback, submittedSheets]);
+  }, [isEvaluatorAdmin, navigate, recheckRecords, submittedFeedback, submittedSheets]);
 
   const isMySubmission = (record: { submissionSource?: unknown } | Record<string, unknown> | null | undefined) =>
     isEvaluatorAdmin && String(record?.submissionSource || '') === 'ADMIN';
@@ -307,11 +313,14 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       const date = String(record.requestedAt || '').slice(0, 10);
       if (appliedFromDate && date && date < appliedFromDate) return false;
       if (appliedToDate && date && date > appliedToDate) return false;
-      if (statusFilter === 'Recheck') return String(record.status || '') === 'Recheck Pending';
+      if (statusFilter === 'Recheck') {
+        if (isEvaluatorAdmin) return true;
+        return String(record.status || '') === 'Recheck Pending';
+      }
       if (statusFilter === 'All') return true;
       return String(record.status || '') === 'Recheck Pending';
     });
-  }, [appliedFromDate, appliedToDate, recheckRecords, statusFilter]);
+  }, [appliedFromDate, appliedToDate, isEvaluatorAdmin, recheckRecords, statusFilter]);
 
   const sheetTableRows = useMemo(() => {
     if (!isEvaluatorAdmin) return filteredSubmittedSheets;
@@ -1230,6 +1239,10 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                         variant="contained"
                         startIcon={<VisibilityOutlinedIcon fontSize="small" />}
                         onClick={() => {
+                          if (isEvaluatorAdmin) {
+                            navigate(`/feedback-review/re-evaluation/${encodeURIComponent(String(row.id))}`);
+                            return;
+                          }
                           setSelectedRecheck(row);
                           setRecheckDecision(null);
                           setRecheckDecisionComment('');
@@ -1238,7 +1251,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                           setAssignReason('');
                         }}
                       >
-                        Review
+                        {isEvaluatorAdmin && !['Recheck Pending', 'In Review'].includes(String(row.status || '')) ? 'View' : 'Review'}
                       </Button>
                     ),
                   },

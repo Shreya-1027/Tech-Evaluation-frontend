@@ -108,6 +108,15 @@ a {
   color: var(--color-primary);
 }
 
+.account-role-name {
+  color: #000000 !important;
+}
+
+html.dark .account-role-name,
+html[data-theme-mode='dark'] .account-role-name {
+  color: #F8FAFF !important;
+}
+
 .app-sidebar-nav::-webkit-scrollbar {
   width: 4px;
 }
