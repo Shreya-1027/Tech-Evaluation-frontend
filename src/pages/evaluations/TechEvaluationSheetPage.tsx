@@ -103,6 +103,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
     [evaluations, myEvaluator, isTechAdmin]
   );
   const [selectedEvalId, setSelectedEvalId] = useState('');
+  const [recruiterMainTab, setRecruiterMainTab] = useState(0);
   const [sheetDialogOpen, setSheetDialogOpen] = useState(() => Boolean(searchParams.get('evalId')));
   const [allowCandidateSelectionInDialog, setAllowCandidateSelectionInDialog] = useState(false);
   const [criteria, setCriteria] = useState<TechEvaluationSheetCriterion[]>(() =>
@@ -450,8 +451,19 @@ export const TechEvaluationSheetPage: React.FC = () => {
               View approved technical evaluation sheets and submitted evaluation feedback.
             </Typography>
           </Box>
-          <RecruiterReevaluationPanel />
-          <SubmittedEvaluationOutputs showSheets showFeedbacks recruiterTabbedView />
+          <Tabs
+            value={recruiterMainTab}
+            onChange={(_, tab: number) => setRecruiterMainTab(tab)}
+            sx={{ mb: 2, borderBottom: '1px solid var(--color-border)' }}
+          >
+            <Tab label="Evaluation Review" />
+            <Tab label="Re-Evaluation &amp; Re-Interview Requests" />
+          </Tabs>
+          {recruiterMainTab === 0 ? (
+            <SubmittedEvaluationOutputs showSheets showFeedbacks recruiterTabbedView />
+          ) : (
+            <RecruiterReevaluationPanel />
+          )}
         </PageTransition>
       );
     }

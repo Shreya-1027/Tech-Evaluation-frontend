@@ -44,7 +44,7 @@ import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
 import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
 import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useAppTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
@@ -120,7 +120,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const { tokens } = useAppTheme();
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
+  const routeLocation = useLocation();
   const navigate = useNavigate();
+  const reinterviewContext = (routeLocation.state as { reinterviewContext?: Record<string, unknown> } | null)?.reinterviewContext;
   const [shiftMaster] = useShiftMasterStore();
 
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
@@ -257,6 +259,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const selectedRecruiterShift = recruiterShifts.find((shift) => shift.id === selectedRecruiterShiftId);
   const recruiterShiftEvaluators = useMemo(() => {
     if (!selectedRecruiterShift) return [];
+    const requiredSubjects = String(reinterviewContext?.subject || '').split(',').map((subject) => subject.trim().toLowerCase()).filter(Boolean);
     return evaluators.filter((evaluator) => {
       const assignedShift = shiftMaster.find((shift) => shift.id === evaluator.shiftId
         || shift.id === evaluator.workingShift || shift.name === evaluator.shiftName || shift.name === evaluator.workingShift);
@@ -264,9 +267,10 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
         || evaluator.shiftId === selectedRecruiterShift.id
         || evaluator.shiftName === selectedRecruiterShift.name
         || evaluator.workingShift === selectedRecruiterShift.name;
-      return matchesShift && evaluator.availabilityStatus === availabilityStatus;
+      const matchesSubject = !requiredSubjects.length || evaluator.skillsets.some((skill) => requiredSubjects.some((subject) => skill.skillName.toLowerCase().includes(subject) || subject.includes(skill.skillName.toLowerCase())));
+      return matchesShift && evaluator.availabilityStatus === availabilityStatus && matchesSubject;
     });
-  }, [availabilityStatus, evaluators, selectedRecruiterShift, shiftMaster]);
+  }, [availabilityStatus, evaluators, reinterviewContext, selectedRecruiterShift, shiftMaster]);
 
   useEffect(() => {
     if (!activeEvaluator) return;
@@ -682,6 +686,12 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>Check evaluator availability by shift, including available slots, busy periods, breaks, blocked time and leave.</Typography>
           </Box>
         </Box>
+        {reinterviewContext && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            Select an available evaluator slot for {String(reinterviewContext.candidateName || 'the candidate')} · {String(reinterviewContext.jobTitle || 'the re-interview')}
+            {reinterviewContext.subject ? ` · Subject: ${String(reinterviewContext.subject)}` : ''}.
+          </Alert>
+        )}
 
         <Paper sx={{ p: 1.25, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'grid', gridTemplateColumns: 'minmax(190px, 1.5fr) minmax(150px, 1fr) minmax(145px, 1fr) minmax(145px, 1fr) 36px', gap: 1, alignItems: 'center' }}>
           <TextField
@@ -764,8 +774,8 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             fromDate={appliedFromDate}
             toDate={appliedToDate}
             showShiftMetadata={false}
-            hideEvaluatorNames
-            onSelectAvailableSlot={(selectedAvailability) => navigate('/evaluation-requests', { state: { selectedAvailability } })}
+            hideEvaluatorNames={!reinterviewContext}
+            onSelectAvailableSlot={(selectedAvailability) => navigate('/evaluation-requests', { state: { selectedAvailability, reinterviewContext } })}
           />
         )}
       </PageTransition>

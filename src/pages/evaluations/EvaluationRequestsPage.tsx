@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ClientName } from '../../components/ClientName';
 import {
+  Alert,
   Box,
   Button,
   Dialog,
@@ -77,7 +78,9 @@ export const EvaluationRequestsPage: React.FC = () => {
   const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const routeLocation = useLocation();
-  const selectedAvailability = (routeLocation.state as { selectedAvailability?: { evaluatorId: string; evaluatorName: string; date: string; startTime: string; endTime: string; timezone: string; startIso: string; endIso: string } } | null)?.selectedAvailability;
+  const routeState = routeLocation.state as { selectedAvailability?: { evaluatorId: string; evaluatorName: string; date: string; startTime: string; endTime: string; timezone: string; startIso: string; endIso: string }; reinterviewContext?: Record<string, unknown> } | null;
+  const selectedAvailability = routeState?.selectedAvailability;
+  const reinterviewContext = routeState?.reinterviewContext;
 
   const [statusFilter, setStatusFilter] = useState('All');
   const [fromDate, setFromDate] = useState('');
@@ -102,14 +105,16 @@ export const EvaluationRequestsPage: React.FC = () => {
   const [cancelRecord, setCancelRecord] = useState<EvaluationRecord | null>(null);
   const [cancellationReason, setCancellationReason] = useState('');
   const [cancellationReasonError, setCancellationReasonError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!selectedAvailability) return;
     setEvaluationDate(selectedAvailability.date);
     setEvaluationTime(selectedAvailability.startTime);
     setEvaluatorTimezoneOverride('');
+    setInstructions(String(reinterviewContext?.reason || ''));
     setNewReqOpen(true);
-  }, [selectedAvailability]);
+  }, [reinterviewContext, selectedAvailability]);
 
   useEffect(() => {
     let active = true;
@@ -165,17 +170,22 @@ export const EvaluationRequestsPage: React.FC = () => {
   const selectedJob = activeJobs.find((job) => job.id === selectedJobId);
   const eligibleCandidates = requestCandidates.filter((candidate) =>
     (!selectedJobId || candidate.jobDatabaseId === selectedJobId)
-    && !backendRequests.some((request) => request.candidateId === candidate.id && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(request.status))
+    && (candidate.id === String(reinterviewContext?.candidateId || '')
+      || (Boolean(reinterviewContext?.demo) && candidate.name === String(reinterviewContext?.candidateName || ''))
+      || !backendRequests.some((request) => request.candidateId === candidate.id && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(request.status)))
   );
   useEffect(() => {
     if (selectedAvailability && !selectedCandidateId && eligibleCandidates.length) {
-      setSelectedCandidateId(eligibleCandidates[0].id);
-      setLocation(eligibleCandidates[0].location || '');
-      if (isRecruiter && eligibleCandidates[0].jobDatabaseId) {
-        setSelectedJobId(eligibleCandidates[0].jobDatabaseId);
+      const candidate = eligibleCandidates.find((item) => item.id === String(reinterviewContext?.candidateId || ''))
+        || eligibleCandidates.find((item) => item.name === String(reinterviewContext?.candidateName || ''))
+        || eligibleCandidates[0];
+      setSelectedCandidateId(candidate.id);
+      setLocation(candidate.location || '');
+      if (isRecruiter && candidate.jobDatabaseId) {
+        setSelectedJobId(candidate.jobDatabaseId);
       }
     }
-  }, [selectedAvailability, selectedCandidateId, eligibleCandidates]);
+  }, [selectedAvailability, selectedCandidateId, eligibleCandidates, reinterviewContext, isRecruiter]);
   const minEvaluationDate = new Date().toISOString().slice(0, 10);
   const timeOptions = useMemo(() => {
     if (!selectedCandidate || !evaluationDate) return [] as Array<{ value: string; label: string }>;
@@ -240,6 +250,11 @@ export const EvaluationRequestsPage: React.FC = () => {
 
   const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    if (selectedAvailability && (!selectedAvailability.evaluatorId || !selectedAvailability.date || !selectedAvailability.startTime)) {
+      showToast('Selected evaluator slot is incomplete. Please select a valid slot.', 'error');
+      return;
+    }
     if (isRecruiter && !selectedJobId) {
       showToast('Select an active Job ID first', 'error');
       return;
@@ -248,7 +263,7 @@ export const EvaluationRequestsPage: React.FC = () => {
       showToast('Select a candidate first', 'error');
       return;
     }
-    if (backendRequests.some((request) => request.candidateId === selectedCandidateId && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(request.status))) {
+    if (!reinterviewContext && backendRequests.some((request) => request.candidateId === selectedCandidateId && !['Cancelled', 'Completed', 'Report Generated', 'Approved'].includes(request.status))) {
       showToast('An evaluation request already exists for this candidate', 'error');
       return;
     }
@@ -260,6 +275,7 @@ export const EvaluationRequestsPage: React.FC = () => {
       showToast(timeOptions.length ? 'Choose a valid evaluation date and available time' : 'No suitable time is available. Choose another date.', 'error');
       return;
     }
+    setSubmitting(true);
     try {
       const response = await interviewsApi.create({
         candidateId: selectedCandidateId,
@@ -277,9 +293,25 @@ export const EvaluationRequestsPage: React.FC = () => {
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Could not save the evaluation request.', 'error');
       return;
+    } finally {
+      setSubmitting(false);
+    }
+    if (reinterviewContext?.requestId) {
+      try {
+        const raw = sessionStorage.getItem('scheduledReinterviewRequests');
+        const existing = raw ? (JSON.parse(raw) as string[]) : [];
+        const reqId = String(reinterviewContext.requestId);
+        if (!existing.includes(reqId)) {
+          sessionStorage.setItem('scheduledReinterviewRequests', JSON.stringify([...existing, reqId]));
+        }
+      } catch {
+        // Ignore storage errors
+      }
     }
     showToast(
-      'Evaluation request submitted. Candidate and evaluator email delivery requires backend invitation support.',
+      reinterviewContext
+        ? 'Re-interview evaluation request submitted successfully.'
+        : 'Evaluation request submitted. Candidate and evaluator email delivery requires backend invitation support.',
       'success'
     );
     setNewReqOpen(false);
@@ -484,6 +516,23 @@ export const EvaluationRequestsPage: React.FC = () => {
         <form onSubmit={handleSubmitRequest}>
           <DialogTitle sx={{ fontWeight: 700 }}>Create Evaluation Request</DialogTitle>
           <DialogContent sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, pt: '12px !important', '& .MuiTextField-root': { width: '100%' }, '& .MuiOutlinedInput-root': { borderRadius: 1.5, minHeight: 54 } }}>
+            {reinterviewContext && (
+              <>
+                <Alert severity="info" sx={{ gridColumn: { xs: 'auto', sm: '1 / -1' } }}>
+                  Review the prefilled re-interview details and selected evaluator slot below, then click Submit Request.
+                  {reinterviewContext.demo ? ' This is a development demo request.' : ''}
+                </Alert>
+                <TextField label="Request Type" value="Re-Interview" slotProps={{ input: { readOnly: true } }} />
+                <TextField label="Original Re-Interview Request" value={String(reinterviewContext.requestId || 'Unavailable')} slotProps={{ input: { readOnly: true } }} />
+                <TextField label="Candidate Name" value={String(selectedCandidate?.name || reinterviewContext.candidateName || '')} slotProps={{ input: { readOnly: true } }} />
+                <TextField label="Candidate ID" value={String(selectedCandidate?.id || reinterviewContext.candidateId || '')} slotProps={{ input: { readOnly: true } }} />
+                <TextField label="Job Title" value={String(selectedJob?.jobTitle || reinterviewContext.jobTitle || selectedCandidate?.appliedPosition || '')} slotProps={{ input: { readOnly: true } }} />
+                <TextField label="Job ID" value={String(selectedJob?.jobId || reinterviewContext.jobId || '')} slotProps={{ input: { readOnly: true } }} />
+                <TextField label="Client Name" value={String(selectedCandidate?.clientName || reinterviewContext.clientName || '')} slotProps={{ input: { readOnly: true } }} />
+                <TextField label="Subject" value={String(reinterviewContext.subject || selectedCandidate?.appliedPosition || '')} slotProps={{ input: { readOnly: true } }} />
+                {selectedAvailability && <TextField label="Selected Evaluator" value={selectedAvailability.evaluatorName} slotProps={{ input: { readOnly: true } }} />}
+              </>
+            )}
             {isRecruiter && (
               <TextField
                 select
@@ -495,8 +544,7 @@ export const EvaluationRequestsPage: React.FC = () => {
                   setLocation('');
                   setEvaluationTime('');
                 }}
-                required
-                sx={{ gridColumn: { xs: 'auto', sm: '1 / -1' } }}
+                required={!reinterviewContext}
               >
                 {activeJobs.map((job) => (
                   <MenuItem key={job.id} value={job.id}>
@@ -510,7 +558,7 @@ export const EvaluationRequestsPage: React.FC = () => {
               label="Candidate"
               value={selectedCandidateId}
               onChange={(e) => { setSelectedCandidateId(e.target.value); setLocation(requestCandidates.find((candidate) => candidate.id === e.target.value)?.location || ''); setEvaluationTime(''); }}
-              required
+              required={!reinterviewContext}
               disabled={isRecruiter && !selectedJobId}
             >
               {eligibleCandidates.map((c) => (
@@ -526,7 +574,7 @@ export const EvaluationRequestsPage: React.FC = () => {
               {!isRecruiter && <TextField label={isMainAdmin ? "Team" : "Department"} value={isMainAdmin ? selectedCandidate.team : selectedCandidate.department} slotProps={{ input: { readOnly: true } }} />}
               <TextField label="Work Location" value={location || selectedCandidate.location} onChange={(e) => setLocation(e.target.value)} />
               <TextField label="Evaluation Date" type="date" value={evaluationDate} onChange={(e) => { setEvaluationDate(e.target.value); setEvaluationTime(''); }} slotProps={{ htmlInput: { min: minEvaluationDate }, inputLabel: { shrink: true }, input: { readOnly: Boolean(selectedAvailability) } }} />
-              {selectedAvailability ? <TextField label="Selected Evaluator Slot · 60 minutes" value={`${selectedAvailability.startTime}–${selectedAvailability.endTime} (60 minutes)`} slotProps={{ input: { readOnly: true } }} /> : <TextField select label="Evaluation Time · 60 minutes" value={evaluationTime} onChange={(e) => setEvaluationTime(e.target.value)} disabled={!evaluationDate}>
+              {selectedAvailability ? <TextField label="Selected Evaluator Slot · 60 minutes" value={`${selectedAvailability.evaluatorName} · ${selectedAvailability.date} · ${selectedAvailability.startTime}–${selectedAvailability.endTime} (60 minutes)`} slotProps={{ input: { readOnly: true } }} /> : <TextField select label="Evaluation Time · 60 minutes" value={evaluationTime} onChange={(e) => setEvaluationTime(e.target.value)} disabled={!evaluationDate}>
                 {timeOptions.map((option) => <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>)}
                 {evaluationDate && timeOptions.length === 0 && <MenuItem disabled value="">No suitable time available for this date</MenuItem>}
               </TextField>}
@@ -559,7 +607,7 @@ export const EvaluationRequestsPage: React.FC = () => {
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
             <Button onClick={() => setNewReqOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="contained">Submit Request</Button>
+            <Button type="submit" variant="contained" disabled={submitting}>{submitting ? 'Submitting...' : 'Submit Request'}</Button>
           </DialogActions>
         </form>
       </Dialog>
