@@ -129,13 +129,13 @@ export function setStoredToken(token: string | null, keepSignedIn = true, accoun
 
 export function setStoredRefreshToken(token: string | null, keepSignedIn = true, accountId?: string | null): void {
   try {
+    localStorage.removeItem(REFRESH_STORAGE_KEY);
     if (token) {
       sessionStorage.setItem(REFRESH_STORAGE_KEY, token);
       if (accountId && keepSignedIn) localStorage.setItem(accountRefreshKey(accountId), token);
       else if (accountId) localStorage.removeItem(accountRefreshKey(accountId));
     } else {
       sessionStorage.removeItem(REFRESH_STORAGE_KEY);
-      localStorage.removeItem(REFRESH_STORAGE_KEY);
       if (accountId) localStorage.removeItem(accountRefreshKey(accountId));
     }
   } catch {
@@ -143,29 +143,45 @@ export function setStoredRefreshToken(token: string | null, keepSignedIn = true,
   }
 }
 
-let refreshInFlight: Promise<boolean> | null = null;
+function isRememberedSession(accountId: string | null): boolean {
+  if (!accountId) return false;
+  try {
+    return Boolean(localStorage.getItem(accountTokenKey(accountId)));
+  } catch {
+    return false;
+  }
+}
 
-async function refreshSession(): Promise<boolean> {
+type TokenPair = { token: string; refreshToken?: string; user: SessionUserDto };
+let refreshInFlight: Promise<TokenPair | null> | null = null;
+
+async function refreshSession(): Promise<TokenPair | null> {
   const refreshToken = getStoredRefreshToken();
-  if (!refreshToken || API_CONFIG.mock) return false;
+  if (!refreshToken || API_CONFIG.mock) return null;
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
-      const response = await fetch(`${API_CONFIG.baseUrl}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-        credentials: API_CONFIG.withCredentials ? 'include' : 'same-origin',
-      });
-      if (!response.ok) return false;
-      const body = await response.json() as { token?: string; refreshToken?: string; user?: { id?: string } };
-      if (!body.token) return false;
-      const accountId = body.user?.id || getRememberedApiAccountId();
-      setStoredToken(body.token, true, accountId);
-      if (body.refreshToken) setStoredRefreshToken(body.refreshToken, true, accountId);
-      return true;
-    })().finally(() => {
-      refreshInFlight = null;
-    });
+      try {
+        const response = await fetch(`${API_CONFIG.baseUrl}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: API_CONFIG.withCredentials ? 'include' : 'same-origin',
+          body: JSON.stringify({ refreshToken }),
+        });
+        if (!response.ok) return null;
+        const pair = await response.json() as TokenPair;
+        if (!pair.token) return null;
+        const accountId = pair.user?.id || getActiveApiAccountId() || getRememberedApiAccountId();
+        const keepSignedIn = isRememberedSession(accountId);
+        setStoredToken(pair.token, keepSignedIn, accountId);
+        if (pair.refreshToken) setStoredRefreshToken(pair.refreshToken, keepSignedIn, accountId);
+        window.dispatchEvent(new CustomEvent('auth-session-refreshed', { detail: pair.user }));
+        return pair;
+      } catch {
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
   }
   return refreshInFlight;
 }
@@ -184,11 +200,11 @@ async function apiRequest(path: string, init: RequestInit = {}): Promise<Respons
     return response;
   }
 
-  const send = async (retry: boolean): Promise<Response> => {
-    const token = getStoredToken();
+  const send = async (overrideToken?: string): Promise<Response> => {
+    const token = overrideToken ?? getStoredToken();
     const headers = new Headers(init.headers);
     if (!headers.has('Content-Type') && init.body) headers.set('Content-Type', 'application/json');
-    if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+    if (token && (overrideToken || !headers.has('Authorization'))) headers.set('Authorization', `Bearer ${token}`);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), API_CONFIG.timeoutMs);
     try {
@@ -202,9 +218,17 @@ async function apiRequest(path: string, init: RequestInit = {}): Promise<Respons
       clearTimeout(timer);
     }
   };
-  let response = await send(false);
-  if (response.status === 401 && !path.startsWith('/auth/') && await refreshSession()) {
-    response = await send(true);
+  let response = await send();
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    const pair = await refreshSession();
+    if (pair) {
+      response = await send(pair.token);
+    } else {
+      const accountId = getActiveApiAccountId() || getRememberedApiAccountId();
+      setStoredToken(null, true, accountId);
+      setStoredRefreshToken(null, true, accountId);
+      window.dispatchEvent(new Event('auth-session-expired'));
+    }
   }
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
@@ -490,6 +514,12 @@ export type PermissionOverride = { module: string } & Record<'view' | 'create' |
 
 export const authApi = {
   login: async (identifier: string, password: string) => {
+    if (API_CONFIG.mock && password === 'demo1234') {
+      try {
+        const user = demoAccount(identifier);
+        return { user, token: user.id, refreshToken: '', requiresMfa: false };
+      } catch { /* try the configured mock or server authentication */ }
+    }
     const result = await apiFetch<{ user: SessionUserDto; token: string; refreshToken?: string; requiresMfa?: boolean }>('/auth/login', {
       method: 'POST', body: JSON.stringify({ identifier, password }),
     });
@@ -497,10 +527,15 @@ export const authApi = {
     return { ...result, requiresMfa: Boolean(result.requiresMfa) };
   },
   logout: async () => {
-    if (isDemoSession(getActiveApiAccountId())) return { ok: true };
+    if (API_CONFIG.mock && isDemoSession(getActiveApiAccountId())) return { ok: true };
     return apiFetch<{ ok: boolean }>('/auth/logout', { method: 'POST' });
   },
   me: async () => {
+    const token = getStoredToken();
+    if (API_CONFIG.mock && isDemoSession(getRememberedApiAccountId())) {
+      try { return { user: demoAccount(token || '') }; }
+      catch { /* use configured mock or server authentication */ }
+    }
     return apiFetch<{ user: SessionUserDto }>('/auth/me');
   },
 };
@@ -516,6 +551,7 @@ export const rbacApi = {
     name: string;
     email: string;
     username: string;
+    password: string;
     roleDefinitionId: string;
     phone?: string;
     timezone?: string;
@@ -639,20 +675,22 @@ export const evaluatorsApi = {
       body: JSON.stringify(payload),
     }),
   switchHistory: () =>
-    apiFetch<{ history: Array<{
-      id: string;
-      candidateId: string;
-      candidateName: string;
-      interviewId: string;
-      appliedPosition: string;
-      originalEvaluatorId: string;
-      originalEvaluatorName: string;
-      replacementEvaluatorId: string;
-      replacementEvaluatorName: string;
-      reason: string;
-      switchedAt: string;
-      auditDetails: string;
-    }> }>('/evaluators/switch-history/list'),
+    apiFetch<{
+      history: Array<{
+        id: string;
+        candidateId: string;
+        candidateName: string;
+        interviewId: string;
+        appliedPosition: string;
+        originalEvaluatorId: string;
+        originalEvaluatorName: string;
+        replacementEvaluatorId: string;
+        replacementEvaluatorName: string;
+        reason: string;
+        switchedAt: string;
+        auditDetails: string;
+      }>
+    }>('/evaluators/switch-history/list'),
   addSkillset: (
     id: string,
     payload: { skillName: string; category?: string; experienceYears: number; expertiseLevel: string; isPrimary?: boolean; preferenceRank?: number }

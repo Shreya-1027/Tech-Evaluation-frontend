@@ -1,7 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { User, UserRole } from '../types';
 import { EditableProfile, getUserWithSavedProfile } from '../services/profileStorage';
-import { authApi, getStoredToken, SessionUserDto, setStoredToken } from '../services/apiClient';
+import {
+  authApi,
+  getStoredToken,
+  SessionUserDto,
+  setStoredRefreshToken,
+  setStoredToken,
+} from '../services/apiClient';
 import { getRememberedApiAccountId, setActiveApiAccount } from '../services/accountDataStore';
 
 interface AuthContextValue {
@@ -61,6 +67,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } catch {
             if (!active) return;
             setStoredToken(null, true, getRememberedApiAccountId());
+            setStoredRefreshToken(null, true, getRememberedApiAccountId());
             setActiveApiAccount(null);
             setCurrentUser(null);
             setEvaluatorId(null);
@@ -97,6 +104,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const mapped = mapSessionUser(res.user);
       setActiveApiAccount(mapped.id, mapped.name);
       setStoredToken(res.token, keepSignedIn, mapped.id);
+      setStoredRefreshToken(res.refreshToken || null, keepSignedIn, mapped.id);
       setCurrentUser(mapped);
       setEvaluatorId(res.user.evaluatorId);
       setSessionExpired(false);
@@ -153,7 +161,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = useCallback(() => {
     void authApi.logout().catch(() => {});
     setStoredToken(null, true, currentUser?.id || getRememberedApiAccountId());
-      setActiveApiAccount(null);
+    setStoredRefreshToken(null, true, currentUser?.id || getRememberedApiAccountId());
+    setActiveApiAccount(null);
     setCurrentUser(null);
     setEvaluatorId(null);
     setPendingMfaUser(null);
@@ -169,8 +178,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const triggerSessionExpired = useCallback(() => {
     setSessionExpired(true);
     setStoredToken(null, true, currentUser?.id || getRememberedApiAccountId());
+    setStoredRefreshToken(null, true, currentUser?.id || getRememberedApiAccountId());
     setActiveApiAccount(null);
     setCurrentUser(null);
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    const onSessionRefreshed = (event: Event) => {
+      const dto = (event as CustomEvent<SessionUserDto>).detail;
+      if (!dto) return;
+      setCurrentUser((previous) => previous?.id === dto.id ? mapSessionUser(dto) : previous);
+      if (dto.id === currentUser?.id) setEvaluatorId(dto.evaluatorId);
+    };
+    const onSessionExpired = () => {
+      setSessionExpired(true);
+      setCurrentUser(null);
+      setEvaluatorId(null);
+      setActiveApiAccount(null);
+    };
+    window.addEventListener('auth-session-refreshed', onSessionRefreshed);
+    window.addEventListener('auth-session-expired', onSessionExpired);
+    return () => {
+      window.removeEventListener('auth-session-refreshed', onSessionRefreshed);
+      window.removeEventListener('auth-session-expired', onSessionExpired);
+    };
   }, [currentUser?.id]);
 
   const clearSessionExpired = useCallback(() => {
@@ -211,11 +242,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const hasPermission = useCallback(
     (module: string, action: 'view' | 'create' | 'edit' | 'approve' | 'exportData' = 'view') => {
-      if (!currentUser) return false;
+      // Authorization is available only after the server has authenticated and loaded the user.
+      if (isInitializing || sessionExpired || !currentUser) return false;
       const entry = currentUser.permissions.find((p) => p.module === module);
       return Boolean(entry && entry[action]);
     },
-    [currentUser]
+    [currentUser, isInitializing, sessionExpired]
   );
 
   return (
