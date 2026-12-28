@@ -75,7 +75,7 @@ export const ProfilePage: React.FC = () => {
   const selfEvaluatorId =
     evaluatorId
     || currentUser?.evaluatorId
-    || (isEvaluatorAdmin && currentUser?.id === 'USR-03' ? 'EV-ADMIN' : null);
+    || null;
   const usesEvaluatorProfile = Boolean((isEvaluator || isEvaluatorAdmin) && selfEvaluatorId);
 
   const [evalProfile, setEvalProfile] = useState<EvaluatorProfileDto | null>(null);

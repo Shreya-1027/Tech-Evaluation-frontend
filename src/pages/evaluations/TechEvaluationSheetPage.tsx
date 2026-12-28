@@ -56,7 +56,7 @@ import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
 import { ProblemStatementsTable, createDefaultProblemStatements } from './ProblemStatementsTable';
 import { SubmittedEvaluationOutputs } from '../../components/SubmittedEvaluationOutputs';
-import { feedbackApi } from '../../services/apiClient';
+import { encodeSheetImages, feedbackApi } from '../../services/apiClient';
 import { RecruiterReevaluationPanel } from '../feedback/RecruiterReevaluationPanel';
 import { ExportMenu } from '../../components/ExportMenu';
 
@@ -643,7 +643,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
       await feedbackApi.submitSheet(selectedEvaluation.id, {
         status: asDraft ? 'Draft' : 'Submitted',
         criteria,
-        images: images.map((image) => ({ name: image.name, type: image.type })),
+        images: await encodeSheetImages(images),
         problemStatements: problemStatements.filter((p) => p.topic.trim() || p.question.trim()),
         overallRating,
         finalRecommendation: conclusion,

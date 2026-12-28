@@ -494,7 +494,7 @@ export const FeedbackSubmitPage: React.FC = () => {
           ? {
               submissionSource: 'ADMIN',
               submittedBy: currentUser?.name || 'Technical Evaluator Admin',
-              evaluatorId: currentUser?.evaluatorId || 'EV-ADMIN',
+              evaluatorId: currentUser?.evaluatorId || '',
               evaluatorName: currentUser?.name || 'Technical Evaluator Admin',
             }
           : { submissionSource: 'EVALUATOR' }),

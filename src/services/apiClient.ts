@@ -49,7 +49,9 @@ export const API_CONFIG = {
 };
 
 const TOKEN_STORAGE_KEY = 'sylvaeval_api_token';
+const REFRESH_STORAGE_KEY = 'sylvaeval_api_refresh';
 const ACCOUNT_TOKEN_PREFIX = 'sylvaeval_api_token_account_';
+const ACCOUNT_REFRESH_PREFIX = 'sylvaeval_api_refresh_account_';
 const LEGACY_TOKEN_STORAGE_KEY = 'sylvaeval_demo_id';
 const LEGACY_ACCOUNT_TOKEN_PREFIX = 'sylvaeval_demo_id_account_';
 
@@ -79,6 +81,25 @@ export function getStoredToken(): string | null {
   }
 }
 
+function accountRefreshKey(accountId: string): string {
+  return `${ACCOUNT_REFRESH_PREFIX}${encodeURIComponent(accountId)}`;
+}
+
+export function getStoredRefreshToken(): string | null {
+  try {
+    const tabToken = sessionStorage.getItem(REFRESH_STORAGE_KEY);
+    if (tabToken) return tabToken;
+    const accountId = getRememberedApiAccountId();
+    if (accountId) {
+      const remembered = localStorage.getItem(accountRefreshKey(accountId));
+      if (remembered) return remembered;
+    }
+    return localStorage.getItem(REFRESH_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export function setStoredToken(token: string | null, keepSignedIn = true, accountId?: string | null): void {
   try {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -93,14 +114,60 @@ export function setStoredToken(token: string | null, keepSignedIn = true, accoun
     } else {
       sessionStorage.removeItem(TOKEN_STORAGE_KEY);
       sessionStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
+      sessionStorage.removeItem(REFRESH_STORAGE_KEY);
+      localStorage.removeItem(REFRESH_STORAGE_KEY);
       if (accountId) {
         localStorage.removeItem(accountTokenKey(accountId));
         localStorage.removeItem(legacyAccountTokenKey(accountId));
+        localStorage.removeItem(accountRefreshKey(accountId));
       }
     }
   } catch {
     // ignore storage errors
   }
+}
+
+export function setStoredRefreshToken(token: string | null, keepSignedIn = true, accountId?: string | null): void {
+  try {
+    if (token) {
+      sessionStorage.setItem(REFRESH_STORAGE_KEY, token);
+      if (accountId && keepSignedIn) localStorage.setItem(accountRefreshKey(accountId), token);
+      else if (accountId) localStorage.removeItem(accountRefreshKey(accountId));
+    } else {
+      sessionStorage.removeItem(REFRESH_STORAGE_KEY);
+      localStorage.removeItem(REFRESH_STORAGE_KEY);
+      if (accountId) localStorage.removeItem(accountRefreshKey(accountId));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function refreshSession(): Promise<boolean> {
+  const refreshToken = getStoredRefreshToken();
+  if (!refreshToken || API_CONFIG.mock) return false;
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const response = await fetch(`${API_CONFIG.baseUrl}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+        credentials: API_CONFIG.withCredentials ? 'include' : 'same-origin',
+      });
+      if (!response.ok) return false;
+      const body = await response.json() as { token?: string; refreshToken?: string; user?: { id?: string } };
+      if (!body.token) return false;
+      const accountId = body.user?.id || getRememberedApiAccountId();
+      setStoredToken(body.token, true, accountId);
+      if (body.refreshToken) setStoredRefreshToken(body.refreshToken, true, accountId);
+      return true;
+    })().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
 }
 
 async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
@@ -117,15 +184,28 @@ async function apiRequest(path: string, init: RequestInit = {}): Promise<Respons
     return response;
   }
 
-  const token = getStoredToken();
-  const headers = new Headers(init.headers);
-  if (!headers.has('Content-Type') && init.body) headers.set('Content-Type', 'application/json');
-  if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
-  const response = await fetch(`${API_CONFIG.baseUrl}${path}`, {
-    ...init,
-    headers,
-    credentials: API_CONFIG.withCredentials ? 'include' : 'same-origin',
-  });
+  const send = async (retry: boolean): Promise<Response> => {
+    const token = getStoredToken();
+    const headers = new Headers(init.headers);
+    if (!headers.has('Content-Type') && init.body) headers.set('Content-Type', 'application/json');
+    if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), API_CONFIG.timeoutMs);
+    try {
+      return await fetch(`${API_CONFIG.baseUrl}${path}`, {
+        ...init,
+        headers,
+        credentials: API_CONFIG.withCredentials ? 'include' : 'same-origin',
+        signal: init.signal || controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let response = await send(false);
+  if (response.status === 401 && !path.startsWith('/auth/') && await refreshSession()) {
+    response = await send(true);
+  }
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
     try {
@@ -135,6 +215,25 @@ async function apiRequest(path: string, init: RequestInit = {}): Promise<Respons
     throw new Error(message);
   }
   return response;
+}
+
+export async function encodeSheetImages(
+  images: Array<{ name: string; type: string; file?: File; dataBase64?: string }>
+): Promise<Array<{ name: string; type: string; dataBase64?: string }>> {
+  return Promise.all(images.map(async (image) => {
+    if (image.dataBase64) return { name: image.name, type: image.type || 'image/png', dataBase64: image.dataBase64 };
+    if (!image.file) return { name: image.name, type: image.type || 'image/png' };
+    const buffer = await image.file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    bytes.forEach((value) => { binary += String.fromCharCode(value); });
+    return { name: image.name, type: image.type || image.file.type || 'image/png', dataBase64: btoa(binary) };
+  }));
+}
+
+export async function downloadAuthorized(path: string): Promise<Blob> {
+  const response = await apiRequest(path);
+  return response.blob();
 }
 
 function isDemoSession(accountId: string | null): boolean {
@@ -158,13 +257,6 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (!API_CONFIG.mock || isAuthenticationRequest || !isDemoSession(accountId)) {
     const response = await apiRequest(path, init);
     let data = await response.json() as T;
-    if (path.startsWith('/admin/audit-logs') && data && typeof data === 'object') {
-      const payload = data as { auditLogs?: AuditLogEntry[] };
-      const accountName = getActiveApiAccountName();
-      if (accountName && Array.isArray(payload.auditLogs)) {
-        data = { ...payload, auditLogs: payload.auditLogs.filter((entry) => entry.userName === accountName) } as T;
-      }
-    }
     return data;
   }
 
@@ -398,26 +490,17 @@ export type PermissionOverride = { module: string } & Record<'view' | 'create' |
 
 export const authApi = {
   login: async (identifier: string, password: string) => {
-    if (password === 'demo1234') {
-      try {
-        const user = demoAccount(identifier);
-        return { user, token: user.id, requiresMfa: false };
-      } catch { /* try the configured mock or server authentication */ }
-    }
-    return apiFetch<{ user: SessionUserDto; token: string; requiresMfa: boolean }>('/auth/login', {
+    const result = await apiFetch<{ user: SessionUserDto; token: string; refreshToken?: string; requiresMfa?: boolean }>('/auth/login', {
       method: 'POST', body: JSON.stringify({ identifier, password }),
     });
+    if (result.refreshToken) setStoredRefreshToken(result.refreshToken, true, result.user.id);
+    return { ...result, requiresMfa: Boolean(result.requiresMfa) };
   },
   logout: async () => {
     if (isDemoSession(getActiveApiAccountId())) return { ok: true };
     return apiFetch<{ ok: boolean }>('/auth/logout', { method: 'POST' });
   },
   me: async () => {
-    const token = getStoredToken();
-    if (isDemoSession(getRememberedApiAccountId())) {
-      try { return { user: demoAccount(token || '') }; }
-      catch { /* use configured mock or server authentication */ }
-    }
     return apiFetch<{ user: SessionUserDto }>('/auth/me');
   },
 };
@@ -545,6 +628,11 @@ export const evaluatorsApi = {
   get: (id: string) => apiFetch<{ evaluator: EvaluatorProfileDto }>(`/evaluators/${encodeURIComponent(id)}`),
   create: (payload: Record<string, unknown>) =>
     apiFetch<{ evaluator: EvaluatorProfileDto }>('/evaluators', { method: 'POST', body: JSON.stringify(payload) }),
+  activate: (id: string, password: string) =>
+    apiFetch<{ evaluator: EvaluatorProfileDto }>(`/evaluators/${encodeURIComponent(id)}/activate`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
   updateProfile: (id: string, payload: Record<string, unknown>) =>
     apiFetch<{ evaluator: EvaluatorProfileDto }>(`/evaluators/${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -651,31 +739,35 @@ export const jobsApi = {
 
 export const candidatesApi = {
   resumeUrl: (id: string) => {
-    const snapshot = getAccountSnapshot<{ candidates: Array<Record<string, unknown>> }>(`/candidates`);
-    const candidate = snapshot?.candidates.find((item) => String(item.id) === id);
-    if (candidate && typeof candidate.resumeBase64 === 'string' && candidate.resumeBase64) {
-      return `data:application/octet-stream;base64,${candidate.resumeBase64}`;
-    }
-    if (candidate && typeof candidate.resumeText === 'string' && candidate.resumeText) {
-      return `data:text/plain;charset=utf-8,${encodeURIComponent(candidate.resumeText)}`;
+    if (API_CONFIG.mock) {
+      const snapshot = getAccountSnapshot<{ candidates: Array<Record<string, unknown>> }>(`/candidates`);
+      const candidate = snapshot?.candidates.find((item) => String(item.id) === id);
+      if (candidate && typeof candidate.resumeBase64 === 'string' && candidate.resumeBase64) {
+        return `data:application/octet-stream;base64,${candidate.resumeBase64}`;
+      }
+      if (candidate && typeof candidate.resumeText === 'string' && candidate.resumeText) {
+        return `data:text/plain;charset=utf-8,${encodeURIComponent(candidate.resumeText)}`;
+      }
     }
     return `${API_CONFIG.baseUrl.replace(/\/+$/, '')}/candidates/${encodeURIComponent(id)}/resume`;
   },
   resume: async (id: string, fallbackFileName = ''): Promise<CandidateFileResponse> => {
-    const snapshot = getAccountSnapshot<{ candidates: Array<Record<string, unknown>> }>(`/candidates`);
-    const candidate = snapshot?.candidates.find((item) => String(item.id) === id);
-    if (candidate && typeof candidate.resumeBase64 === 'string' && candidate.resumeBase64) {
-      const bytes = Uint8Array.from(atob(candidate.resumeBase64), (char) => char.charCodeAt(0));
-      const fileName = String(candidate.resumeName || fallbackFileName || 'resume.bin');
-      const extension = fileName.toLowerCase().split('.').pop();
-      const contentType = extension === 'pdf' ? 'application/pdf'
-        : extension === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-          : extension === 'doc' ? 'application/msword' : 'application/octet-stream';
-      return { blob: new Blob([bytes], { type: contentType }), fileName, contentType };
-    }
-    if (candidate && typeof candidate.resumeText === 'string' && candidate.resumeText) {
-      const fileName = String(candidate.resumeName || fallbackFileName || 'resume.txt');
-      return { blob: new Blob([candidate.resumeText], { type: 'text/plain;charset=utf-8' }), fileName, contentType: 'text/plain' };
+    if (API_CONFIG.mock) {
+      const snapshot = getAccountSnapshot<{ candidates: Array<Record<string, unknown>> }>(`/candidates`);
+      const candidate = snapshot?.candidates.find((item) => String(item.id) === id);
+      if (candidate && typeof candidate.resumeBase64 === 'string' && candidate.resumeBase64) {
+        const bytes = Uint8Array.from(atob(candidate.resumeBase64), (char) => char.charCodeAt(0));
+        const fileName = String(candidate.resumeName || fallbackFileName || 'resume.bin');
+        const extension = fileName.toLowerCase().split('.').pop();
+        const contentType = extension === 'pdf' ? 'application/pdf'
+          : extension === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            : extension === 'doc' ? 'application/msword' : 'application/octet-stream';
+        return { blob: new Blob([bytes], { type: contentType }), fileName, contentType };
+      }
+      if (candidate && typeof candidate.resumeText === 'string' && candidate.resumeText) {
+        const fileName = String(candidate.resumeName || fallbackFileName || 'resume.txt');
+        return { blob: new Blob([candidate.resumeText], { type: 'text/plain;charset=utf-8' }), fileName, contentType: 'text/plain' };
+      }
     }
     const response = await apiRequest(`/candidates/${encodeURIComponent(id)}/resume`);
     const fileName = getContentDispositionFileName(response.headers.get('Content-Disposition')) || fallbackFileName || 'resume.bin';
@@ -1054,6 +1146,8 @@ export const transcriptsApi = {
     const lines = transcriptText(transcript);
     return format === 'pdf' ? makePdfBlob(lines) : makeDocxBlob(lines);
   },
+  downloadRecording: async (interviewId: string, recordingId: string) =>
+    downloadAuthorized(`/transcripts/${encodeURIComponent(interviewId)}/recordings/${encodeURIComponent(recordingId)}`),
 };
 
 export const feedbackApi = {
@@ -1192,6 +1286,15 @@ export const reportApi = {
     type: 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback',
     filters?: Record<string, string>
   ) => {
+    if (!API_CONFIG.mock) {
+      const generated = await reportApi.generateForwardable({
+        type,
+        title: `${type} export`,
+        filters: filters || {},
+      });
+      const reportId = String((generated.report as { id?: string }).id || '');
+      return downloadAuthorized(`/reports/${encodeURIComponent(reportId)}/export?format=xlsx`);
+    }
     const rows = type === 'evaluator-performance'
       ? (await getOrLoadAccountSnapshot<{ evaluators: EvaluatorProfileDto[] }>('/evaluators')).evaluators
       : type === 'client-wise'

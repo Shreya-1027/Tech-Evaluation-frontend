@@ -51,7 +51,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { useAppState } from '../../context/AppStateContext';
 import { useToast } from '../../context/ToastContext';
-import { feedbackApi, interviewsApi } from '../../services/apiClient';
+import { encodeSheetImages, feedbackApi, interviewsApi } from '../../services/apiClient';
 import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
 import {
   CandidateDto,
@@ -1952,7 +1952,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                   await feedbackApi.submitSheet(activeInterview.id, {
                     status: asDraft ? 'Draft' : 'Submitted',
                     criteria: sheetCriteria,
-                    images: sheetImages.map((img) => ({ name: img.name, type: img.type })),
+                    images: await encodeSheetImages(sheetImages),
                     problemStatements: sheetProblemStatements.filter((p) => p.topic.trim() || p.question.trim()),
                   });
                   if (!asDraft) {

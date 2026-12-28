@@ -106,13 +106,22 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
   const reloadReviewQueues = React.useCallback(() => {
     void feedbackApi.listSheets()
       .then((res) => setSubmittedSheets(res.sheets as unknown as TechEvaluationSheetRecord[]))
-      .catch(() => setSubmittedSheets([]));
+      .catch((err: unknown) => {
+        setSubmittedSheets([]);
+        showToast(err instanceof Error ? err.message : 'Unable to load evaluation sheets.', 'error');
+      });
     void feedbackApi.list()
       .then((res) => setSubmittedFeedback(Array.isArray(res.feedback) ? res.feedback : []))
-      .catch(() => setSubmittedFeedback([]));
+      .catch((err: unknown) => {
+        setSubmittedFeedback([]);
+        showToast(err instanceof Error ? err.message : 'Unable to load evaluator feedback.', 'error');
+      });
     void feedbackApi.listRechecks()
       .then((res) => setRecheckRecords(Array.isArray(res.rechecks) ? res.rechecks : []))
-      .catch(() => setRecheckRecords([]));
+      .catch((err: unknown) => {
+        setRecheckRecords([]);
+        showToast(err instanceof Error ? err.message : 'Unable to load recheck requests.', 'error');
+      });
     if (isEvaluatorAdmin) {
       void candidatesApi.list()
         .then((res) => setRecruiterNamesByCandidateId(new Map(
@@ -131,7 +140,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         })
         .catch(() => setAdminSentInterviewIds(new Set()));
     }
-  }, [isEvaluatorAdmin]);
+  }, [isEvaluatorAdmin, showToast]);
 
   useEffect(() => {
     reloadReviewQueues();
@@ -636,8 +645,8 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
     }
   };
 
-  const selfEvaluatorId = currentUser?.evaluatorId || 'EV-ADMIN';
-  const selfEvaluatorName = currentUser?.name || 'Meera Nair';
+  const selfEvaluatorId = currentUser?.evaluatorId || '';
+  const selfEvaluatorName = currentUser?.name || '';
 
   const closeRecheckDialogs = () => {
     setSelectedRecheck(null);

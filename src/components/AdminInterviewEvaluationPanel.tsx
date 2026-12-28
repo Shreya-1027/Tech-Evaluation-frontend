@@ -22,7 +22,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { StatusBadge } from './StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { feedbackApi } from '../services/apiClient';
+import { encodeSheetImages, feedbackApi } from '../services/apiClient';
 import {
   TechEvaluationSheetCriterion,
   TechEvaluationSheetImage,
@@ -292,7 +292,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
         status: asDraft ? 'Draft' : 'Submitted',
         submissionSource: 'ADMIN',
         submittedBy: currentUser?.name || 'Technical Evaluator Admin',
-        evaluatorId: currentUser?.evaluatorId || 'EV-ADMIN',
+        evaluatorId: currentUser?.evaluatorId || '',
         evaluatorName: currentUser?.name || 'Technical Evaluator Admin',
         candidateName: interview.candidateName,
         clientName: interview.clientName,
@@ -300,7 +300,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
         evaluationDate: interview.scheduledStart || interview.requestedAt || new Date().toISOString(),
         overallRating: sheetOverall,
         criteria,
-        images: images.map((image) => ({ name: image.name, type: image.type })),
+        images: await encodeSheetImages(images),
         finalRecommendation: conclusion,
         strengths: sheetStrengths,
         areasOfImprovement: sheetAreas,
@@ -337,7 +337,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
     () => ({
       submissionSource: 'ADMIN',
       submittedBy: currentUser?.name || 'Technical Evaluator Admin',
-      evaluatorId: currentUser?.evaluatorId || 'EV-ADMIN',
+      evaluatorId: currentUser?.evaluatorId || '',
       evaluatorName: currentUser?.name || 'Technical Evaluator Admin',
       candidateName: interview.candidateName,
       clientName: interview.clientName,

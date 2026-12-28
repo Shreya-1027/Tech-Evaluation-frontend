@@ -26,6 +26,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useAppTheme } from '../../context/ThemeContext';
 import { ROLE_LABELS, UserRole } from '../../types';
+import { isValidPassword, PASSWORD_POLICY_MESSAGE } from '../../utils/passwordPolicy';
 
 type AuthViewMode = 'login' | 'mfa' | 'forgot' | 'reset';
 
@@ -60,7 +61,7 @@ export const LoginPage: React.FC = () => {
   const selectRoleAccount = (role: UserRole, username: string) => {
     setSelectedRole(role);
     setIdentifier(username);
-    setPassword('demo1234');
+    setPassword('');
     setError('');
   };
 
@@ -113,8 +114,8 @@ export const LoginPage: React.FC = () => {
   const handleResetSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.');
+    if (!isValidPassword(newPassword)) {
+      setError(PASSWORD_POLICY_MESSAGE);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -482,7 +483,7 @@ export const LoginPage: React.FC = () => {
                   ))}
                 </Box>
                 <Typography variant="caption" sx={{ display: 'block', color: 'var(--color-text-secondary)' }}>
-                  Frontend-only mock data (no backend). Select an account to fill the form. Password: demo1234
+                  Select an account to fill the username. Enter the password to sign in.
                 </Typography>
               </Box>
 

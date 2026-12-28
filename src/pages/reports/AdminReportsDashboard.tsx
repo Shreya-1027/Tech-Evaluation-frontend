@@ -91,103 +91,6 @@ const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   feedback: 'Feedback Summary Report',
 };
 
-/** Demo rows shown in Reports & Analytics / Recruiter Forwarding when the API has no history yet. */
-const DUMMY_FORWARDABLE_REPORTS: ForwardableReport[] = [
-  {
-    id: 'DEMO-FWD-001',
-    title: 'Operational Report — December 2026',
-    reportType: 'operational',
-    generatedBy: 'Technical Evaluator Admin',
-    generatedAt: '2026-12-15T10:30:00+05:30',
-    forwardedBy: '',
-    forwardedAt: '',
-    status: 'Generated',
-    filters: { dateFrom: '2026-12-01', dateTo: '2026-12-15', period: 'Monthly' },
-    rows: [
-      { Metric: 'Evaluations Scheduled', Count: 42, Notes: 'Across all clients' },
-      { Metric: 'Evaluations Completed', Count: 28, Notes: 'Includes Recommended / Hold' },
-      { Metric: 'Pending Evaluations', Count: 9, Notes: 'Awaiting evaluator submission' },
-      { Metric: 'Swap Requests', Count: 3, Notes: 'Pending admin review' },
-    ],
-  },
-  {
-    id: 'DEMO-FWD-002',
-    title: 'Evaluator Performance — Aisha Khan',
-    reportType: 'evaluator-performance',
-    generatedBy: 'Technical Evaluator Admin',
-    generatedAt: '2026-12-14T16:05:00+05:30',
-    forwardedBy: 'Technical Evaluator Admin',
-    forwardedAt: '2026-12-14T17:20:00+05:30',
-    status: 'Forwarded to Recruiter',
-    filters: { dateFrom: '2026-12-01', dateTo: '2026-12-14', evaluator: 'Aisha Khan', period: 'Monthly' },
-    rows: [
-      { Evaluator: 'Aisha Khan', 'Employee ID': 'EMP-TE-106', Assigned: 8, Completed: 6, Pending: 2, Rejected: 0, 'Avg Rating': '4.5' },
-    ],
-  },
-  {
-    id: 'DEMO-FWD-003',
-    title: 'Client Evaluation Report — Infosys',
-    reportType: 'client-wise',
-    generatedBy: 'Technical Evaluator Admin',
-    generatedAt: '2026-12-12T11:45:00+05:30',
-    forwardedBy: '',
-    forwardedAt: '',
-    status: 'Generated',
-    filters: { dateFrom: '2026-12-01', dateTo: '2026-12-12', client: 'Infosys', period: 'Monthly' },
-    rows: [
-      { Candidate: 'Vikramaditya Rao', Position: 'Senior Django & AWS Platform Engineer', Evaluator: 'Aisha Khan', Outcome: 'Recommended', Score: '4.6' },
-      { Candidate: 'Aarav Kulkarni', Position: 'Java Microservices Engineer', Evaluator: 'Aisha Khan', Outcome: 'Scheduled', Score: '—' },
-      { Candidate: 'Rohan Malhotra', Position: 'Staff Python Backend Engineer', Evaluator: 'Elena Rostova', Outcome: 'In Progress', Score: '—' },
-      { Candidate: 'Neha Deshpande', Position: 'Backend Engineer', Evaluator: 'Siddharth Verma', Outcome: 'Hold', Score: '3.4' },
-    ],
-  },
-  {
-    id: 'DEMO-FWD-004',
-    title: 'Feedback Summary — Week of Dec 8',
-    reportType: 'feedback',
-    generatedBy: 'Technical Evaluator Admin',
-    generatedAt: '2026-12-10T09:15:00+05:30',
-    forwardedBy: 'Technical Evaluator Admin',
-    forwardedAt: '2026-12-10T14:00:00+05:30',
-    status: 'Forwarded to Recruiter',
-    filters: { dateFrom: '2026-12-08', dateTo: '2026-12-10', period: 'Custom' },
-    rows: [
-      { Candidate: 'Sophia Alvarez', Client: 'JPMorgan Chase (JPMC)', Recommendation: 'Recommended', 'Overall Rating': '4.7', Forwarded: 'Yes' },
-      { Candidate: 'Kabir Mehta', Client: 'Morgan Stanley', Recommendation: 'Pending', 'Overall Rating': '—', Forwarded: 'No' },
-      { Candidate: 'Maya Srinivasan', Client: 'Solis Energy Grid', Recommendation: 'Recommended with Conditions', 'Overall Rating': '4.1', Forwarded: 'Yes' },
-    ],
-  },
-  {
-    id: 'DEMO-FWD-005',
-    title: 'Operational Report — This Week',
-    reportType: 'operational',
-    generatedBy: 'Technical Evaluator Admin',
-    generatedAt: '2026-12-16T08:00:00+05:30',
-    forwardedBy: '',
-    forwardedAt: '',
-    status: 'Generated',
-    filters: { dateFrom: '2026-12-15', dateTo: '2026-12-16', period: 'Custom' },
-    rows: [
-      { Day: '2026-12-15', Scheduled: 7, Completed: 3, Cancelled: 0, 'No-Show': 0 },
-      { Day: '2026-12-16', Scheduled: 5, Completed: 1, Cancelled: 0, 'No-Show': 0 },
-    ],
-  },
-  {
-    id: 'DEMO-FWD-006',
-    title: 'Evaluator Performance — Elena Rostova',
-    reportType: 'evaluator-performance',
-    generatedBy: 'Technical Evaluator Admin',
-    generatedAt: '2026-12-09T13:40:00+05:30',
-    forwardedBy: '',
-    forwardedAt: '',
-    status: 'Generated',
-    filters: { dateFrom: '2026-12-01', dateTo: '2026-12-09', evaluator: 'Elena Rostova', period: 'Monthly' },
-    rows: [
-      { Evaluator: 'Elena Rostova', 'Employee ID': 'EMP-TE-104', Assigned: 5, Completed: 3, Pending: 2, Rejected: 1, 'Avg Rating': '4.2' },
-    ],
-  },
-];
-
 const STAT_LABELS: Array<{ key: keyof DashboardData['statistics']; label: string }> = [
   { key: 'totalEvaluators', label: 'Total Evaluators' },
   { key: 'totalCandidatesEvaluated', label: 'Candidates Evaluated' },
@@ -254,11 +157,11 @@ export const AdminReportsDashboard: React.FC = () => {
       const reports = Array.isArray(response.reports)
         ? (response.reports as unknown as ForwardableReport[])
         : [];
-      setForwardableReports(reports.length > 0 ? reports : DUMMY_FORWARDABLE_REPORTS);
+      setForwardableReports(reports);
       setError('');
-    } catch {
-      setForwardableReports(DUMMY_FORWARDABLE_REPORTS);
-      setError('');
+    } catch (err) {
+      setForwardableReports([]);
+      setError(err instanceof Error ? err.message : 'Unable to load report history.');
     }
   }, []);
 
@@ -401,18 +304,6 @@ export const AdminReportsDashboard: React.FC = () => {
 
   const handleForward = async (report: ForwardableReport) => {
     if (!window.confirm(`Forward "${report.title}" to the Recruiter?`)) return;
-    if (report.id.startsWith('DEMO-FWD-')) {
-      const forwardedAt = new Date().toISOString();
-      const forwardedBy = 'Technical Evaluator Admin';
-      const markForwarded = (item: ForwardableReport): ForwardableReport =>
-        item.id === report.id
-          ? { ...item, status: 'Forwarded to Recruiter', forwardedBy, forwardedAt }
-          : item;
-      setForwardableReports((prev) => prev.map(markForwarded));
-      setSelectedReport((prev) => (prev ? markForwarded(prev) : prev));
-      showToast('Report forwarded to the Recruiter.', 'success');
-      return;
-    }
     try {
       await reportApi.forwardGenerated(report.id);
       await loadReports();

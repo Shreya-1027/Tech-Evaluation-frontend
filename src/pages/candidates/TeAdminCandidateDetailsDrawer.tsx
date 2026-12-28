@@ -99,28 +99,6 @@ function buildGeneratedResumePdf(candidate: CandidateDto, resumeText: string): L
   };
 }
 
-function fallbackResumeText(candidate: CandidateDto): string {
-  const skills = (candidate.primarySkills || []).join(', ') || 'Relevant technical skills';
-  return [
-    candidate.name,
-    candidate.appliedPosition ? `Target Role: ${candidate.appliedPosition}` : '',
-    candidate.clientName ? `Client Engagement: ${candidate.clientName}` : '',
-    candidate.email ? `Email: ${candidate.email}` : '',
-    candidate.phone ? `Phone: ${candidate.phone}` : '',
-    '',
-    'Professional Summary',
-    `${candidate.name} is a technical candidate under evaluation for ${candidate.appliedPosition || 'the open role'}.`,
-    '',
-    'Core Skills',
-    skills,
-    '',
-    'Experience Highlights',
-    `• Hands-on delivery aligned to ${candidate.appliedPosition || 'the role requirements'}.`,
-    '• Strong collaboration with recruiting and evaluation stakeholders.',
-    '• Ready for structured technical assessment and discussion.',
-  ].filter(Boolean).join('\n');
-}
-
 async function loadResumeDocument(candidate: CandidateDto): Promise<LoadedDocument | null> {
   const inlineText = candidate.resumeText?.trim() || '';
 
@@ -174,8 +152,8 @@ async function loadResumeDocument(candidate: CandidateDto): Promise<LoadedDocume
         };
       }
     }
-  } catch {
-    // Fall through to generated preview.
+  } catch (error) {
+    throw error instanceof Error ? error : new Error('Unable to load resume.');
   }
 
   if (candidate.resumeUrl) {
@@ -189,30 +167,7 @@ async function loadResumeDocument(candidate: CandidateDto): Promise<LoadedDocume
     };
   }
 
-  return buildGeneratedResumePdf(candidate, fallbackResumeText(candidate));
-}
-
-function fallbackJobDescription(candidate: CandidateDto): string {
-  const skills = [...(candidate.primarySkills || []), ...(candidate.secondarySkills || [])];
-  return [
-    `Job Title: ${candidate.appliedPosition || 'Technical Role'}`,
-    `Client: ${candidate.clientName || '—'}`,
-    candidate.requiredExperienceYears ? `Experience: ${candidate.requiredExperienceYears}+ years` : '',
-    '',
-    'Role Overview',
-    `We are evaluating candidates for ${candidate.appliedPosition || 'this technical role'} supporting ${candidate.clientName || 'the client engagement'}.`,
-    '',
-    'Key Responsibilities',
-    '• Deliver high-quality technical solutions aligned to project goals.',
-    '• Collaborate with stakeholders across recruiting and engineering.',
-    '• Participate in design, implementation, and troubleshooting discussions.',
-    '',
-    'Required Skills',
-    skills.length ? skills.map((skill) => `• ${skill}`).join('\n') : '• Strong fundamentals in the target technology stack',
-    '',
-    'Evaluation Focus',
-    'Technical depth, problem-solving approach, communication, and role fit.',
-  ].filter(Boolean).join('\n');
+  return null;
 }
 
 async function loadJdDocument(candidate: CandidateDto): Promise<LoadedDocument | null> {
@@ -247,7 +202,8 @@ async function loadJdDocument(candidate: CandidateDto): Promise<LoadedDocument |
     // Fall through to text JD
   }
 
-  const jobDescription = candidate.jobDescription?.trim() || fallbackJobDescription(candidate);
+  const jobDescription = candidate.jobDescription?.trim() || '';
+  if (!jobDescription) return null;
   const pdfBytes = buildJobDescriptionPdfBytes({
     candidateName: candidate.name,
     appliedPosition: candidate.appliedPosition,

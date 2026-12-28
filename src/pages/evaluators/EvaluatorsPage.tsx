@@ -67,6 +67,7 @@ import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { useShiftMasterStore } from '../../services/shiftMasterStorage';
 import { useEmployeeTypeStore } from '../../services/employeeTypeStorage';
 import { exportRows } from '../../utils/exportData';
+import { isValidPassword, PASSWORD_POLICY_HINT, PASSWORD_POLICY_MESSAGE } from '../../utils/passwordPolicy';
 import { ShiftDayName, ShiftMasterRecord } from '../../types';
 
 const SHIFT_DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -163,8 +164,12 @@ export const EvaluatorsPage: React.FC = () => {
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [initialPassword, setInitialPassword] = useState('');
   const [employeeId, setEmployeeId] = useState('');
   const [contactNumber, setContactNumber] = useState('');
+  const [activateTarget, setActivateTarget] = useState<EvaluatorProfileDto | null>(null);
+  const [activatePassword, setActivatePassword] = useState('');
+  const [activating, setActivating] = useState(false);
 
   const [department, setDepartment] = useState('Backend Engineering');
   const [market, setMarket] = useState<MarketType>('Domestic');
@@ -373,6 +378,7 @@ export const EvaluatorsPage: React.FC = () => {
 
     setName(evaluator?.name ?? '');
     setEmail(evaluator?.email ?? '');
+    setInitialPassword('');
     setEmployeeId(evaluator?.employeeId ?? '');
     setContactNumber(evaluator?.contactNumber ?? '');
 
@@ -433,6 +439,10 @@ export const EvaluatorsPage: React.FC = () => {
 
     if (!name.trim() || !email.includes('@')) {
       showToast('Valid name and email are required', 'error');
+      return;
+    }
+    if (!editing && !isValidPassword(initialPassword.trim())) {
+      showToast(PASSWORD_POLICY_MESSAGE, 'error');
       return;
     }
     if (totalExp < 0 || relevantExp < 0 || relevantExp > totalExp) {
@@ -565,6 +575,7 @@ export const EvaluatorsPage: React.FC = () => {
       const createResult = await evaluatorsApi.create({
         ...profile,
         email: email.trim(),
+        initialPassword: initialPassword.trim(),
         employeeId: employeeId.trim() || undefined,
         market,
         employmentType,
@@ -598,7 +609,7 @@ export const EvaluatorsPage: React.FC = () => {
         await evaluatorsApi.reorderPreferences(createdId, persistedIds);
       }
 
-      showToast(`Added evaluator ${name.trim()}`, 'success');
+      showToast(`Added evaluator ${name.trim()}. The account can sign in with the initial password.`, 'success');
       setFormOpen(false);
       await loadEvaluators();
     } catch (err) {
@@ -1505,6 +1516,9 @@ export const EvaluatorsPage: React.FC = () => {
                           >
                             {(isMainAdmin ? r.team : r.department) || r.email}
                           </Typography>
+                          {r.accountPending && (
+                            <Chip size="small" label="Pending login" sx={{ mt: 0.5, height: 20, fontSize: '0.65rem' }} />
+                          )}
                         </TableCell>
                         <TableCell sx={bodyCellSx}>{renderEvaluatorSkills(r)}</TableCell>
                         <TableCell sx={bodyCellSx}>{renderShiftCell(r)}</TableCell>
@@ -1517,6 +1531,20 @@ export const EvaluatorsPage: React.FC = () => {
                               gap: isEvaluatorAdmin ? 0.75 : 0,
                             }}
                           >
+                            {isEvaluatorAdmin && r.accountPending && (
+                              <Tooltip title="Activate login" arrow>
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  onClick={() => {
+                                    setActivateTarget(r);
+                                    setActivatePassword('');
+                                  }}
+                                >
+                                  Activate
+                                </Button>
+                              </Tooltip>
+                            )}
                             <Tooltip title="Edit evaluator" arrow>
                               <IconButton
                                 size="small"
@@ -1815,6 +1843,17 @@ export const EvaluatorsPage: React.FC = () => {
                 }}
                 required
               />
+
+              {!editing && (
+                <TextField
+                  label="Initial Password"
+                  type="password"
+                  value={initialPassword}
+                  onChange={(e) => setInitialPassword(e.target.value)}
+                  helperText={`${PASSWORD_POLICY_HINT} The evaluator uses this password to sign in.`}
+                  required
+                />
+              )}
 
               <TextField
                 label="Contact Number"
@@ -2235,6 +2274,59 @@ export const EvaluatorsPage: React.FC = () => {
             </Button>
           </DialogActions>
         </form>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(activateTarget)}
+        onClose={() => !activating && setActivateTarget(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>Activate evaluator login</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ mb: 1.5 }}>
+            Set an initial password for {activateTarget?.name}. The evaluator can sign in after activation.
+          </Typography>
+          <TextField
+            label="Initial Password"
+            type="password"
+            value={activatePassword}
+            onChange={(e) => setActivatePassword(e.target.value)}
+            helperText={PASSWORD_POLICY_HINT}
+            fullWidth
+            required
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button disabled={activating} onClick={() => setActivateTarget(null)}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            disabled={activating}
+            onClick={() => {
+              if (!activateTarget) return;
+              if (!isValidPassword(activatePassword.trim())) {
+                showToast(PASSWORD_POLICY_MESSAGE, 'error');
+                return;
+              }
+              setActivating(true);
+              void evaluatorsApi
+                .activate(activateTarget.id, activatePassword.trim())
+                .then(async () => {
+                  showToast(`Activated login for ${activateTarget.name}`, 'success');
+                  setActivateTarget(null);
+                  await loadEvaluators();
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : 'Unable to activate evaluator login.', 'error');
+                })
+                .finally(() => setActivating(false));
+            }}
+          >
+            {activating ? 'Activating...' : 'Activate'}
+          </Button>
+        </DialogActions>
       </Dialog>
 
       {/* Evaluator Details Drawer */}

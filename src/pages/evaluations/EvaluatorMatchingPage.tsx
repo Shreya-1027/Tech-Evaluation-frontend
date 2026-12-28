@@ -61,7 +61,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
   const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const isTechEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const selfEvaluatorId = isTechEvaluatorAdmin
-    ? (authEvaluatorId || currentUser?.evaluatorId || (currentUser?.id === 'USR-03' ? 'EV-ADMIN' : null))
+    ? (authEvaluatorId || currentUser?.evaluatorId || null)
     : null;
   const { showToast } = useToast();
   const navigate = useNavigate();

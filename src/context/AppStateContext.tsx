@@ -53,7 +53,7 @@ import {
   SEED_WORKFLOW_CONFIG,
 } from '../mock-data/seedData';
 import { useAuth } from './AuthContext';
-import { rbacApi } from '../services/apiClient';
+import { adminApi, rbacApi } from '../services/apiClient';
 import { isEvaluationSheetComplete } from '../utils/evaluationSheet';
 
 interface AppStateContextValue {
@@ -271,7 +271,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [techEvaluationSheets, setTechEvaluationSheets] = useState<TechEvaluationSheetRecord[]>(saved.techEvaluationSheets ?? []);
   const [reports, setReports] = useState<ReportRecord[]>(saved.reports ?? SEED_REPORTS);
   const [billingRecords, setBillingRecords] = useState<BillingRecord[]>(saved.billingRecords ?? SEED_BILLING);
-  const [notifications, setNotifications] = useState<AppNotification[]>(saved.notifications ?? SEED_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(saved.auditLogs ?? SEED_AUDIT_LOGS);
 
   const actorName = currentUser?.name || 'System User';
@@ -305,6 +305,24 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       active = false;
     };
   }, [currentUser?.id, hasPermission, refreshRbacState]);
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setNotifications([]);
+      return;
+    }
+    let active = true;
+    void adminApi.getNotifications()
+      .then((res) => {
+        if (active) setNotifications(Array.isArray(res.notifications) ? res.notifications : []);
+      })
+      .catch(() => {
+        if (active) setNotifications([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id]);
 
   useEffect(() => {
     if (!currentUser?.id) return;
@@ -1781,10 +1799,18 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const markNotificationRead = useCallback((id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    void adminApi.markNotificationRead(id).catch(() => {
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: false } : n)));
+    });
   }, []);
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    void adminApi.markAllNotificationsRead().catch(() => {
+      void adminApi.getNotifications().then((res) => {
+        setNotifications(Array.isArray(res.notifications) ? res.notifications : []);
+      }).catch(() => setNotifications([]));
+    });
   }, []);
 
   const addUser = useCallback(async (payload: Omit<User, 'id' | 'lastActive'>) => {

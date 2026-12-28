@@ -35,7 +35,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ open, on
       const res = await adminApi.getNotifications();
       setApiNotifications(res.notifications);
     } catch {
-      // Keep the current notifications if the local update fails.
+      setApiNotifications([]);
     }
   }, [currentUser]);
 
@@ -47,12 +47,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ open, on
 
   const notifications = useMemo(() => {
     if (!currentUser) return [];
-    const scopedLocal = localNotifications.filter((n) => n.targetRoles.includes(currentUser.role));
-    const map = new Map<string, AppNotification>();
-    for (const n of [...scopedLocal, ...apiNotifications]) {
-      if (!map.has(n.id)) map.set(n.id, n);
-    }
-    return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const source = apiNotifications.length ? apiNotifications : localNotifications;
+    return source
+      .filter((n) => n.targetRoles.includes(currentUser.role))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [currentUser, localNotifications, apiNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -60,13 +58,26 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ open, on
   const handleMarkRead = async (id: string) => {
     markNotificationRead(id);
     setApiNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    await adminApi.markNotificationRead(id).catch(() => {});
+    try {
+      await adminApi.markNotificationRead(id);
+    } catch {
+      setApiNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: false } : n)));
+    }
   };
 
   const handleMarkAllRead = async () => {
     markAllNotificationsRead();
     setApiNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    await adminApi.markAllNotificationsRead().catch(() => {});
+    try {
+      await adminApi.markAllNotificationsRead();
+    } catch {
+      try {
+        const res = await adminApi.getNotifications();
+        setApiNotifications(Array.isArray(res.notifications) ? res.notifications : []);
+      } catch {
+        setApiNotifications([]);
+      }
+    }
   };
 
   return (

@@ -637,6 +637,7 @@ export interface EvaluatorProfileDto {
   createdAt?: string;
   userId: string;
   active: boolean;
+  accountPending?: boolean;
   employeeId: string;
   name: string;
   email: string;
@@ -1036,6 +1037,7 @@ export interface TranscriptBundleDto {
     editedAt: string;
   }>;
   questions: TranscriptQuestionDto[];
+  recordings?: Array<{ id: string; durationSeconds?: number; type?: string; mimeType?: string; url?: string }>;
 }
 
 export interface CalendarEventDto {

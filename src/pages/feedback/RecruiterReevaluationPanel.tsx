@@ -21,7 +21,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { ClientName } from '../../components/ClientName';
 import { useToast } from '../../context/ToastContext';
 import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
-import { feedbackApi } from '../../services/apiClient';
+import { API_CONFIG, feedbackApi } from '../../services/apiClient';
 import { formatDateTime } from '../../utils/formatters';
 import { useNavigate } from 'react-router-dom';
 
@@ -76,7 +76,7 @@ export const RecruiterReevaluationPanel: React.FC = () => {
     const actualRows = rows.filter((row) =>
       ['Rejected', 'Reviewed', 'Pending Recruiter Approval', 'Accepted', 'Re-interview Rejected'].includes(String(row.status || ''))
     );
-    if (actualRows.length || !import.meta.env.DEV || !requestLoadComplete) return applyScheduledStatus(actualRows);
+    if (actualRows.length || !API_CONFIG.mock || !import.meta.env.DEV || !requestLoadComplete) return applyScheduledStatus(actualRows);
     return applyScheduledStatus(demoRows);
   }, [demoRows, requestLoadComplete, rows]);
 

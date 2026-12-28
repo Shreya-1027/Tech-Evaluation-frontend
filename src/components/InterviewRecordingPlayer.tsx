@@ -76,9 +76,19 @@ export const InterviewRecordingPlayer: React.FC<InterviewRecordingPlayerProps> =
           setTranscript(null);
           return;
         }
-        const media = interview as (typeof interview & { recordingUrl?: string; videoUrl?: string; audioUrl?: string }) | undefined;
-        setRecordingUrl(String(media?.recordingUrl || media?.videoUrl || media?.audioUrl || ''));
         const nextTranscript = transcriptResult.transcript;
+        const recording = nextTranscript?.recordings?.[0];
+        if (recording?.id) {
+          void transcriptsApi.downloadRecording(interviewId, recording.id)
+            .then((blob) => {
+              if (!cancelled) setRecordingUrl(URL.createObjectURL(blob));
+            })
+            .catch(() => {
+              if (!cancelled) setRecordingUrl('');
+            });
+        } else {
+          setRecordingUrl('');
+        }
         if (nextTranscript && String(nextTranscript.candidate_id || candidateId) !== candidateId) {
           setError('The recording does not belong to this candidate and interview.');
           setTranscript(null);

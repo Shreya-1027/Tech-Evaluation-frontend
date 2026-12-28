@@ -61,7 +61,7 @@ import { getCandidateJobDescription, saveCandidateJobDescription } from './candi
 import { TeAdminCandidateDetailsDrawer } from './TeAdminCandidateDetailsDrawer';
 import { TeAdminEvaluatorSwitchDialog } from '../../components/TeAdminEvaluatorSwitchDialog';
 import { buildJobDescriptionPdfBytes } from '../../utils/pdfExport';
-import { normalizeWorkArrangement } from '../../utils/jobDescriptionExtraction';
+import { extractJobDetails, normalizeWorkArrangement } from '../../utils/jobDescriptionExtraction';
 import { CANDIDATE_TIMEZONES, extractResumeDetails } from '../../utils/resumeExtraction';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -73,131 +73,6 @@ type CandidateRecState = {
 };
 
 const TE_ADMIN_ASSIGNABLE_STATUSES = ['Evaluation Requested', 'Pending Assignment', 'Draft'] as const;
-const MIN_SUGGESTED_EVALUATORS = 5;
-
-/** Hardcoded fallback suggestions so the Evaluator column never renders empty when unassigned. */
-const FALLBACK_SUGGESTED_EVALUATORS: EvaluatorRecommendationDto[] = [
-  {
-    evaluatorId: 'EV-01',
-    evaluatorName: 'Siddharth Verma',
-    employeeId: 'EV-01',
-    department: 'Backend Engineering',
-    timezone: 'Asia/Kolkata',
-    availabilityStatus: 'Available',
-    overallExperienceYears: 11,
-    totalScore: 92,
-    skillMatchScore: 90,
-    experienceScore: 95,
-    preferenceScore: 88,
-    availabilityScore: 90,
-    matchedSkills: [{ skillName: 'Java', isPrimary: true, evaluatorExperienceYears: 11, expertiseLevel: 'Expert', preferenceRank: 1 }],
-    missingSkills: [],
-    nextAvailableSlot: null,
-    reason: 'Suggested evaluator option',
-    isEligible: true,
-    disqualifierReason: null,
-  },
-  {
-    evaluatorId: 'EV-02',
-    evaluatorName: 'Priya Subramanian',
-    employeeId: 'EV-02',
-    department: 'Frontend & Design Systems',
-    timezone: 'Asia/Kolkata',
-    availabilityStatus: 'Available',
-    overallExperienceYears: 9,
-    totalScore: 88,
-    skillMatchScore: 86,
-    experienceScore: 90,
-    preferenceScore: 85,
-    availabilityScore: 88,
-    matchedSkills: [{ skillName: 'React', isPrimary: true, evaluatorExperienceYears: 9, expertiseLevel: 'Expert', preferenceRank: 1 }],
-    missingSkills: [],
-    nextAvailableSlot: null,
-    reason: 'Suggested evaluator option',
-    isEligible: true,
-    disqualifierReason: null,
-  },
-  {
-    evaluatorId: 'EV-04',
-    evaluatorName: 'Elena Rostova',
-    employeeId: 'EV-04',
-    department: 'Backend Engineering',
-    timezone: 'America/New_York',
-    availabilityStatus: 'Available',
-    overallExperienceYears: 10,
-    totalScore: 84,
-    skillMatchScore: 82,
-    experienceScore: 88,
-    preferenceScore: 80,
-    availabilityScore: 85,
-    matchedSkills: [{ skillName: 'Python', isPrimary: true, evaluatorExperienceYears: 10, expertiseLevel: 'Expert', preferenceRank: 1 }],
-    missingSkills: [],
-    nextAvailableSlot: null,
-    reason: 'Suggested evaluator option',
-    isEligible: true,
-    disqualifierReason: null,
-  },
-  {
-    evaluatorId: 'EV-03',
-    evaluatorName: 'Marcus Vance',
-    employeeId: 'EV-03',
-    department: 'Cloud Infrastructure',
-    timezone: 'America/Los_Angeles',
-    availabilityStatus: 'Available',
-    overallExperienceYears: 13,
-    totalScore: 81,
-    skillMatchScore: 80,
-    experienceScore: 92,
-    preferenceScore: 78,
-    availabilityScore: 82,
-    matchedSkills: [{ skillName: 'Kubernetes', isPrimary: true, evaluatorExperienceYears: 13, expertiseLevel: 'Expert', preferenceRank: 1 }],
-    missingSkills: [],
-    nextAvailableSlot: null,
-    reason: 'Suggested evaluator option',
-    isEligible: true,
-    disqualifierReason: null,
-  },
-  {
-    evaluatorId: 'EV-06',
-    evaluatorName: 'Nikhil Chatterjee',
-    employeeId: 'EV-06',
-    department: 'Data & Analytics',
-    timezone: 'Asia/Kolkata',
-    availabilityStatus: 'Available',
-    overallExperienceYears: 8,
-    totalScore: 79,
-    skillMatchScore: 78,
-    experienceScore: 80,
-    preferenceScore: 76,
-    availabilityScore: 80,
-    matchedSkills: [{ skillName: 'Python', isPrimary: true, evaluatorExperienceYears: 8, expertiseLevel: 'Advanced', preferenceRank: 1 }],
-    missingSkills: [],
-    nextAvailableSlot: null,
-    reason: 'Suggested evaluator option',
-    isEligible: true,
-    disqualifierReason: null,
-  },
-  {
-    evaluatorId: 'EV-10',
-    evaluatorName: 'Gareth Pritchard',
-    employeeId: 'EV-10',
-    department: 'Backend Engineering',
-    timezone: 'Europe/London',
-    availabilityStatus: 'Available',
-    overallExperienceYears: 11,
-    totalScore: 77,
-    skillMatchScore: 76,
-    experienceScore: 85,
-    preferenceScore: 74,
-    availabilityScore: 78,
-    matchedSkills: [{ skillName: 'Go', isPrimary: true, evaluatorExperienceYears: 11, expertiseLevel: 'Expert', preferenceRank: 1 }],
-    missingSkills: [],
-    nextAvailableSlot: null,
-    reason: 'Suggested evaluator option',
-    isEligible: true,
-    disqualifierReason: null,
-  },
-];
 
 function evaluatorToSuggestedOption(
   evaluator: EvaluatorProfileDto,
@@ -233,11 +108,11 @@ function evaluatorToSuggestedOption(
   };
 }
 
-/** Keep matching results, then pad from the evaluator pool so the select always has ≥5 suggestions. */
+/** Keep matching results, then pad from the live evaluator pool when needed. */
 function ensureSuggestedEvaluatorOptions(
   recommendations: EvaluatorRecommendationDto[],
   evaluators: EvaluatorProfileDto[],
-  minCount = MIN_SUGGESTED_EVALUATORS
+  minCount = 5
 ): EvaluatorRecommendationDto[] {
   const seen = new Set(recommendations.map((row) => row.evaluatorId));
   const padded = [...recommendations];
@@ -255,13 +130,6 @@ function ensureSuggestedEvaluatorOptions(
     if (seen.has(evaluator.id)) continue;
     seen.add(evaluator.id);
     padded.push(evaluatorToSuggestedOption(evaluator, Math.max(35, 70 - padded.length * 4)));
-  }
-
-  for (const fallback of FALLBACK_SUGGESTED_EVALUATORS) {
-    if (padded.length >= minCount) break;
-    if (seen.has(fallback.evaluatorId)) continue;
-    seen.add(fallback.evaluatorId);
-    padded.push(fallback);
   }
 
   return padded.slice(0, Math.max(minCount, Math.min(padded.length, 8)));
@@ -386,8 +254,7 @@ interface CandidatesPageNavigationState {
 
 type ExtractionState = 'idle' | 'processing' | 'success';
 
-const extractResumeForCandidate = async (file: File): Promise<ExtractedCandidateDetails> => {
-  let text = '';
+const extractDocumentText = async (file: File): Promise<string> => {
   if (/\.pdf$/i.test(file.name)) {
     const pdfjs = await import('pdfjs-dist');
     pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
@@ -398,12 +265,15 @@ const extractResumeForCandidate = async (file: File): Promise<ExtractedCandidate
       const content = await page.getTextContent();
       pages.push(content.items.map((item) => ('str' in item ? item.str : '')).join(' '));
     }
-    text = pages.join('\n');
-  } else {
-    const mammoth = await import('mammoth/mammoth.browser');
-    const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
-    text = result.value;
+    return pages.join('\n');
   }
+  const mammoth = await import('mammoth/mammoth.browser');
+  const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+  return result.value;
+};
+
+const extractResumeForCandidate = async (file: File): Promise<ExtractedCandidateDetails> => {
+  const text = await extractDocumentText(file);
   if (!text.trim()) throw new Error('No readable text was found in the resume.');
   const extracted = extractResumeDetails(text);
   return {
@@ -420,15 +290,26 @@ const extractResumeForCandidate = async (file: File): Promise<ExtractedCandidate
   };
 };
 
-const simulateJobDescriptionExtraction = async (_file: File): Promise<ExtractedJobDetails> => {
-  await new Promise((resolve) => window.setTimeout(resolve, 1100));
+const extractJobDescriptionForCandidate = async (file: File): Promise<ExtractedJobDetails> => {
+  const text = await extractDocumentText(file);
+  if (!text.trim()) throw new Error('No readable text was found in the job description.');
+  const details = extractJobDetails(text);
+  const compact = details.text;
+  const titleMatch = compact.match(/job\s*title\s*[:\-]\s*(.+?)(?=\s+(?:required\s*skills?|experience|location|client)\b|$)/i);
+  const skillsMatch = compact.match(/required\s*skills?\s*[:\-]\s*(.+?)(?=\s+(?:experience|location|job\s*title|client)\b|$)/i);
+  const locationMatch = compact.match(/(?:job\s*)?location\s*[:\-]\s*([^.]{2,80})/i);
+  const years = (details.experience || compact).match(/(\d+(?:\.\d+)?)/);
+  const skills = (skillsMatch?.[1] || details.requiredSkills)
+    .split(/[,;/]| and /i)
+    .map((skill) => skill.trim())
+    .filter(Boolean);
   return {
-    title: 'Senior Backend Engineer',
-    experienceYears: 5,
-    primarySkills: ['Java', 'Spring Boot', 'Microservices'],
-    secondarySkills: ['Kafka', 'PostgreSQL', 'Docker'],
-    location: 'Bengaluru, India',
-    description: 'We are seeking a Senior Backend Engineer with 5+ years of experience building scalable services using Java, Spring Boot, and microservice architectures. Experience with Kafka, PostgreSQL, and Docker is preferred. This role is based in Bengaluru.',
+    title: (titleMatch?.[1] || details.jobTitle).trim(),
+    experienceYears: years ? Number(years[1]) : undefined,
+    primarySkills: skills,
+    secondarySkills: [],
+    location: (locationMatch?.[1] || details.jobLocation || details.officeLocationName).trim(),
+    description: compact,
   };
 };
 
@@ -1491,7 +1372,7 @@ export const CandidatesPage: React.FC = () => {
     setJdExtractionState('processing');
 
     try {
-      const details = await simulateJobDescriptionExtraction(file);
+      const details = await extractJobDescriptionForCandidate(file);
       if (run !== jdExtractionRun.current) return;
 
       const preview = emptyJobDetails();
@@ -1520,7 +1401,7 @@ export const CandidatesPage: React.FC = () => {
     } catch (err) {
       if (run === jdExtractionRun.current) {
         setJdExtractionState('idle');
-        setJdError(err instanceof Error ? err.message : 'Unable to simulate JD extraction.');
+        setJdError(err instanceof Error ? err.message : 'Unable to extract job description details.');
       }
     }
   };
@@ -2094,7 +1975,7 @@ export const CandidatesPage: React.FC = () => {
                       {option.evaluatorName}
                       {option.evaluatorId === suggestedId
                         ? ' · Top match'
-                        : index < MIN_SUGGESTED_EVALUATORS
+                        : index < 5
                           ? ' · Suggested'
                           : ''}
                     </Typography>
@@ -3089,7 +2970,7 @@ export const CandidatesPage: React.FC = () => {
                   file={resumeFile}
                   error={resumeError}
                   extractionState={extractionState}
-                  successMessage={!isRecruiter ? "Resume details extracted (mock preview). Highlighted candidate fields were populated from the resume and can be edited." : undefined}
+                  successMessage={!isRecruiter ? "Resume details extracted. Highlighted candidate fields were populated from the resume and can be edited." : undefined}
                   onFileSelected={(file) => void populateFromResume(file)}
                   onRemove={removeResume}
                 />
@@ -3200,7 +3081,7 @@ export const CandidatesPage: React.FC = () => {
                     file={jdFile}
                     error={jdError}
                     extractionState={jdExtractionState}
-                    successMessage="JD requirements extracted (mock preview). These values remain separate from candidate information."
+                    successMessage="JD requirements extracted. These values remain separate from candidate information."
                     onFileSelected={(file) => void populateFromJobDescription(file)}
                     onRemove={removeJobDescription}
                   />

@@ -128,7 +128,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isTechEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const selfEvaluatorId = isTechEvaluatorAdmin
-    ? (evaluatorId || currentUser?.evaluatorId || (currentUser?.id === 'USR-03' ? 'EV-ADMIN' : null))
+    ? (evaluatorId || currentUser?.evaluatorId || null)
     : null;
 
   const [evaluators, setEvaluators] = useState<EvaluatorProfileDto[]>([]);

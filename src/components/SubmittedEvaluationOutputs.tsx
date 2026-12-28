@@ -32,7 +32,7 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import { ColumnDef, DataTable } from './DataTable';
 import { StatusBadge } from './StatusBadge';
-import { feedbackApi, interviewsApi } from '../services/apiClient';
+import { API_CONFIG, feedbackApi, interviewsApi } from '../services/apiClient';
 import { ClientName } from './ClientName';
 import { useToast } from '../context/ToastContext';
 import { useAppState } from '../context/AppStateContext';
@@ -149,13 +149,14 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
           .map((s): SharedTechSheet => {
             const reportStatus = String(s.reportStatus || s.status || 'Submitted');
             const visible = isRecruiterDocumentVisible(s);
-            const candidateId = String(s.candidate_id || s.candidateId || '');
-            const candidate = candidates.find((item) => item.id === candidateId);
+            const sheetCandidateId = String(s.candidate_id || s.candidateId || '');
+            const candidate = (candidates || []).find((item) => item.id === sheetCandidateId);
             return {
               id: String(s.id || s.evaluation_id || ''),
               evaluationId: String(s.evaluation_id || s.evaluationId || ''),
-              candidateId,
+              candidateId: sheetCandidateId,
               candidateName: String(s.candidate_name || s.candidateName || ''),
+              submissionSource: String(s.submissionSource || 'EVALUATOR'),
               candidateEmail: candidate?.email,
               candidatePhone: candidate?.phone,
               evaluatorId: String(s.evaluator_id || s.evaluatorId || ''),
@@ -164,8 +165,8 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
               market: (s.market as TechEvaluationSheetRecord['market']) || 'Domestic',
               clientName: String(s.client_name || s.clientName || ''),
               appliedPosition: String(s.applied_position || s.appliedPosition || ''),
-              skills: candidate?.skills?.length
-                ? candidate.skills
+              skills: Array.isArray(candidate?.skills) && candidate.skills.length
+                ? candidate.skills.map((skill) => String(skill))
                 : Array.isArray(s.skills)
                   ? (s.skills as string[])
                   : [],
@@ -197,7 +198,10 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
           });
         setSheets(mapped);
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        setSheets([]);
+        showToast(err instanceof Error ? err.message : 'Unable to load evaluation sheets.', 'error');
+      });
 
     const feedbackRequest = feedbackApi.list().catch(() => ({ feedback: [] }));
     const outcomesRequest = recruiterTabbedView
@@ -269,7 +273,10 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
           });
         setFeedbacks(Array.from(byInterviewId.values()));
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        setFeedbacks([]);
+        showToast(err instanceof Error ? err.message : 'Unable to load evaluation feedback.', 'error');
+      });
 
     feedbackApi
       .listRechecks()
@@ -302,7 +309,7 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
         });
         setCandidateDecisions(map);
       });
-  }, [candidates, recruiterTabbedView]);
+  }, [candidates, recruiterTabbedView, showToast]);
 
   useEffect(() => {
     reloadOutputs();
@@ -345,8 +352,12 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
     [feedbacks, candidateId, recruiterReadOnlyFilters, recruiterTabbedView, feedbackStatusFilter, dateFrom, dateTo]
   );
 
-  const recruiterSheets: SharedTechSheet[] = [...recruiterDemoSheets, ...scopedSheets];
-  const recruiterFeedback: SharedFeedbackItem[] = [...recruiterDemoFeedback, ...recruiterDemoStatusFeedback, ...scopedFeedbacks];
+  const recruiterSheets: SharedTechSheet[] = API_CONFIG.mock
+    ? [...recruiterDemoSheets, ...scopedSheets]
+    : scopedSheets;
+  const recruiterFeedback: SharedFeedbackItem[] = API_CONFIG.mock
+    ? [...recruiterDemoFeedback, ...recruiterDemoStatusFeedback, ...scopedFeedbacks]
+    : scopedFeedbacks;
 
   const [recruiterTab, setRecruiterTab] = useState(0);
   const [recruiterClientFilter, setRecruiterClientFilter] = useState('All');
@@ -369,17 +380,13 @@ export const SubmittedEvaluationOutputs: React.FC<SubmittedEvaluationOutputsProp
       ? 'Incomplete'
       : feedback.candidateDecision === 'Rejected' || feedback.status === 'Rejected'
         ? 'Rejected'
-        : null;
-    if (!feedbackStatus) return false;
+        : 'Approved';
     return (recruiterClientFilter === 'All' || feedback.clientName === recruiterClientFilter)
       && (recruiterFeedbackStatusFilter === 'All' || feedbackStatus === recruiterFeedbackStatusFilter)
       && (!recruiterDateFrom || !date || date >= recruiterDateFrom)
       && (!recruiterDateTo || !date || date <= recruiterDateTo);
   });
-  const recruiterFeedbackCount = recruiterFeedback.filter((feedback) =>
-    feedback.completionOutcome === 'Incomplete' || feedback.status === 'Incomplete'
-    || feedback.candidateDecision === 'Rejected' || feedback.status === 'Rejected'
-  ).length;
+  const recruiterFeedbackCount = recruiterFeedback.length;
   const recruiterClientOptions = Array.from(new Set((recruiterTab === 0 ? recruiterSheets : recruiterFeedback).map((record) => record.clientName)));
   const recruiterToolbarFilters = (
     <>

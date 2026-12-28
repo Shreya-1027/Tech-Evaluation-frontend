@@ -122,374 +122,6 @@ function interviewToCandidateDto(iv: InterviewDto): CandidateDto {
 
 const JOINABLE_STATUSES = new Set(['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress']);
 
-/** Demo upcoming evaluations for TE Admin My Evaluations. */
-function buildTeAdminUpcomingMocks(timezone: string): InterviewDto[] {
-  const day = (offsetDays: number, hour: number, minute = 0) => {
-    const d = new Date();
-    d.setDate(d.getDate() + offsetDays);
-    d.setHours(hour, minute, 0, 0);
-    return d.toISOString();
-  };
-  const base = (partial: Partial<InterviewDto> & Pick<InterviewDto, 'id' | 'candidateId' | 'candidateName'>): InterviewDto =>
-    ({
-      candidateEmail: '',
-      candidatePhone: '',
-      resumeName: 'resume.txt',
-      resumeUrl: null,
-      resumeText: '',
-      jobDescription: '',
-      department: 'Engineering',
-      market: 'Domestic',
-      evaluatorId: 'EV-ADMIN',
-      evaluatorName: 'Technical Evaluator Admin',
-      evaluatorEmployeeId: 'EMP-TE-ADMIN',
-      clientId: 'CL-01',
-      clientName: 'Infosys',
-      clientIndustry: 'IT Services',
-      appliedPosition: 'Software Engineer',
-      requiredSkills: ['Java', 'Spring Boot'],
-      requiredExperienceYears: 4,
-      durationMins: 60,
-      scheduledStart: null,
-      scheduledEnd: null,
-      bufferMins: 15,
-      bufferEnd: null,
-      timezone,
-      meetingPlatform: 'Microsoft Teams',
-      meetingLink: 'https://teams.microsoft.com/l/meetup-join/te-admin-demo',
-      recruiterInviteLink: 'https://teams.microsoft.com/l/meetup-join/te-admin-demo',
-      inviteSentBy: 'Ananya Sharma',
-      inviteForwardedBy: null,
-      inviteForwardedAt: null,
-      swapRequest: null,
-      meetingProviderStatus: null,
-      meetingErrorMessage: null,
-      meetingManualFallback: false,
-      status: 'Scheduled',
-      instructions: '',
-      notes: '',
-      cancellationReason: null,
-      priority: 'Standard',
-      workflowStepIndex: 4,
-      requestedAt: new Date().toISOString(),
-      startedAt: null,
-      completedAt: null,
-      completionOutcome: null,
-      candidateDecision: null,
-      incompleteReason: null,
-      transcriptId: null,
-      transcriptStatus: null,
-      ...partial,
-    }) as InterviewDto;
-
-  const seeds: Array<Partial<InterviewDto> & Pick<InterviewDto, 'id' | 'candidateId' | 'candidateName'>> = [
-    {
-      id: 'INT-ADMIN-UP-001',
-      candidateId: 'CND-ADMIN-UP-001',
-      candidateName: 'Riya Kapoor',
-      appliedPosition: 'Backend Microservices Lead',
-      requiredSkills: ['Java', 'Microservices', 'Kafka'],
-      clientName: 'JPMorgan Chase (JPMC)',
-      clientId: 'CL-02',
-      inviteSentBy: 'Ananya Sharma',
-      scheduledStart: day(0, 10, 30),
-      scheduledEnd: day(0, 11, 30),
-      status: 'Scheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-002',
-      candidateId: 'CND-ADMIN-UP-002',
-      candidateName: 'Arjun Desai',
-      appliedPosition: 'Senior React Engineer',
-      requiredSkills: ['React.js', 'TypeScript', 'CSS'],
-      clientName: 'Solis Energy Grid',
-      clientId: 'CL-05',
-      inviteSentBy: 'Meera Nair',
-      scheduledStart: day(0, 11, 30),
-      scheduledEnd: day(0, 12, 30),
-      status: 'Upcoming',
-    },
-    {
-      id: 'INT-ADMIN-UP-003',
-      candidateId: 'CND-ADMIN-UP-003',
-      candidateName: 'Neha Banerjee',
-      appliedPosition: 'Cloud Platform Engineer',
-      requiredSkills: ['AWS', 'Kubernetes', 'Terraform'],
-      clientName: 'Morgan Stanley',
-      clientId: 'CL-03',
-      market: 'US',
-      inviteSentBy: 'Ananya Sharma',
-      scheduledStart: day(0, 14, 0),
-      scheduledEnd: day(0, 15, 0),
-      status: 'Scheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-004',
-      candidateId: 'CND-ADMIN-UP-004',
-      candidateName: 'Kabir Mehta',
-      appliedPosition: 'Senior Cloud & Kubernetes Engineer',
-      requiredSkills: ['Kubernetes', 'Go', 'AWS'],
-      clientName: 'Morgan Stanley',
-      clientId: 'CL-03',
-      inviteSentBy: 'Meera Nair',
-      scheduledStart: day(0, 15, 30),
-      scheduledEnd: day(0, 16, 30),
-      status: 'In Progress',
-    },
-    {
-      id: 'INT-ADMIN-UP-005',
-      candidateId: 'CND-ADMIN-UP-005',
-      candidateName: 'Ishita Sengupta',
-      appliedPosition: 'FastAPI Engineer',
-      requiredSkills: ['Python', 'FastAPI', 'PostgreSQL'],
-      clientName: 'JPMorgan Chase (JPMC)',
-      clientId: 'CL-02',
-      inviteSentBy: 'Ananya Sharma',
-      scheduledStart: day(1, 9, 30),
-      scheduledEnd: day(1, 10, 30),
-      status: 'Scheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-006',
-      candidateId: 'CND-ADMIN-UP-006',
-      candidateName: 'Devansh Joshi',
-      appliedPosition: 'Frontend Engineer',
-      requiredSkills: ['React', 'JavaScript', 'Redux'],
-      clientName: 'Solis Energy Grid',
-      clientId: 'CL-05',
-      inviteSentBy: 'Meera Nair',
-      scheduledStart: day(1, 10, 0),
-      scheduledEnd: day(1, 11, 0),
-      status: 'Evaluation Requested',
-    },
-    {
-      id: 'INT-ADMIN-UP-007',
-      candidateId: 'CND-ADMIN-UP-007',
-      candidateName: 'Maya Srinivasan',
-      appliedPosition: 'Senior React Engineer',
-      requiredSkills: ['React', 'Node.js', 'GraphQL'],
-      clientName: 'Solis Energy Grid',
-      clientId: 'CL-05',
-      inviteSentBy: 'Ananya Sharma',
-      scheduledStart: day(1, 11, 0),
-      scheduledEnd: day(1, 11, 45),
-      durationMins: 45,
-      status: 'Scheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-008',
-      candidateId: 'CND-ADMIN-UP-008',
-      candidateName: 'Liam Henderson',
-      appliedPosition: 'ML Platform Engineer',
-      requiredSkills: ['Python', 'MLOps', 'Spark'],
-      clientName: 'Veridian Financial',
-      clientId: 'CL-04',
-      market: 'UK',
-      inviteSentBy: 'Meera Nair',
-      scheduledStart: day(1, 12, 0),
-      scheduledEnd: day(1, 13, 0),
-      status: 'Pending Assignment',
-      meetingLink: null,
-      recruiterInviteLink: null,
-    },
-    {
-      id: 'INT-ADMIN-UP-009',
-      candidateId: 'CND-ADMIN-UP-009',
-      candidateName: 'Anjali Krishnan',
-      appliedPosition: 'Cloud Engineer',
-      requiredSkills: ['Azure', 'Terraform', 'Docker'],
-      clientName: 'Morgan Stanley',
-      clientId: 'CL-03',
-      inviteSentBy: 'Ananya Sharma',
-      scheduledStart: day(1, 14, 0),
-      scheduledEnd: day(1, 15, 0),
-      status: 'Scheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-010',
-      candidateId: 'CND-ADMIN-UP-010',
-      candidateName: 'Rohan Malhotra',
-      appliedPosition: 'Staff Python Backend Engineer',
-      requiredSkills: ['Python', 'Django', 'Redis'],
-      clientName: 'Infosys',
-      clientId: 'CL-01',
-      inviteSentBy: 'Meera Nair',
-      scheduledStart: day(1, 15, 0),
-      scheduledEnd: day(1, 16, 0),
-      status: 'Rescheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-011',
-      candidateId: 'CND-ADMIN-UP-011',
-      candidateName: 'Sophia Alvarez',
-      appliedPosition: 'Lead React & Node.js Engineer',
-      requiredSkills: ['React', 'Node.js', 'TypeScript'],
-      clientName: 'JPMorgan Chase (JPMC)',
-      clientId: 'CL-02',
-      inviteSentBy: 'Ananya Sharma',
-      scheduledStart: day(2, 9, 0),
-      scheduledEnd: day(2, 10, 0),
-      status: 'Scheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-012',
-      candidateId: 'CND-ADMIN-UP-012',
-      candidateName: 'Aarav Kulkarni',
-      appliedPosition: 'Java Microservices Engineer',
-      requiredSkills: ['Java', 'Spring Boot', 'Kafka'],
-      clientName: 'Infosys',
-      clientId: 'CL-01',
-      inviteSentBy: 'Meera Nair',
-      scheduledStart: day(2, 10, 0),
-      scheduledEnd: day(2, 11, 0),
-      status: 'Upcoming',
-    },
-    {
-      id: 'INT-ADMIN-UP-013',
-      candidateId: 'CND-ADMIN-UP-013',
-      candidateName: 'Priya Natarajan',
-      appliedPosition: 'Data Platform Engineer',
-      requiredSkills: ['Spark', 'Airflow', 'SQL'],
-      clientName: 'Veridian Financial',
-      clientId: 'CL-04',
-      inviteSentBy: 'Ananya Sharma',
-      scheduledStart: day(2, 11, 30),
-      scheduledEnd: day(2, 12, 30),
-      status: 'Scheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-014',
-      candidateId: 'CND-ADMIN-UP-014',
-      candidateName: 'Omar Farooq',
-      appliedPosition: 'Security Engineer',
-      requiredSkills: ['AppSec', 'OWASP', 'Go'],
-      clientName: 'Morgan Stanley',
-      clientId: 'CL-03',
-      inviteSentBy: 'Meera Nair',
-      scheduledStart: day(2, 13, 0),
-      scheduledEnd: day(2, 14, 0),
-      status: 'Assigned',
-      meetingLink: null,
-      recruiterInviteLink: null,
-    },
-    {
-      id: 'INT-ADMIN-UP-015',
-      candidateId: 'CND-ADMIN-UP-015',
-      candidateName: 'Elena Petrova',
-      appliedPosition: 'Staff Frontend Engineer',
-      requiredSkills: ['React', 'Design Systems', 'A11y'],
-      clientName: 'Veridian Financial',
-      clientId: 'CL-04',
-      inviteSentBy: 'Ananya Sharma',
-      scheduledStart: day(2, 15, 0),
-      scheduledEnd: day(2, 16, 0),
-      status: 'Scheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-016',
-      candidateId: 'CND-ADMIN-UP-016',
-      candidateName: 'Vikramaditya Rao',
-      appliedPosition: 'Senior Django & AWS Platform Engineer',
-      requiredSkills: ['Django', 'AWS', 'Celery'],
-      clientName: 'Infosys',
-      clientId: 'CL-01',
-      inviteSentBy: 'Meera Nair',
-      scheduledStart: day(3, 9, 30),
-      scheduledEnd: day(3, 10, 30),
-      status: 'Scheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-017',
-      candidateId: 'CND-ADMIN-UP-017',
-      candidateName: 'Chloe Mercer',
-      appliedPosition: 'Principal Cloud Architect',
-      requiredSkills: ['AWS', 'Architecture', 'Kubernetes'],
-      clientName: 'Morgan Stanley',
-      clientId: 'CL-03',
-      market: 'US',
-      inviteSentBy: 'Ananya Sharma',
-      scheduledStart: day(3, 11, 0),
-      scheduledEnd: day(3, 12, 0),
-      status: 'Evaluation Requested',
-    },
-    {
-      id: 'INT-ADMIN-UP-018',
-      candidateId: 'CND-ADMIN-UP-018',
-      candidateName: 'Harsh Patel',
-      appliedPosition: 'Mobile Engineer (React Native)',
-      requiredSkills: ['React Native', 'TypeScript', 'iOS'],
-      clientName: 'Solis Energy Grid',
-      clientId: 'CL-05',
-      inviteSentBy: 'Meera Nair',
-      scheduledStart: day(3, 14, 0),
-      scheduledEnd: day(3, 15, 0),
-      status: 'Upcoming',
-    },
-    {
-      id: 'INT-ADMIN-UP-019',
-      candidateId: 'CND-ADMIN-UP-019',
-      candidateName: 'Sana Qureshi',
-      appliedPosition: 'QA Automation Lead',
-      requiredSkills: ['Playwright', 'Cypress', 'CI/CD'],
-      clientName: 'JPMorgan Chase (JPMC)',
-      clientId: 'CL-02',
-      inviteSentBy: 'Ananya Sharma',
-      scheduledStart: day(3, 16, 0),
-      scheduledEnd: day(3, 17, 0),
-      status: 'Scheduled',
-    },
-    {
-      id: 'INT-ADMIN-UP-020',
-      candidateId: 'CND-ADMIN-UP-020',
-      candidateName: 'Daniel Park',
-      appliedPosition: 'Staff Platform Engineer',
-      requiredSkills: ['Go', 'Kubernetes', 'Observability'],
-      clientName: 'Veridian Financial',
-      clientId: 'CL-04',
-      inviteSentBy: 'Meera Nair',
-      scheduledStart: day(4, 10, 0),
-      scheduledEnd: day(4, 11, 0),
-      status: 'Pending Assignment',
-      meetingLink: null,
-      recruiterInviteLink: null,
-    },
-  ];
-
-  return seeds.map((seed) => base(seed));
-}
-
-function mergeTeAdminUpcomingMocks(list: InterviewDto[], timezone: string): InterviewDto[] {
-  const mocks = buildTeAdminUpcomingMocks(timezone);
-  const mockById = new Map(mocks.map((item) => [item.id, item]));
-  // Completing a demo upcoming row can persist only the outcome fields. Restore the
-  // candidate details so the interview stays readable after it moves to Completed.
-  const restored = list.map((item) => {
-    const mock = mockById.get(item.id);
-    if (!mock) return item;
-    return {
-      ...mock,
-      ...item,
-      candidateId: item.candidateId || mock.candidateId,
-      candidateName: item.candidateName || mock.candidateName,
-      appliedPosition: item.appliedPosition || mock.appliedPosition,
-      clientId: item.clientId || mock.clientId,
-      clientName: item.clientName || mock.clientName,
-      requiredSkills: item.requiredSkills?.length ? item.requiredSkills : mock.requiredSkills,
-      scheduledStart: item.scheduledStart || mock.scheduledStart,
-      scheduledEnd: item.scheduledEnd || mock.scheduledEnd,
-      timezone: item.timezone || mock.timezone,
-      meetingLink: item.meetingLink || mock.meetingLink,
-      recruiterInviteLink: item.recruiterInviteLink || mock.recruiterInviteLink,
-      inviteSentBy: item.inviteSentBy || mock.inviteSentBy,
-      evaluatorId: item.evaluatorId || mock.evaluatorId,
-      evaluatorName: item.evaluatorName || mock.evaluatorName,
-    };
-  });
-  const existingIds = new Set(restored.map((item) => item.id));
-  return [...mocks.filter((item) => !existingIds.has(item.id)), ...restored];
-}
-
-/** Demo upcoming rows live only in this view until they are completed. Save the full interview first so completion keeps the candidate details. */
 function persistTeAdminInterview(interview: InterviewDto): void {
   const snapshot = getAccountSnapshot<{ interviews?: InterviewDto[] }>('/interviews');
   if (!snapshot || !Array.isArray(snapshot.interviews)) return;
@@ -665,14 +297,17 @@ async function enrichAdminSubmissionStatuses(list: InterviewDto[]): Promise<Inte
           isSubmittedFeedback(row)
       );
 
-      let adminEvaluationStatus: InterviewDto['adminEvaluationStatus'] = 'Pending';
+      let adminEvaluationStatus: InterviewDto['adminEvaluationStatus'] =
+        interview.adminEvaluationStatus === 'Submitted' || interview.adminEvaluationStatus === 'Draft'
+          ? interview.adminEvaluationStatus
+          : 'Pending';
       if (adminSheet) {
         adminEvaluationStatus =
-          String(adminSheet.status) === 'Submitted'
+          String(adminSheet.status) === 'Submitted' || String(adminSheet.status) === 'Approved'
             ? 'Submitted'
             : String(adminSheet.status) === 'Draft'
               ? 'Draft'
-              : 'Pending';
+              : adminEvaluationStatus;
       }
 
       const remarksFromRecord = String(
@@ -846,9 +481,8 @@ export const TeAdminInterviewsView: React.FC = () => {
     try {
       const interviewRes = await interviewsApi.list();
       const enriched = await enrichAdminSubmissionStatuses(interviewRes.interviews || []);
-      const withUpcoming = mergeTeAdminUpcomingMocks(enriched, timezone);
-      setInterviews(withUpcoming);
-      syncBackendInterviews(withUpcoming);
+      setInterviews(enriched);
+      syncBackendInterviews(enriched);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load evaluations', 'error');
     }
@@ -868,7 +502,7 @@ export const TeAdminInterviewsView: React.FC = () => {
   const filteredBase = useMemo(() => {
     return interviews.filter((interview) => {
       if (interview.status === 'Cancelled') return false;
-      if (interview.reevaluation && String(interview.evaluatorId || '') !== 'EV-ADMIN') return false;
+      if (currentUser?.evaluatorId && String(interview.evaluatorId || '') !== currentUser.evaluatorId) return false;
       if (appliedFromDate || appliedToDate) {
         const dateKey = getLocalDateKey(interview.scheduledStart || interview.requestedAt, interview.timezone || timezone);
         if (!dateKey) return false;
@@ -877,7 +511,7 @@ export const TeAdminInterviewsView: React.FC = () => {
       }
       return true;
     });
-  }, [interviews, appliedFromDate, appliedToDate, timezone]);
+  }, [interviews, appliedFromDate, appliedToDate, timezone, currentUser?.evaluatorId]);
 
   const upcoming = useMemo(() => {
     const now = Date.now();
@@ -1131,8 +765,9 @@ export const TeAdminInterviewsView: React.FC = () => {
           ...(options.notes ? { notes: options.notes } : {}),
         });
         saved = res?.interview || null;
-      } catch {
-        // Local-first: still move the interview so the UI never blanks if the mock/API response is sparse.
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to save the evaluation outcome.', 'error');
+        return;
       } finally {
         setBusy(false);
       }
@@ -1192,21 +827,8 @@ export const TeAdminInterviewsView: React.FC = () => {
       setCompletionFilter('completed');
       void loadInterviews();
       showToast('Rejection remarks submitted to the Recruiter.', 'success');
-    } catch {
-      const updated = mergeCompletedInterview(interview, null, {
-        candidateDecision: 'Rejected',
-        rejectionRemarks: remarks,
-        rejectionRemarksSubmittedAt: new Date().toISOString(),
-        rejectionRemarksSubmittedBy: currentUser?.name || null,
-        status: 'Completed',
-        completionOutcome: 'Completed Successfully',
-      });
-      setInterviews((prev) => prev.map((item) => (item.id === interview.id ? updated : item)));
-      syncBackendInterviews([updated]);
-      resetCompleteDialog();
-      setActiveTab('completed');
-      setCompletionFilter('completed');
-      showToast('Rejection remarks submitted to the Recruiter.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to submit rejection remarks.', 'error');
     } finally {
       setBusy(false);
     }
