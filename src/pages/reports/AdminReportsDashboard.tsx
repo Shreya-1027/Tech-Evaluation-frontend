@@ -35,14 +35,13 @@ import * as XLSX from 'xlsx';
 
 type ReportType = 'operational' | 'evaluator-performance' | 'client-wise' | 'feedback';
 type DateRange = 'Today' | 'This Week' | 'This Month' | 'This Year' | 'Custom';
-type DashboardSection = 'overview' | 'performance' | 'workload' | 'reports' | 'forwarding';
+type DashboardSection = 'overview' | 'performance' | 'workload' | 'reports';
 
 const DASHBOARD_SECTIONS: Array<{ id: DashboardSection; label: string; description: string }> = [
   { id: 'overview', label: 'Overview', description: 'Key evaluation statistics' },
   { id: 'performance', label: 'Evaluator Performance', description: 'Evaluator-wise outcomes' },
   { id: 'workload', label: 'Evaluator Workload', description: 'Daily capacity, schedule, and assignment' },
   { id: 'reports', label: 'Reports & Analytics', description: 'Generate and export reports' },
-  { id: 'forwarding', label: 'Recruiter Forwarding', description: 'Review and forward reports' },
 ];
 
 interface DashboardData {
@@ -122,7 +121,6 @@ export const AdminReportsDashboard: React.FC = () => {
   const [generateOpen, setGenerateOpen] = useState(false);
   const [selectedReport, setSelectedReport] = useState<ForwardableReport | null>(null);
   const [selectedEvaluator, setSelectedEvaluator] = useState<DashboardData['evaluatorPerformance'][number] | null>(null);
-  const [historyTab, setHistoryTab] = useState<'all' | 'pending' | 'forwarded'>('all');
   const [error, setError] = useState('');
 
   const loadDashboard = useCallback(async () => {
@@ -205,19 +203,6 @@ export const AdminReportsDashboard: React.FC = () => {
       };
     },
     [dateFrom, dateTo, range, reportClient, reportEvaluator]
-  );
-
-  const filteredForwardableReports = useMemo(
-    () =>
-      forwardableReports.filter((report) => {
-        const generatedDate = report.generatedAt.slice(0, 10);
-        if (periodFilters.dateFrom && generatedDate < periodFilters.dateFrom) return false;
-        if (periodFilters.dateTo && generatedDate > periodFilters.dateTo) return false;
-        if (historyTab === 'pending') return report.status !== 'Forwarded to Recruiter';
-        if (historyTab === 'forwarded') return report.status === 'Forwarded to Recruiter';
-        return true;
-      }),
-    [forwardableReports, historyTab, periodFilters.dateFrom, periodFilters.dateTo]
   );
 
   const filteredReports = useMemo(
@@ -390,37 +375,6 @@ export const AdminReportsDashboard: React.FC = () => {
             Preview
           </Button>
           <ExportMenu onExport={(format) => downloadReport(row, format)} />
-        </Box>
-      ),
-    },
-  ];
-
-  const forwardingColumns: ColumnDef<ForwardableReport>[] = [
-    ...reportColumns.slice(0, 3),
-    {
-      id: 'status',
-      label: 'Forwarding Status',
-      render: (row) => (
-        <Box>
-          <StatusBadge status={row.status} />
-          {row.forwardedAt && (
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-              By {row.forwardedBy} · {formatDateTime(row.forwardedAt)}
-            </Typography>
-          )}
-        </Box>
-      ),
-    },
-    {
-      id: 'actions',
-      label: 'Actions',
-      align: 'right',
-      render: (row) => (
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.75 }} onClick={(event) => event.stopPropagation()}>
-          <Button size="small" variant="outlined" onClick={() => setSelectedReport(row)}>Preview</Button>
-          {row.status !== 'Forwarded to Recruiter' && (
-            <Button size="small" variant="contained" onClick={() => void handleForward(row)}>Forward to Recruiter</Button>
-          )}
         </Box>
       ),
     },
@@ -679,46 +633,6 @@ export const AdminReportsDashboard: React.FC = () => {
                   getRowId={(row) => row.id}
                   searchPlaceholder="Search report name or type..."
                   searchFilter={(row, query) => row.title.toLowerCase().includes(query) || REPORT_TYPE_LABELS[row.reportType].toLowerCase().includes(query)}
-                  defaultRowsPerPage={5}
-                />
-              </Box>
-            </Paper>
-          )}
-
-          {activeSection === 'forwarding' && (
-            <Paper sx={{ overflow: 'hidden' }}>
-              <Box sx={{ p: 2.25, borderBottom: '1px solid var(--color-border-subtle)' }}>
-                <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '-0.02em' }}>Recruiter Report Forwarding</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  Review persisted reports and explicitly forward approved data.
-                </Typography>
-              </Box>
-              <Tabs
-                value={historyTab}
-                onChange={(_, value) => setHistoryTab(value)}
-                sx={{
-                  px: 1.25,
-                  minHeight: 44,
-                  borderBottom: '1px solid var(--color-border-subtle)',
-                  '& .MuiTab-root': {
-                    minHeight: 44,
-                    textTransform: 'none',
-                    fontWeight: 700,
-                    fontSize: '0.875rem',
-                  },
-                }}
-              >
-                <Tab value="all" label="All" />
-                <Tab value="pending" label="Pending" />
-                <Tab value="forwarded" label="Forwarded" />
-              </Tabs>
-              <Box sx={{ p: 1 }}>
-                <DataTable
-                  rows={filteredForwardableReports}
-                  columns={forwardingColumns}
-                  getRowId={(row) => row.id}
-                  searchPlaceholder="Search forwarding report..."
-                  searchFilter={(row, query) => row.title.toLowerCase().includes(query) || row.generatedBy.toLowerCase().includes(query)}
                   defaultRowsPerPage={5}
                 />
               </Box>
