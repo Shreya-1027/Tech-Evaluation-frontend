@@ -104,6 +104,18 @@ const shiftTimingGroups = (shift: ShiftMasterRecord) => {
 const shiftTimingSummary = (shift: ShiftMasterRecord) => shiftTimingGroups(shift).map((group) => `${group.days} ${group.timing}`).join('; ');
 const shiftDaysSummary = (shift: ShiftMasterRecord) => compactDayList(shiftWorkingDays(shift));
 const shiftBreakSummary = (shift: ShiftMasterRecord) => shift.breaks.map((item) => `${item.name}: ${formatShiftTime(item.start)} – ${formatShiftTime(item.end)} (${item.days.map((day) => SHIFT_DAY_SHORT[day]).join(', ')})`).join('; ');
+const contactNumberError = (value: string): string => {
+  const phone = value.trim();
+  if (!phone) return '';
+  if (!/^\+?[0-9\s().-]+$/.test(phone)) {
+    return 'Use only digits, spaces, +, parentheses, or hyphens.';
+  }
+  const digitCount = phone.replace(/\D/g, '').length;
+  if (digitCount < 7 || digitCount > 15) {
+    return 'Enter a contact number with 7 to 15 digits.';
+  }
+  return '';
+};
 
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 const SKILL_CATEGORIES: SkillCategory[] = [
@@ -437,6 +449,12 @@ export const EvaluatorsPage: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    const phoneError = contactNumberError(contactNumber);
+    if (phoneError) {
+      showToast(phoneError, 'error');
+      return;
+    }
+
     if (!name.trim() || !email.includes('@')) {
       showToast('Valid name and email are required', 'error');
       return;
@@ -454,7 +472,9 @@ export const EvaluatorsPage: React.FC = () => {
       return;
     }
     const unchangedInactiveShift = Boolean(editing && editing.shiftId === shiftId && shiftMaster.some((shift) => shift.id === shiftId && !shift.active));
-    const shiftIsValid = shiftId === 'CUSTOM' || activeShifts.some((shift) => shift.id === shiftId) || unchangedInactiveShift || Boolean(editing?.shiftId === shiftId);
+    // TE Admin cannot change the assigned shift; it is displayed as Main Admin managed.
+    // Do not block unrelated profile edits when that assignment is only present in the API.
+    const shiftIsValid = isEvaluatorAdmin || shiftId === 'CUSTOM' || activeShifts.some((shift) => shift.id === shiftId) || unchangedInactiveShift || Boolean(editing?.shiftId === shiftId);
     if (!shiftIsValid) {
       showToast('Select an active Shift Master record', 'error');
       return;
@@ -1859,6 +1879,8 @@ export const EvaluatorsPage: React.FC = () => {
                 label="Contact Number"
                 value={contactNumber}
                 onChange={(e) => setContactNumber(e.target.value)}
+                error={Boolean(contactNumberError(contactNumber))}
+                helperText={contactNumberError(contactNumber)}
               />
             </Box>
 
