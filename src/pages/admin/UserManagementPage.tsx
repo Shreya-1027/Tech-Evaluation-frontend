@@ -40,7 +40,7 @@ import {
 } from '../../utils/markets';
 
 export const UserManagementPage: React.FC = () => {
-  const { users, teams, zones, auditLogs, addUser, updateUser } = useAppState();
+  const { users, roles, teams, zones, auditLogs, addUser, updateUser } = useAppState();
   const { showToast } = useToast();
 
   const navigate = useNavigate();
@@ -55,6 +55,7 @@ export const UserManagementPage: React.FC = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>(UserRole.RECRUITER);
   const [phone, setPhone] = useState('');
   const [userZone, setUserZone] = useState('');
@@ -76,6 +77,7 @@ export const UserManagementPage: React.FC = () => {
     setName('');
     setEmail('');
     setUsername('');
+    setPassword('');
     setRole(UserRole.RECRUITER);
     setPhone('+91 98000 12345');
     setAssignedTeams([]);
@@ -90,6 +92,7 @@ export const UserManagementPage: React.FC = () => {
     setName(u.name);
     setEmail(u.email);
     setUsername(u.username);
+    setPassword('');
     setRole(u.role);
     setPhone(u.phone);
     setAssignedTeams(u.assignedTeams);
@@ -102,6 +105,10 @@ export const UserManagementPage: React.FC = () => {
     e.preventDefault();
     if (!name.trim() || !email.includes('@')) {
       showToast('Enter valid name and corporate email', 'error');
+      return;
+    }
+    if (!editingUser && password.length < 14) {
+      showToast('Initial password must be at least 14 characters.', 'error');
       return;
     }
     const initials = name
@@ -129,6 +136,7 @@ export const UserManagementPage: React.FC = () => {
           name: name.trim(),
           email: email.trim(),
           username: username.trim() || email.split('@')[0],
+          password,
           role,
           active: true,
           avatarInitials: initials,
@@ -142,7 +150,7 @@ export const UserManagementPage: React.FC = () => {
           assignedTeams,
           assignedClients,
           assignedMarkets,
-          mfaEnabled: role === UserRole.MAIN_ADMIN || role === UserRole.FINANCE_AUDITOR,
+          mfaEnabled: false,
           permissions: [],
         });
         showToast(`Created user ${name}`, 'success');
@@ -300,7 +308,7 @@ export const UserManagementPage: React.FC = () => {
             sx={{ minWidth: 210 }}
           >
             <MenuItem value="All">All 5 Portal Roles</MenuItem>
-            {Object.values(UserRole).map((roleVal) => (
+            {[...new Set(roles.filter((item) => item.active).map((item) => item.portalRole))].map((roleVal) => (
               <MenuItem key={roleVal} value={roleVal}>{ROLE_LABELS[roleVal]}</MenuItem>
             ))}
           </TextField>
@@ -318,6 +326,17 @@ export const UserManagementPage: React.FC = () => {
               <TextField label="Full Name" value={name} onChange={(e) => setName(e.target.value)} required />
               <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
               <TextField label="Username" value={username} onChange={(e) => setUsername(e.target.value)} disabled={Boolean(editingUser)} />
+              {!editingUser && (
+                <TextField
+                  label="Initial password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  helperText="Use at least 14 characters. The backend stores only the Argon2 hash."
+                  inputProps={{ minLength: 14, maxLength: 1024 }}
+                  required
+                />
+              )}
               <TextField label="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
             </Box>
             <TextField

@@ -74,8 +74,15 @@ const InterviewWorkspaceRoute: React.FC = () => {
 };
 
 const CandidateProfileViewRoute: React.FC = () => {
-  const { isAuthenticated, currentUser, sessionExpired, hasPermission } = useAuth();
+  const { isAuthenticated, currentUser, sessionExpired, isInitializing, hasPermission } = useAuth();
 
+  if (isInitializing) {
+    return (
+      <Box sx={{ minHeight: '40vh', display: 'grid', placeItems: 'center' }} role="status" aria-label="Restoring session">
+        <CircularProgress size={28} />
+      </Box>
+    );
+  }
   if (sessionExpired) {
     return <Navigate to="/session-expired" replace />;
   }
