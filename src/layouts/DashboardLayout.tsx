@@ -100,14 +100,8 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
         { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
         { label: 'Evaluation', path: '/my-evaluations', icon: <VideoCameraFrontOutlinedIcon fontSize="small" /> },
         { label: 'Calendar', path: '/calendar', icon: <CalendarMonthOutlinedIcon fontSize="small" /> },
-        {
-          label: 'Evaluation History',
-          path: '/evaluation-history',
-          icon: <HistoryOutlinedIcon fontSize="small" />,
-          children: [
-            { label: 'Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
-          ],
-        },
+        { label: 'Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
+        { label: 'Evaluation History', path: '/evaluation-history', icon: <HistoryOutlinedIcon fontSize="small" /> },
       ];
     case UserRole.FINANCE_AUDITOR:
       return [

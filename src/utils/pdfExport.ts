@@ -321,8 +321,9 @@ export function buildStructuredReportPdfBytes(
     pageOps.push([]);
     cursorY = headerBottom;
     const ops = pageOps[pageIndex];
+    const titleFontSize = title.length > 95 ? 11.5 : title.length > 75 ? 13.5 : 16;
     ops.push(`q 0.02 0.38 0.43 rg ${margin} ${pageHeight - 40} ${contentWidth} 3 re f Q`);
-    ops.push(`BT 0.03 0.20 0.27 rg /F2 16 Tf 1 0 0 1 ${margin} ${pageHeight - 31} Tm (${escapeStructuredPdfText(title)}) Tj ET`);
+    ops.push(`BT 0.03 0.20 0.27 rg /F2 ${titleFontSize} Tf 1 0 0 1 ${margin} ${pageHeight - 31} Tm (${escapeStructuredPdfText(title)}) Tj ET`);
     ops.push(`BT 0.25 0.32 0.38 rg /F1 8 Tf 1 0 0 1 ${margin} ${pageHeight - 54} Tm (Generated ${escapeStructuredPdfText(generatedAt)}) Tj ET`);
   };
 
@@ -796,57 +797,58 @@ export function buildEvaluatorHistoryPdfBytes(params: {
   periodSummaries: HistoryPdfPeriodSummary[];
   records: HistoryPdfRecord[];
 }): Uint8Array {
-  const lines: PdfLine[] = [
-    { text: 'TECHNICAL EVALUATOR EVALUATION HISTORY & APPRAISAL REPORT', bold: true, size: 13 },
+  const headingParts = [params.periodTitle];
+  if (params.filterSubtitle) {
+    headingParts.push(params.filterSubtitle);
+  }
+  const mainHeading = `Evaluation History Report - ${headingParts.join(' | ')}`;
+
+  const tables: PdfReportTable[] = [
     {
-      text: `Evaluator: ${params.evaluatorName}${params.employeeId ? ` (${params.employeeId})` : ''}${
-        params.department ? `  |  ${params.department}` : ''
-      }`,
-      bold: true,
-      size: 10,
+      title: 'Report Scope & Evaluator Details',
+      columns: ['Evaluator', 'Employee ID', 'Department', 'Selected Period', 'Applied Filters', 'Generated On'],
+      rows: [
+        [
+          params.evaluatorName || 'Technical Evaluator',
+          params.employeeId || '—',
+          params.department || '—',
+          params.periodTitle,
+          params.filterSubtitle || 'All Clients | All Outcomes',
+          params.generatedAt,
+        ],
+      ],
     },
-    { text: `Report Scope: ${params.periodTitle}  |  Generated: ${params.generatedAt}`, size: 9.5 },
-    ...(params.filterSubtitle ? [{ text: `Filters: ${params.filterSubtitle}`, size: 9.5 }] : []),
-    { text: '--------------------------------------------------------------------------------', size: 9 },
-    { text: 'APPRAISAL SUMMARY', bold: true, size: 11 },
     {
-      text: `Total Evaluations: ${params.totals.total}  |  Completed: ${params.totals.completed}  |  Incomplete: ${params.totals.incomplete}`,
-      size: 10,
+      title: 'Evaluation Summary',
+      columns: ['Total Evaluated', 'Completed', 'Selected', 'Rejected', 'Incompleted', 'Average Rating'],
+      rows: [
+        [
+          params.totals.total,
+          params.totals.completed,
+          params.totals.selected,
+          params.totals.rejected,
+          params.totals.incomplete,
+          params.totals.avgRating,
+        ],
+      ],
     },
     {
-      text: `Selected: ${params.totals.selected}  |  Rejected: ${params.totals.rejected}  |  Average Rating: ${params.totals.avgRating}`,
-      size: 10,
+      title: `Candidate Evaluation Records (${params.records.length})`,
+      columns: ['Sr. No.', 'Candidate Name', 'Job Role', 'Client Name', 'Date & Time', 'Outcome / Decision', 'Rating'],
+      rows:
+        params.records.length > 0
+          ? params.records.map((rec, idx) => [
+              idx + 1,
+              rec.candidateName,
+              rec.appliedPosition,
+              rec.clientName,
+              rec.dateLabel,
+              rec.outcomeLabel,
+              rec.ratingLabel,
+            ])
+          : [['—', 'No evaluation records match the selected filters.', '—', '—', '—', '—', '—']],
     },
-    { text: '', size: 8 },
   ];
 
-  if (params.periodSummaries.length > 0) {
-    lines.push({ text: 'MONTHLY / YEARLY BREAKDOWN', bold: true, size: 11 });
-    for (const ps of params.periodSummaries) {
-      lines.push({
-        text: `${ps.periodLabel}: Total ${ps.total} | Completed ${ps.completed} (Selected ${ps.selected}, Rejected ${ps.rejected}) | Incomplete ${ps.incomplete} | Avg ${ps.avgRating}`,
-        size: 9.5,
-      });
-    }
-    lines.push({ text: '', size: 8 });
-  }
-
-  lines.push({ text: 'COMPLETE CANDIDATE EVALUATION RECORDS', bold: true, size: 11 });
-  if (params.records.length === 0) {
-    lines.push({ text: 'No evaluation records match the selected period.', size: 10 });
-  } else {
-    params.records.forEach((rec, idx) => {
-      const head = wrapLines(
-        `${idx + 1}. ${rec.candidateName} — ${rec.appliedPosition} (${rec.clientName})`,
-        86
-      );
-      head.forEach((t, i) => lines.push({ text: t, bold: i === 0, size: 9.5 }));
-      lines.push({
-        text: `   Date: ${rec.dateLabel}  |  Outcome: ${rec.outcomeLabel}  |  Rating: ${rec.ratingLabel}`,
-        size: 9,
-      });
-    });
-  }
-
-  return buildSimplePdfBytes(lines);
+  return buildStructuredReportPdfBytes(mainHeading, tables, { orientation: 'landscape' });
 }

@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Chip,
+  IconButton,
   MenuItem,
   Paper,
   Table,
@@ -13,6 +14,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
@@ -454,9 +456,11 @@ export const EvaluatorHistoryPage: React.FC = () => {
           </TextField>
 
           {hasActiveFilter && (
-            <Button size="small" variant="text" startIcon={<RestartAltOutlinedIcon fontSize="small" />} onClick={handleResetFilters}>
-              Reset
-            </Button>
+            <Tooltip title="Reset Filters">
+              <IconButton size="small" aria-label="Reset Filters" onClick={handleResetFilters}>
+                <RestartAltOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           )}
         </Box>
       </Paper>
