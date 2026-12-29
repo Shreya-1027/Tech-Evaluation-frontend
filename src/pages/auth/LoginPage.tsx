@@ -191,17 +191,18 @@ export const LoginPage: React.FC = () => {
         </Box>
 
         {/* Main 2-column content */}
-        <Box
-          sx={{
-            flex: 1,
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', md: '1.1fr 0.9fr' },
-            alignItems: 'center',
-            gap: { xs: 4, md: 6 },
-          }}
-        >
-          {/* Brand column */}
-          <Box sx={{ maxWidth: 540 }}>
+        <Box sx={{ flex: 1, display: 'flex', alignItems: 'center' }}>
+          <Box
+            sx={{
+              width: '100%',
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', md: '1.1fr 0.9fr' },
+              alignItems: 'stretch',
+              gap: { xs: 4, md: 6 },
+            }}
+          >
+            {/* Brand column */}
+            <Box sx={{ maxWidth: 540, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
             <Typography
               component="h1"
               sx={{
@@ -321,16 +322,20 @@ export const LoginPage: React.FC = () => {
           </Box>
 
           {/* Authentication card column */}
-          <Box sx={{ display: 'flex', justifyContent: { xs: 'center', md: 'flex-end' } }}>
+          <Box sx={{ display: 'flex', justifyContent: { xs: 'center', md: 'flex-end' }, alignItems: 'stretch' }}>
 
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          style={{ width: '100%', maxWidth: 440 }}
+          style={{ width: '100%', maxWidth: 440, display: 'flex' }}
         >
           <Box
             sx={{
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
               p: { xs: 3, sm: 4.5 },
               borderRadius: '20px',
               background: 'var(--color-bg-card-gloss)',
@@ -339,287 +344,288 @@ export const LoginPage: React.FC = () => {
               boxShadow: 'var(--shadow-card)',
             }}
           >
-          {viewMode === 'login' && (
-            <form onSubmit={handleLoginSubmit} noValidate>
-              <Typography
-                variant="h4"
-                sx={{ fontWeight: 700, color: 'var(--color-text-primary)', mb: 0.75, fontSize: { xs: '1.5rem', md: '1.85rem' }, pr: { xs: 4, md: 0 } }}
-              >
-                Welcome Back
-              </Typography>
-              <Typography
-                variant="body2"
-                sx={{ color: 'var(--color-text-secondary)', mb: 3 }}
-              >
-                Sign in with your credentials to access your workspace.
-              </Typography>
+                {viewMode === 'login' && (
+                  <form onSubmit={handleLoginSubmit} noValidate>
+                    <Typography
+                      variant="h4"
+                      sx={{ fontWeight: 700, color: 'var(--color-text-primary)', mb: 0.75, fontSize: { xs: '1.5rem', md: '1.85rem' }, pr: { xs: 4, md: 0 } }}
+                    >
+                      Welcome Back
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      sx={{ color: 'var(--color-text-secondary)', mb: 3 }}
+                    >
+                      Sign in with your credentials to access your workspace.
+                    </Typography>
 
-              {infoMessage && (
-                <Alert
-                  severity="success"
-                  icon={<CheckCircleOutlineIcon fontSize="small" />}
-                  sx={{ mb: 2.5, borderRadius: 2 }}
-                  onClose={() => setInfoMessage('')}
-                >
-                  {infoMessage}
-                </Alert>
-              )}
+                    {infoMessage && (
+                      <Alert
+                        severity="success"
+                        icon={<CheckCircleOutlineIcon fontSize="small" />}
+                        sx={{ mb: 2.5, borderRadius: 2 }}
+                        onClose={() => setInfoMessage('')}
+                      >
+                        {infoMessage}
+                      </Alert>
+                    )}
 
-              {error && (
-                <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
-                  {error}
-                </Alert>
-              )}
+                    {error && (
+                      <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
+                        {error}
+                      </Alert>
+                    )}
 
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
-                <TextField
-                  label="Email or Username"
-                  placeholder="name@company.com"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  fullWidth
-                  required
-                  autoComplete="username"
-                />
-
-                <TextField
-                  label="Password"
-                  placeholder="Enter your password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  fullWidth
-                  required
-                  autoComplete="current-password"
-                  slotProps={{
-                    input: {
-                      endAdornment: (
-                        <InputAdornment position="end">
-                          <IconButton
-                            aria-label={showPassword ? 'Hide password' : 'Show password'}
-                            onClick={() => setShowPassword((prev) => !prev)}
-                            edge="end"
-                            size="small"
-                          >
-                            {showPassword ? (
-                              <VisibilityOffOutlinedIcon fontSize="small" />
-                            ) : (
-                              <VisibilityOutlinedIcon fontSize="small" />
-                            )}
-                          </IconButton>
-                        </InputAdornment>
-                      ),
-                    },
-                  }}
-                />
-
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={keepSignedIn}
-                        onChange={(e) => setKeepSignedIn(e.target.checked)}
-                        size="small"
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+                      <TextField
+                        label="Email or Username"
+                        placeholder="name@company.com"
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        fullWidth
+                        required
+                        autoComplete="username"
                       />
-                    }
-                    label={
-                      <Typography variant="body2" sx={{ color: 'var(--color-text-primary)', fontWeight: 500 }}>
-                        Keep me signed in
+
+                      <TextField
+                        label="Password"
+                        placeholder="Enter your password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        fullWidth
+                        required
+                        autoComplete="current-password"
+                        slotProps={{
+                          input: {
+                            endAdornment: (
+                              <InputAdornment position="end">
+                                <IconButton
+                                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                  onClick={() => setShowPassword((prev) => !prev)}
+                                  edge="end"
+                                  size="small"
+                                >
+                                  {showPassword ? (
+                                    <VisibilityOffOutlinedIcon fontSize="small" />
+                                  ) : (
+                                    <VisibilityOutlinedIcon fontSize="small" />
+                                  )}
+                                </IconButton>
+                              </InputAdornment>
+                            ),
+                          },
+                        }}
+                      />
+
+                      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <FormControlLabel
+                          control={
+                            <Checkbox
+                              checked={keepSignedIn}
+                              onChange={(e) => setKeepSignedIn(e.target.checked)}
+                              size="small"
+                            />
+                          }
+                          label={
+                            <Typography variant="body2" sx={{ color: 'var(--color-text-primary)', fontWeight: 500 }}>
+                              Keep me signed in
+                            </Typography>
+                          }
+                        />
+                        <Link
+                          component="button"
+                          type="button"
+                          variant="body2"
+                          onClick={() => {
+                            setError('');
+                            setViewMode('forgot');
+                          }}
+                          sx={{
+                            color: 'var(--color-primary)',
+                            fontWeight: 600,
+                            textDecoration: 'none',
+                            '&:hover': { textDecoration: 'underline' },
+                          }}
+                        >
+                          Forgot password?
+                        </Link>
+                      </Box>
+
+                      <Button
+                        type="submit"
+                        variant="contained"
+                        color="primary"
+                        size="large"
+                        fullWidth
+                        disabled={submitting}
+                        sx={{ py: 1.4, fontSize: '0.95rem', fontWeight: 600, borderRadius: '10px', mt: 0.5 }}
+                      >
+                        {submitting ? 'Signing In...' : 'Sign In'}
+                      </Button>
+
+                      <Box
+                        sx={{
+                          mt: 1,
+                          pt: 2,
+                          borderTop: '1px solid var(--color-border-subtle)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 0.75,
+                          color: 'var(--color-text-secondary)',
+                        }}
+                      >
+                        <LockOutlinedIcon sx={{ fontSize: 15 }} />
+                        <Typography variant="caption" sx={{ fontWeight: 500 }}>
+                          Protected by role-based access control
+                        </Typography>
+                      </Box>
+                    </Box>
+                  </form>
+                )}
+
+                {viewMode === 'mfa' && (
+                  <form onSubmit={handleMfaSubmit} noValidate>
+                    <Button
+                      startIcon={<ArrowBackIcon />}
+                      size="small"
+                      onClick={() => {
+                        cancelMfa();
+                        setViewMode('login');
+                        setError('');
+                      }}
+                      sx={{ mb: 2, pl: 0, color: 'var(--color-primary)' }}
+                    >
+                      Back to Sign In
+                    </Button>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mb: 1 }}>
+                      <LockOutlinedIcon sx={{ color: 'var(--color-primary)' }} />
+                      <Typography variant="h5" sx={{ fontWeight: 700, color: 'var(--color-text-primary)' }}>
+                        Two-Factor Verification
                       </Typography>
-                    }
-                  />
-                  <Link
-                    component="button"
-                    type="button"
-                    variant="body2"
-                    onClick={() => {
-                      setError('');
-                      setViewMode('forgot');
-                    }}
-                    sx={{
-                      color: 'var(--color-primary)',
-                      fontWeight: 600,
-                      textDecoration: 'none',
-                      '&:hover': { textDecoration: 'underline' },
-                    }}
-                  >
-                    Forgot password?
-                  </Link>
-                </Box>
+                    </Box>
+                    <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mb: 3 }}>
+                      Enter the 6-digit authenticator code for <strong>{pendingMfaUser?.email}</strong>. (Demo code: 245810)
+                    </Typography>
 
-                <Button
-                  type="submit"
-                  variant="contained"
-                  color="primary"
-                  size="large"
-                  fullWidth
-                  disabled={submitting}
-                  sx={{ py: 1.4, fontSize: '0.95rem', fontWeight: 600, borderRadius: '10px', mt: 0.5 }}
-                >
-                  {submitting ? 'Signing In...' : 'Sign In'}
-                </Button>
+                    {error && (
+                      <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
+                        {error}
+                      </Alert>
+                    )}
 
-                <Box
-                  sx={{
-                    mt: 1,
-                    pt: 2,
-                    borderTop: '1px solid var(--color-border-subtle)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 0.75,
-                    color: 'var(--color-text-secondary)',
-                  }}
-                >
-                  <LockOutlinedIcon sx={{ fontSize: 15 }} />
-                  <Typography variant="caption" sx={{ fontWeight: 500 }}>
-                    Protected by role-based access control
-                  </Typography>
-                </Box>
+                    <TextField
+                      label="6-Digit Verification Code"
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value)}
+                      fullWidth
+                      slotProps={{ htmlInput: { maxLength: 6, className: 'font-mono-tabular' } }}
+                      sx={{ mb: 2.5 }}
+                    />
+                    <Button
+                      type="submit"
+                      variant="contained"
+                      color="primary"
+                      size="large"
+                      fullWidth
+                      disabled={submitting}
+                      sx={{ py: 1.35 }}
+                    >
+                      {submitting ? 'Verifying...' : 'Verify & Continue'}
+                    </Button>
+                  </form>
+                )}
+
+                {viewMode === 'forgot' && (
+                  <form onSubmit={handleForgotSubmit} noValidate>
+                    <Button
+                      startIcon={<ArrowBackIcon />}
+                      size="small"
+                      onClick={() => {
+                        setViewMode('login');
+                        setError('');
+                      }}
+                      sx={{ mb: 2, pl: 0, color: 'var(--color-primary)' }}
+                    >
+                      Back to Sign In
+                    </Button>
+                    <Typography variant="h5" sx={{ fontWeight: 700, color: 'var(--color-text-primary)', mb: 1 }}>
+                      Forgot Password
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mb: 3 }}>
+                      Enter your registered work email to receive password reset instructions.
+                    </Typography>
+                    {error && (
+                      <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
+                        {error}
+                      </Alert>
+                    )}
+                    <TextField
+                      label="Corporate Email"
+                      type="email"
+                      value={resetEmail}
+                      onChange={(e) => setResetEmail(e.target.value)}
+                      fullWidth
+                      required
+                      sx={{ mb: 2.5 }}
+                    />
+                    <Button type="submit" variant="contained" color="primary" size="large" fullWidth sx={{ py: 1.35 }}>
+                      Send Reset Instructions
+                    </Button>
+                  </form>
+                )}
+
+                {viewMode === 'reset' && (
+                  <form onSubmit={handleResetSubmit} noValidate>
+                    <Button
+                      startIcon={<ArrowBackIcon />}
+                      size="small"
+                      onClick={() => {
+                        setViewMode('login');
+                        setError('');
+                      }}
+                      sx={{ mb: 2, pl: 0, color: 'var(--color-primary)' }}
+                    >
+                      Back to Sign In
+                    </Button>
+                    <Typography variant="h5" sx={{ fontWeight: 700, color: 'var(--color-text-primary)', mb: 1 }}>
+                      Reset Password
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mb: 3 }}>
+                      Choose a strong password for your SylvaEval account.
+                    </Typography>
+                    {error && (
+                      <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
+                        {error}
+                      </Alert>
+                    )}
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <TextField
+                        label="New Password"
+                        type="password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        fullWidth
+                        required
+                      />
+                      <TextField
+                        label="Confirm Password"
+                        type="password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        fullWidth
+                        required
+                      />
+                      <Button type="submit" variant="contained" color="primary" size="large" fullWidth sx={{ py: 1.35 }}>
+                        Update Password
+                      </Button>
+                    </Box>
+                  </form>
+                )}
               </Box>
-            </form>
-          )}
-
-          {viewMode === 'mfa' && (
-            <form onSubmit={handleMfaSubmit} noValidate>
-              <Button
-                startIcon={<ArrowBackIcon />}
-                size="small"
-                onClick={() => {
-                  cancelMfa();
-                  setViewMode('login');
-                  setError('');
-                }}
-                sx={{ mb: 2, pl: 0, color: 'var(--color-primary)' }}
-              >
-                Back to Sign In
-              </Button>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mb: 1 }}>
-                <LockOutlinedIcon sx={{ color: 'var(--color-primary)' }} />
-                <Typography variant="h5" sx={{ fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                  Two-Factor Verification
-                </Typography>
-              </Box>
-              <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mb: 3 }}>
-                Enter the 6-digit authenticator code for <strong>{pendingMfaUser?.email}</strong>. (Demo code: 245810)
-              </Typography>
-
-              {error && (
-                <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
-                  {error}
-                </Alert>
-              )}
-
-              <TextField
-                label="6-Digit Verification Code"
-                value={mfaCode}
-                onChange={(e) => setMfaCode(e.target.value)}
-                fullWidth
-                slotProps={{ htmlInput: { maxLength: 6, className: 'font-mono-tabular' } }}
-                sx={{ mb: 2.5 }}
-              />
-              <Button
-                type="submit"
-                variant="contained"
-                color="primary"
-                size="large"
-                fullWidth
-                disabled={submitting}
-                sx={{ py: 1.35 }}
-              >
-                {submitting ? 'Verifying...' : 'Verify & Continue'}
-              </Button>
-            </form>
-          )}
-
-          {viewMode === 'forgot' && (
-            <form onSubmit={handleForgotSubmit} noValidate>
-              <Button
-                startIcon={<ArrowBackIcon />}
-                size="small"
-                onClick={() => {
-                  setViewMode('login');
-                  setError('');
-                }}
-                sx={{ mb: 2, pl: 0, color: 'var(--color-primary)' }}
-              >
-                Back to Sign In
-              </Button>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: 'var(--color-text-primary)', mb: 1 }}>
-                Forgot Password
-              </Typography>
-              <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mb: 3 }}>
-                Enter your registered work email to receive password reset instructions.
-              </Typography>
-              {error && (
-                <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
-                  {error}
-                </Alert>
-              )}
-              <TextField
-                label="Corporate Email"
-                type="email"
-                value={resetEmail}
-                onChange={(e) => setResetEmail(e.target.value)}
-                fullWidth
-                required
-                sx={{ mb: 2.5 }}
-              />
-              <Button type="submit" variant="contained" color="primary" size="large" fullWidth sx={{ py: 1.35 }}>
-                Send Reset Instructions
-              </Button>
-            </form>
-          )}
-
-          {viewMode === 'reset' && (
-            <form onSubmit={handleResetSubmit} noValidate>
-              <Button
-                startIcon={<ArrowBackIcon />}
-                size="small"
-                onClick={() => {
-                  setViewMode('login');
-                  setError('');
-                }}
-                sx={{ mb: 2, pl: 0, color: 'var(--color-primary)' }}
-              >
-                Back to Sign In
-              </Button>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: 'var(--color-text-primary)', mb: 1 }}>
-                Reset Password
-              </Typography>
-              <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mb: 3 }}>
-                Choose a strong password for your SylvaEval account.
-              </Typography>
-              {error && (
-                <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
-                  {error}
-                </Alert>
-              )}
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <TextField
-                  label="New Password"
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  fullWidth
-                  required
-                />
-                <TextField
-                  label="Confirm Password"
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  fullWidth
-                  required
-                />
-                <Button type="submit" variant="contained" color="primary" size="large" fullWidth sx={{ py: 1.35 }}>
-                  Update Password
-                </Button>
-              </Box>
-            </form>
-          )}
+            </motion.div>
           </Box>
-        </motion.div>
           </Box>
         </Box>
 
