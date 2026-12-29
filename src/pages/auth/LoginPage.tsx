@@ -18,25 +18,19 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
+import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 import { Tooltip } from '@mui/material';
 import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
-import { LoginIllustration } from '../../animations/LoginIllustration';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useAppTheme } from '../../context/ThemeContext';
-import { ROLE_LABELS, UserRole } from '../../types';
 import { isValidPassword, PASSWORD_POLICY_MESSAGE } from '../../utils/passwordPolicy';
 
 type AuthViewMode = 'login' | 'mfa' | 'forgot' | 'reset';
-
-const ROLE_LOGIN_ACCOUNTS: { role: UserRole; username: string }[] = [
-  { role: UserRole.MAIN_ADMIN, username: 'admin' },
-  { role: UserRole.RECRUITER, username: 'recruiter' },
-  { role: UserRole.EVALUATOR_ADMIN, username: 'evaladmin' },
-  { role: UserRole.EVALUATOR, username: 'evaluator' },
-  { role: UserRole.FINANCE_AUDITOR, username: 'finance' },
-];
 
 export const LoginPage: React.FC = () => {
   const { login, verifyMfa, cancelMfa, pendingMfaUser } = useAuth();
@@ -47,7 +41,6 @@ export const LoginPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<AuthViewMode>('login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [selectedRole, setSelectedRole] = useState<UserRole | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [keepSignedIn, setKeepSignedIn] = useState(true);
   const [mfaCode, setMfaCode] = useState('245810');
@@ -57,13 +50,6 @@ export const LoginPage: React.FC = () => {
   const [error, setError] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const selectRoleAccount = (role: UserRole, username: string) => {
-    setSelectedRole(role);
-    setIdentifier(username);
-    setPassword('');
-    setError('');
-  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,195 +117,221 @@ export const LoginPage: React.FC = () => {
       sx={{
         minHeight: '100vh',
         display: 'flex',
-        flexDirection: { xs: 'column', md: 'row' },
+        flexDirection: 'column',
         overflowX: 'hidden',
         background: 'var(--color-bg-app-mesh)',
       }}
     >
-      {/* Brand panel */}
       <Box
         sx={{
-          width: { xs: '100%', md: '48%', lg: '54%' },
-          minHeight: { md: '100vh' },
-          background: 'transparent',
-          color: 'var(--color-text-primary)',
-          borderRadius: { xs: '0 0 20px 20px', md: '0 20px 20px 0' },
+          width: '100%',
+          maxWidth: 1200,
+          mx: 'auto',
+          px: { xs: 2.5, sm: 4, md: 5 },
+          py: { xs: 2.5, md: 3.5 },
+          minHeight: '100vh',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          gap: { xs: 2, md: 3 },
-          p: { xs: 2.5, sm: 3.5, md: 5, lg: 6 },
-          position: 'relative',
-          overflow: 'hidden',
+          gap: { xs: 3, md: 4 },
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, position: 'relative', zIndex: 1 }}>
-          <Box
-            sx={{
-              width: 42,
-              height: 42,
-              borderRadius: '12px',
-              background: 'transparent',
-              border: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--color-primary)',
-              fontWeight: 800,
-              fontSize: '1.2rem',
-              letterSpacing: '-0.04em',
-              position: 'relative',
-              boxShadow: 'none',
-            }}
-          >
-            S
-            <CheckCircleOutlineIcon
-              sx={{
-                position: 'absolute',
-                right: -5,
-                bottom: -4,
-                fontSize: 17,
-                color: 'var(--color-primary)',
-                backgroundColor: 'transparent',
-                borderRadius: '50%',
-              }}
-            />
-          </Box>
-          <Typography
-            variant="subtitle1"
-            sx={{ fontWeight: 750, color: 'var(--color-text-primary)', letterSpacing: '-0.01em', fontSize: '1.12rem' }}
-          >
-            SylvaEval
-          </Typography>
-        </Box>
-
-        <Box sx={{ position: 'relative', zIndex: 1, maxWidth: 590, mt: { xs: 1, md: 'auto' }, mb: { xs: 0, md: 1 } }}>
-          <Typography
-            component="h1"
-            sx={{
-              color: 'var(--color-text-primary)',
-              fontWeight: 800,
-              letterSpacing: '-0.045em',
-              lineHeight: 1.08,
-              fontSize: { xs: 'clamp(1.5rem, 7vw, 2.3rem)', md: 'clamp(2rem, 3.45vw, 3.25rem)' },
-              maxWidth: 560,
-            }}
-          >
-            Smarter Evaluations.
-            <br />
-            Better Decisions.
-          </Typography>
-          <Typography
-            sx={{
-              color: 'var(--color-text-primary)',
-              mt: 1.5,
-              maxWidth: 510,
-              lineHeight: 1.7,
-              fontSize: { xs: '0.88rem', md: '0.98rem' },
-            }}
-          >
-            Manage technical evaluations, streamline recruitment workflows, and make better decisions through intelligent assessment management.
-          </Typography>
-        </Box>
-
-        <Box
-          sx={{
-            flex: '1 1 auto',
-            display: { xs: 'none', md: 'flex' },
-            alignItems: 'center',
-            justifyContent: 'center',
-            minHeight: { xs: 0, md: 260 },
-            py: { xs: 0, md: 1 },
-            position: 'relative',
-            zIndex: 1,
-          }}
-        >
-          <Box sx={{ display: { xs: 'none', md: 'flex' }, width: '100%', justifyContent: 'center' }}>
-            <LoginIllustration />
-          </Box>
-        </Box>
-
-        <Box
-          sx={{
-            display: { xs: 'flex', md: 'none' },
-            flexWrap: 'wrap',
-            gap: 1,
-            position: 'relative',
-            zIndex: 1,
-          }}
-        >
-          {['Candidate verified', 'Assessment complete'].map((label) => (
+        {/* Top bar: Logo (left) & Theme toggle (right) */}
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
             <Box
-              key={label}
               sx={{
+                width: 40,
+                height: 40,
+                borderRadius: '11px',
+                background: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: 0.6,
-                px: 1,
-                py: 0.65,
-                borderRadius: '999px',
-                color: 'var(--color-text-primary)',
-                border: '1px solid var(--color-primary-soft-border)',
-                backgroundColor: 'var(--color-primary-soft-bg)',
-                fontSize: '0.7rem',
-                fontWeight: 600,
+                justifyContent: 'center',
+                color: '#FFFFFF',
+                fontWeight: 800,
+                fontSize: '1.15rem',
+                letterSpacing: '-0.04em',
+                boxShadow: '0 6px 16px rgba(15, 23, 42, 0.14)',
               }}
             >
-              <CheckCircleOutlineIcon sx={{ fontSize: 15 }} />
-              {label}
+              S
             </Box>
-          ))}
+            <Box>
+              <Typography
+                variant="subtitle1"
+                sx={{ fontWeight: 750, color: 'var(--color-text-primary)', letterSpacing: '-0.01em', fontSize: '1.1rem', lineHeight: 1.2 }}
+              >
+                SylvaEval
+              </Typography>
+              <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 500, display: 'block', lineHeight: 1.2 }}>
+                Evaluation Portal
+              </Typography>
+            </Box>
+          </Box>
+
+          <Tooltip title={mode === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}>
+            <IconButton
+              onClick={toggleMode}
+              size="small"
+              aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              sx={{
+                border: '1px solid var(--color-glass-border)',
+                borderRadius: '10px',
+                p: 1,
+                color: 'var(--color-primary)',
+                backgroundColor: 'var(--color-bg-card)',
+                backdropFilter: 'blur(12px)',
+                '&:hover': { borderColor: 'var(--color-secondary)', backgroundColor: 'var(--color-bg-hover)' },
+              }}
+            >
+              {mode === 'light' ? <DarkModeOutlinedIcon fontSize="small" /> : <LightModeOutlinedIcon fontSize="small" />}
+            </IconButton>
+          </Tooltip>
         </Box>
 
-        <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 500, position: 'relative', zIndex: 1 }}>
-          Technical Evaluation Management & Workflow Automation
-        </Typography>
-      </Box>
+        {/* Main 2-column content */}
+        <Box
+          sx={{
+            flex: 1,
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', md: '1.1fr 0.9fr' },
+            alignItems: 'center',
+            gap: { xs: 4, md: 6 },
+          }}
+        >
+          {/* Brand column */}
+          <Box sx={{ maxWidth: 540 }}>
+            <Typography
+              component="h1"
+              sx={{
+                color: 'var(--color-text-primary)',
+                fontWeight: 800,
+                letterSpacing: '-0.04em',
+                lineHeight: 1.1,
+                fontSize: { xs: 'clamp(1.6rem, 7vw, 2.2rem)', md: 'clamp(2.1rem, 3vw, 2.85rem)' },
+              }}
+            >
+              Smarter Evaluations.
+              <br />
+              Better Decisions.
+            </Typography>
+            <Typography
+              sx={{
+                color: 'var(--color-text-secondary)',
+                mt: 1.5,
+                lineHeight: 1.65,
+                fontSize: { xs: '0.9rem', md: '0.98rem' },
+              }}
+            >
+              Manage technical evaluations, streamline recruitment workflows, and make better decisions through intelligent assessment management.
+            </Typography>
 
-      {/* Authentication panel */}
-      <Box
-        sx={{
-          width: { xs: '100%', md: '52%', lg: '46%' },
-          minHeight: { xs: 'auto', md: '100vh' },
-          backgroundColor: 'transparent',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          px: { xs: 1.5, sm: 3, lg: 5 }, py: { xs: 2, md: 6 },
-          position: 'relative',
-        }}
-      >
-        <Tooltip title={mode === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}>
-          <IconButton
-            onClick={toggleMode}
-            size="small"
-            aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-            sx={{
-              position: 'absolute',
-              top: { xs: 24, md: 8 }, zIndex: 1,
-              right: 20,
-              border: '1px solid var(--color-glass-border)',
-              borderRadius: '8px',
-              p: 0.9,
-              color: 'var(--color-primary)',
-              backgroundColor: 'var(--color-bg-card)',
-              backdropFilter: 'blur(12px)',
-              '&:hover': { borderColor: 'var(--color-secondary)', backgroundColor: 'var(--color-bg-hover)' },
-            }}
-          >
-            {mode === 'light' ? <DarkModeOutlinedIcon fontSize="small" /> : <LightModeOutlinedIcon fontSize="small" />}
-          </IconButton>
-        </Tooltip>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 2.5 }}>
+              {['Structured Rubrics', 'Live Scheduling', 'Audit-Ready Reports'].map((label) => (
+                <Box
+                  key={label}
+                  sx={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 0.65,
+                    px: 1.25,
+                    py: 0.6,
+                    borderRadius: '999px',
+                    color: 'var(--color-text-primary)',
+                    border: '1px solid var(--color-primary-soft-border)',
+                    backgroundColor: 'var(--color-primary-soft-bg)',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  <CheckCircleOutlineIcon sx={{ fontSize: 15, color: 'var(--color-primary)' }} />
+                  {label}
+                </Box>
+              ))}
+            </Box>
+
+            <Box
+              sx={{
+                display: { xs: 'none', md: 'grid' },
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 1.5,
+                mt: 3.5,
+              }}
+            >
+              {[
+                {
+                  icon: <AssignmentTurnedInOutlinedIcon fontSize="small" />,
+                  title: 'Rubric Scoring',
+                  desc: 'Consistent, structured candidate evaluations.',
+                },
+                {
+                  icon: <EventAvailableOutlinedIcon fontSize="small" />,
+                  title: 'Smart Scheduling',
+                  desc: 'Conflict-free panel & slot coordination.',
+                },
+                {
+                  icon: <AssessmentOutlinedIcon fontSize="small" />,
+                  title: 'Actionable Reports',
+                  desc: 'Real-time analytics and exportable summaries.',
+                },
+                {
+                  icon: <VerifiedUserOutlinedIcon fontSize="small" />,
+                  title: 'Role-Based Access',
+                  desc: 'Granular permissions across every team.',
+                },
+              ].map((item) => (
+                <Box
+                  key={item.title}
+                  sx={{
+                    p: 2,
+                    borderRadius: '14px',
+                    background: 'var(--color-bg-card-gloss)',
+                    backdropFilter: 'blur(12px)',
+                    border: '1px solid var(--color-glass-border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 0.75,
+                  }}
+                >
+                  <Box
+                    sx={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: '8px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--color-primary)',
+                      backgroundColor: 'var(--color-primary-soft-bg)',
+                      border: '1px solid var(--color-primary-soft-border)',
+                    }}
+                  >
+                    {item.icon}
+                  </Box>
+                  <Typography variant="body2" sx={{ fontWeight: 700, color: 'var(--color-text-primary)' }}>
+                    {item.title}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', lineHeight: 1.45 }}>
+                    {item.desc}
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+
+          {/* Authentication card column */}
+          <Box sx={{ display: 'flex', justifyContent: { xs: 'center', md: 'flex-end' } }}>
 
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          style={{ width: '100%', maxWidth: 500 }}
+          style={{ width: '100%', maxWidth: 440 }}
         >
           <Box
             sx={{
-              p: { xs: 3, sm: 4 },
+              p: { xs: 3, sm: 4.5 },
               borderRadius: '20px',
               background: 'var(--color-bg-card-gloss)',
               backdropFilter: 'blur(18px)',
@@ -331,9 +343,15 @@ export const LoginPage: React.FC = () => {
             <form onSubmit={handleLoginSubmit} noValidate>
               <Typography
                 variant="h4"
-                sx={{ fontWeight: 700, color: 'var(--color-text-primary)', mb: 1, fontSize: { xs: '1.5rem', md: '2rem' }, pr: { xs: 4, md: 0 } }}
+                sx={{ fontWeight: 700, color: 'var(--color-text-primary)', mb: 0.75, fontSize: { xs: '1.5rem', md: '1.85rem' }, pr: { xs: 4, md: 0 } }}
               >
-                Welcome Back!
+                Welcome Back
+              </Typography>
+              <Typography
+                variant="body2"
+                sx={{ color: 'var(--color-text-secondary)', mb: 3 }}
+              >
+                Sign in with your credentials to access your workspace.
               </Typography>
 
               {infoMessage && (
@@ -356,12 +374,9 @@ export const LoginPage: React.FC = () => {
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
                 <TextField
                   label="Email or Username"
-                  placeholder="e.g. admin, recruiter, evaladmin"
+                  placeholder="name@company.com"
                   value={identifier}
-                  onChange={(e) => {
-                    setIdentifier(e.target.value);
-                    setSelectedRole(null);
-                  }}
+                  onChange={(e) => setIdentifier(e.target.value)}
                   fullWidth
                   required
                   autoComplete="username"
@@ -369,12 +384,10 @@ export const LoginPage: React.FC = () => {
 
                 <TextField
                   label="Password"
+                  placeholder="Enter your password"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    setSelectedRole(null);
-                  }}
+                  onChange={(e) => setPassword(e.target.value)}
                   fullWidth
                   required
                   autoComplete="current-password"
@@ -441,52 +454,29 @@ export const LoginPage: React.FC = () => {
                   size="large"
                   fullWidth
                   disabled={submitting}
-                  sx={{ py: 1.4, fontSize: '0.95rem', mt: 0.5 }}
+                  sx={{ py: 1.4, fontSize: '0.95rem', fontWeight: 600, borderRadius: '10px', mt: 0.5 }}
                 >
                   {submitting ? 'Signing In...' : 'Sign In'}
                 </Button>
-              </Box>
 
-              <Box sx={{ mt: 3, pt: 2.5, borderTop: '1px solid var(--color-border-subtle)' }}>
-                <Typography variant="subtitle2" sx={{ color: 'var(--color-text-primary)', fontWeight: 700, mb: 1 }}>
-                  Choose an account
-                </Typography>
-                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1, mb: 1.25 }}>
-                  {ROLE_LOGIN_ACCOUNTS.map(({ role, username }) => (
-                    <Button
-                      key={role}
-                      type="button"
-                      variant={selectedRole === role ? 'contained' : 'outlined'}
-                      onClick={() => selectRoleAccount(role, username)}
-                      sx={{
-                        justifyContent: 'flex-start',
-                        textAlign: 'left',
-                        px: 1.5,
-                        py: 1,
-                        minHeight: 46,
-                        borderColor: selectedRole === role ? 'var(--color-primary)' : 'var(--color-border)',
-                      }}
-                    >
-                      <Box>
-                        <Typography
-                          variant="caption"
-                          className={selectedRole === role ? undefined : 'account-role-name'}
-                          sx={{ display: 'block', fontWeight: 700, lineHeight: 1.3, color: selectedRole === role ? '#FFFFFF' : '#000000' }}
-                        >
-                          {ROLE_LABELS[role]}
-                        </Typography>
-                        <Typography variant="caption" sx={{ display: 'block', opacity: 0.8, lineHeight: 1.3 }}>
-                          {username}
-                        </Typography>
-                      </Box>
-                    </Button>
-                  ))}
+                <Box
+                  sx={{
+                    mt: 1,
+                    pt: 2,
+                    borderTop: '1px solid var(--color-border-subtle)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 0.75,
+                    color: 'var(--color-text-secondary)',
+                  }}
+                >
+                  <LockOutlinedIcon sx={{ fontSize: 15 }} />
+                  <Typography variant="caption" sx={{ fontWeight: 500 }}>
+                    Protected by role-based access control
+                  </Typography>
                 </Box>
-                <Typography variant="caption" sx={{ display: 'block', color: 'var(--color-text-secondary)' }}>
-                  Select an account to fill the username. Enter the password to sign in.
-                </Typography>
               </Box>
-
             </form>
           )}
 
@@ -630,6 +620,18 @@ export const LoginPage: React.FC = () => {
           )}
           </Box>
         </motion.div>
+          </Box>
+        </Box>
+
+        {/* Bottom footer */}
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            Technical Evaluation Management & Workflow Automation
+          </Typography>
+          <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            SylvaEval
+          </Typography>
+        </Box>
       </Box>
     </Box>
   );
