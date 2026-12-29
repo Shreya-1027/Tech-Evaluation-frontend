@@ -511,18 +511,18 @@ export function buildEvaluationSheetXlsxBytes({
     const drawingRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   ${preparedImages
-    .map(
-      (img, idx) =>
-        `<Relationship Id="rId${idx + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${idx + 1}.${img.extension}"/>`
-    )
-    .join('\n  ')}
+        .map(
+          (img, idx) =>
+            `<Relationship Id="rId${idx + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${idx + 1}.${img.extension}"/>`
+        )
+        .join('\n  ')}
 </Relationships>`;
 
     const drawingXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   ${imageAnchors
-    .map(
-      (anchor, idx) => `<xdr:oneCellAnchor>
+        .map(
+          (anchor, idx) => `<xdr:oneCellAnchor>
     <xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${anchor.fromRow0}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
     <xdr:ext cx="${anchor.cx}" cy="${anchor.cy}"/>
     <xdr:pic>
@@ -532,8 +532,8 @@ export function buildEvaluationSheetXlsxBytes({
     </xdr:pic>
     <xdr:clientData/>
   </xdr:oneCellAnchor>`
-    )
-    .join('\n  ')}
+        )
+        .join('\n  ')}
 </xdr:wsDr>`;
 
     zipEntries.push({ name: 'xl/worksheets/_rels/sheet1.xml.rels', data: encoder.encode(sheetRelsXml) });

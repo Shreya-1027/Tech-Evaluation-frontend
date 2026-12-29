@@ -19,6 +19,7 @@ import {
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   Tabs,
   TextField,
@@ -32,7 +33,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { TablePaginationFooter } from '../../components/TablePaginationFooter';
 import { interviewsApi } from '../../services/apiClient';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { PageTransition } from '../../components/PageTransition';
@@ -51,7 +51,7 @@ import {
   downloadEvaluationSheetDocx,
   isEvaluationSheetComplete,
 } from '../../utils/evaluationSheet';
-import { buildEvaluationSheetPdfBytes, buildTeAdminEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
+import { buildEvaluationSheetPdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { formatDateOnly, formatDateTime } from '../../utils/formatters';
 import { TechEvaluationSheetImageAttachments } from './TechEvaluationSheetImageAttachments';
 import { ProblemStatementsTable, createDefaultProblemStatements } from './ProblemStatementsTable';
@@ -123,7 +123,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
   const appliedParamRef = useRef<string | null>(null);
   const [sheetTab, setSheetTab] = useState<'pending' | 'submitted' | 'needsCorrection'>('pending');
   const [sheetPage, setSheetPage] = useState(0);
-  const [sheetRowsPerPage, setSheetRowsPerPage] = useState(8);
+  const [sheetRowsPerPage, setSheetRowsPerPage] = useState(10);
 
   const refreshSubmittedSheets = useCallback(async () => {
     const res = await feedbackApi.listSheets();
@@ -445,7 +445,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
         <PageTransition>
           <Box sx={{ mb: 3 }}>
             <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>
-              Evaluations Review and Feedback
+              Feedback & Evaluation Sheets
             </Typography>
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
               View approved technical evaluation sheets and submitted evaluation feedback.
@@ -746,7 +746,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
       );
       return;
     }
-    const sheetPdfParams = {
+    const bytes = buildEvaluationSheetPdfBytes({
       candidateName: selectedEvaluation.candidateName,
       evaluationId: selectedEvaluation.id,
       skills: selectedEvaluation.requiredSkills.join(', '),
@@ -759,23 +759,7 @@ export const TechEvaluationSheetPage: React.FC = () => {
       areasOfImprovement,
       additionalComments,
       submittedBy: currentUser?.name,
-    };
-    const bytes = isTechAdmin
-      ? buildTeAdminEvaluationSheetPdfBytes({
-        ...sheetPdfParams,
-        candidateId: selectedEvaluation.candidateId,
-        position: selectedEvaluation.appliedPosition,
-        clientName: selectedEvaluation.clientName,
-        market: selectedEvaluation.market,
-        evaluatorName: savedSheet?.evaluatorName || selectedEvaluation.evaluatorName || currentUser?.name,
-        recruiterName: selectedEvaluation.recruiterName,
-        submittedBy: savedSheet?.submittedBy || currentUser?.name,
-        submittedAt: savedSheet?.submittedAt ? formatDateTime(savedSheet.submittedAt) : undefined,
-        status: String((savedSheet as (TechEvaluationSheetRecord & { reportStatus?: string }) | undefined)?.reportStatus
-          || savedSheet?.status
-          || selectedEvaluation.status),
-      })
-      : buildEvaluationSheetPdfBytes(sheetPdfParams);
+    });
     const safeName = `${selectedEvaluation.candidateName.replace(/\s+/g, '_')}_${selectedEvaluation.id}_evaluation_sheet.pdf`;
     triggerPdfDownload(bytes, safeName);
     showToast('Tech evaluation sheet downloaded as PDF', 'success');
@@ -1028,15 +1012,17 @@ export const TechEvaluationSheetPage: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
-        <TablePaginationFooter
+        <TablePagination
+          component="div"
           count={sheetTab === 'needsCorrection' ? needsCorrectionSheetRows.length : activeSheetEvaluations.length}
           page={sheetPage}
-          onPageChange={setSheetPage}
+          onPageChange={(_, newPage) => setSheetPage(newPage)}
           rowsPerPage={sheetRowsPerPage}
-          onRowsPerPageChange={(rowsPerPage) => {
-            setSheetRowsPerPage(rowsPerPage);
+          onRowsPerPageChange={(e) => {
+            setSheetRowsPerPage(parseInt(e.target.value, 10));
             setSheetPage(0);
           }}
+          rowsPerPageOptions={[10, 25, 50]}
         />
       </Paper>
 
@@ -1184,29 +1170,29 @@ export const TechEvaluationSheetPage: React.FC = () => {
 
               <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
                 {!isSheetLocked && (
-                <Button variant="text" onClick={handleCancelSheet}>
-                  Cancel
-                </Button>
-              )}
-              <Button variant="outlined" onClick={() => void handleEvaluatorExport()} disabled={!completenessCheck.complete}>
-                Export Excel
-              </Button>
-              <Button variant="outlined" onClick={handleEvaluatorDownloadPdf} disabled={!completenessCheck.complete}>
-                Download PDF
-              </Button>
-              {!isSheetLocked ? (
-                <>
-                  <Button variant="outlined" onClick={() => handleSave(true)}>Save as Draft</Button>
-                  <Button variant="contained" onClick={() => handleSave(false)} disabled={!completenessCheck.complete}>
-                    {needsSheetCorrection ? 'Resubmit Sheet' : 'Submit Sheet'}
+                  <Button variant="text" onClick={handleCancelSheet}>
+                    Cancel
                   </Button>
-                </>
-              ) : (
-                <Button variant="outlined" onClick={() => setSheetDialogOpen(false)}>
-                  Close
+                )}
+                <Button variant="outlined" onClick={() => void handleEvaluatorExport()} disabled={!completenessCheck.complete}>
+                  Export Excel
                 </Button>
-              )}
-            </Box>
+                <Button variant="outlined" onClick={handleEvaluatorDownloadPdf} disabled={!completenessCheck.complete}>
+                  Download PDF
+                </Button>
+                {!isSheetLocked ? (
+                  <>
+                    <Button variant="outlined" onClick={() => handleSave(true)}>Save as Draft</Button>
+                    <Button variant="contained" onClick={() => handleSave(false)} disabled={!completenessCheck.complete}>
+                      {needsSheetCorrection ? 'Resubmit Sheet' : 'Submit Sheet'}
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="outlined" onClick={() => setSheetDialogOpen(false)}>
+                    Close
+                  </Button>
+                )}
+              </Box>
             </>
           ) : (
             <Alert severity="info">

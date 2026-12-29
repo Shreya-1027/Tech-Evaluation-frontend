@@ -254,7 +254,10 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="transcripts"
           element={
-            <ProtectedRoute requiredPermissions={routePermissions['/transcripts']}>
+            <ProtectedRoute
+              allowedRoles={[UserRole.MAIN_ADMIN, UserRole.EVALUATOR_ADMIN, UserRole.RECRUITER]}
+              requiredPermissions={routePermissions['/transcripts']}
+            >
               <TranscriptsPage />
             </ProtectedRoute>
           }

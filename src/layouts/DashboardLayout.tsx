@@ -46,7 +46,6 @@ import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
-import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import type { SidebarNavItem } from '../components/SidebarNav';
 import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
@@ -107,7 +106,6 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
           icon: <HistoryOutlinedIcon fontSize="small" />,
           children: [
             { label: 'Evaluation Sheet', path: '/tech-evaluation-sheet', icon: <TableChartOutlinedIcon fontSize="small" /> },
-            { label: 'Transcript', path: '/transcripts', icon: <DescriptionOutlinedIcon fontSize="small" /> },
           ],
         },
       ];
@@ -775,9 +773,7 @@ export const DashboardLayout: React.FC = () => {
                       ? 'Evaluations Review and Feedback'
                     : currentUser?.role === UserRole.EVALUATOR_ADMIN && seg === 'interviews'
                         ? 'My Evaluations'
-                        : currentUser?.role === UserRole.EVALUATOR && seg === 'transcripts'
-                          ? 'Transcript'
-                          : BREADCRUMB_TITLES[seg] || seg;
+                        : BREADCRUMB_TITLES[seg] || seg;
                 const isLast = idx === pathSegments.length - 1;
                 return (
                   <Typography
