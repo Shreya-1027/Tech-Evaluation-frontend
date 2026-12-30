@@ -525,7 +525,7 @@ export const EvaluationRequestsPage: React.FC = () => {
                 <TextField label="Request Type" value="Re-Interview" slotProps={{ input: { readOnly: true } }} />
                 <TextField label="Original Re-Interview Request" value={String(reinterviewContext.requestId || 'Unavailable')} slotProps={{ input: { readOnly: true } }} />
                 <TextField label="Candidate Name" value={String(selectedCandidate?.name || reinterviewContext.candidateName || '')} slotProps={{ input: { readOnly: true } }} />
-                <TextField label="Candidate ID" value={String(selectedCandidate?.id || reinterviewContext.candidateId || '')} slotProps={{ input: { readOnly: true } }} />
+                {currentUser?.role !== UserRole.EVALUATOR_ADMIN && <TextField label="Candidate ID" value={String(selectedCandidate?.id || reinterviewContext.candidateId || '')} slotProps={{ input: { readOnly: true } }} />}
                 <TextField label="Job Title" value={String(selectedJob?.jobTitle || reinterviewContext.jobTitle || selectedCandidate?.appliedPosition || '')} slotProps={{ input: { readOnly: true } }} />
                 <TextField label="Job ID" value={String(selectedJob?.jobId || reinterviewContext.jobId || '')} slotProps={{ input: { readOnly: true } }} />
                 <TextField label="Client Name" value={String(selectedCandidate?.clientName || reinterviewContext.clientName || '')} slotProps={{ input: { readOnly: true } }} />

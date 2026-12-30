@@ -34,6 +34,7 @@ export const CandidateProfilePage: React.FC = () => {
   const { currentUser } = useAuth();
   const { showToast } = useToast();
   const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
+  const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const {
     candidates,
     evaluations,
@@ -88,7 +89,7 @@ export const CandidateProfilePage: React.FC = () => {
               <StatusBadge status={candidate.evaluationStatus} size="md" />
             </Box>
             <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>
-              <span className="font-mono-tabular">{candidate.id}</span> · {candidate.appliedPosition} · <ClientName name={candidate.clientName} /> ({candidate.market})
+              {!isEvaluatorAdmin && <><span className="font-mono-tabular">{candidate.id}</span> · </>}{candidate.appliedPosition} · <ClientName name={candidate.clientName} /> ({candidate.market})
             </Typography>
           </Box>
 

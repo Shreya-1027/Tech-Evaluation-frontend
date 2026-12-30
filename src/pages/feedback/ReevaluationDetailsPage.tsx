@@ -124,7 +124,6 @@ export const ReevaluationDetailsPage: React.FC = () => {
             </Box>
             <StatusBadge status={status || 'Recheck Pending'} size="md" />
           </Box>
-          <Typography variant="body2"><strong>Candidate ID:</strong> {String(record.candidateId || '—')}</Typography>
           <Typography variant="body2"><strong>Interview ID:</strong> {String(record.evaluationId || record.interviewId || '—')}</Typography>
           <Typography variant="body2"><strong>Requested by:</strong> {String(record.recruiterName || 'Recruiter')} · {formatDateTime(String(record.requestedAt || ''))}</Typography>
           <Alert severity="warning" sx={{ borderRadius: '10px' }}>

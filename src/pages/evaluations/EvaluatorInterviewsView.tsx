@@ -41,7 +41,7 @@ import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
 import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AdminInterviewEvaluationPanel } from '../../components/AdminInterviewEvaluationPanel';
 import { CandidateInterviewDetails } from '../../components/CandidateInterviewDetails';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
@@ -180,6 +180,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
   } = useAppState();
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const evaluatorTz = currentUser?.timezone || 'Asia/Kolkata';
@@ -326,6 +327,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
     if (!isEvaluatorAdmin) {
       if (evaluatorBuckets.upcoming.some((i) => i.id === paramId)) {
         setActiveTab('upcoming');
+        setDetailInterviewId(paramId);
       } else if (evaluatorBuckets.completed.some((i) => i.id === paramId)) {
         setActiveTab('completed');
       } else if (evaluatorBuckets.incomplete.some((i) => i.id === paramId)) {
@@ -464,7 +466,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
           : `Technical Evaluator Admin Interviews - ${activeTab}`,
         tabList.map((interview) => ({
           [isEvaluatorAdmin ? 'Evaluation ID' : 'Interview ID']: interview.id,
-          'Candidate ID': interview.candidateId,
+          ...(!isEvaluatorAdmin ? { 'Candidate ID': interview.candidateId } : {}),
           Candidate: interview.candidateName,
           Position: interview.appliedPosition,
           Client: interview.clientName,
@@ -514,16 +516,46 @@ export const EvaluatorInterviewsView: React.FC = () => {
     setRowModalSection(null);
   };
 
-  const handleJoinInterviewDirect = (iv: InterviewDto) => {
+  const handleJoinInterviewDirect = async (iv: InterviewDto) => {
     const effectiveLink = iv.meetingLink || iv.recruiterInviteLink || null;
-    if (!effectiveLink) {
-      showToast('No interview joining link attached yet.', 'info');
+    if (isEvaluatorAdmin) {
+      if (!effectiveLink) {
+        showToast('No interview joining link attached yet.', 'info');
+        return;
+      }
+      window.open(effectiveLink, '_blank', 'noopener,noreferrer');
+      if (['Scheduled', 'Upcoming', 'Rescheduled'].includes(iv.status)) {
+        try {
+          await handleJoinInterview(iv.id);
+        } catch {
+          // handleJoinInterview displays the API error.
+        }
+      }
       return;
     }
-    window.open(effectiveLink, '_blank', 'noopener,noreferrer');
-    if (['Scheduled', 'Upcoming', 'Rescheduled'].includes(iv.status)) {
-      void handleJoinInterview(iv.id);
+
+    if (!['Scheduled', 'Upcoming', 'Rescheduled', 'In Progress'].includes(iv.status)) {
+      showToast('This interview is not ready to join.', 'info');
+      return;
     }
+
+    if (effectiveLink) {
+      window.open(effectiveLink, '_blank', 'noopener,noreferrer');
+    }
+    if (iv.status === 'Scheduled') {
+      try {
+        await handleJoinInterview(iv.id);
+      } catch {
+        // handleJoinInterview displays the API error; don't enter a workspace whose session failed to start.
+        return;
+      }
+    }
+
+    // Initialize first so the workspace transcript request cannot race session creation.
+    setDetailInterviewId(iv.id);
+    setRowModalSection(null);
+    navigate(`/interviews?id=${encodeURIComponent(iv.id)}&tab=upcoming`);
+    if (!effectiveLink) showToast('Interview workspace opened. No external meeting link is attached.', 'info');
   };
 
   useEffect(() => {
@@ -1305,6 +1337,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                               <Button
                                 size="small"
                                 variant="contained"
+                                color="primary"
                                 startIcon={<LaunchOutlinedIcon fontSize="small" />}
                                 sx={{ whiteSpace: 'nowrap' }}
                                 onClick={() => handleJoinInterviewDirect(iv)}
@@ -1335,7 +1368,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
 
       {/* Evaluator Admin View Details Dialog (unchanged) */}
       {
-        isEvaluatorAdmin ? (
+        isEvaluatorAdmin || (Boolean(activeInterview) && rowModalSection === null) ? (
           <Dialog
             open={Boolean(activeInterview)}
             onClose={closeDetailDialog}
@@ -1456,7 +1489,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                     </AccordionDetails>
                   </Accordion>
 
-                  {activeInterview.status === 'Completed' && (
+                  {isEvaluatorAdmin && activeInterview.status === 'Completed' && (
                     <Box key={`${activeInterview.id}-${adminFormsFocusKey}`} id="admin-interview-evaluation-forms">
                       <AdminInterviewEvaluationPanel
                         interview={{

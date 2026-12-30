@@ -1496,10 +1496,6 @@ export const TeAdminInterviewsView: React.FC = () => {
                   <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
                     Rejection Remarks
                   </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Candidate ID: {completeDialogInterview.candidateId || '—'} · Evaluation ID:{' '}
-                    {completeDialogInterview.id}
-                  </Typography>
                   {rejectionRemarksSubmitted(completeDialogInterview) && completeDialogInterview.status === 'Completed' && (
                     <Alert severity="success" sx={{ borderRadius: '10px' }}>
                       Submitted to the Recruiter
@@ -1562,10 +1558,6 @@ export const TeAdminInterviewsView: React.FC = () => {
                 >
                   <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
                     Incomplete Evaluation
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Candidate ID: {completeDialogInterview.candidateId || '—'} · Evaluation ID:{' '}
-                    {completeDialogInterview.id}
                   </Typography>
                   {incompleteRemarksSubmitted(completeDialogInterview) && completeDialogInterview.status === 'Completed' && (
                     <Alert severity="success" sx={{ borderRadius: '10px' }}>

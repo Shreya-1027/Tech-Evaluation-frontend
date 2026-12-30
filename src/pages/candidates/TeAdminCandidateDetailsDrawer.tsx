@@ -397,9 +397,6 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
                   <Typography sx={{ fontWeight: 700, fontSize: '1rem', lineHeight: 1.3 }}>
                     {candidate.name}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block' }}>
-                    {candidate.id}
-                  </Typography>
                   <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)', mt: 0.2, fontSize: '0.84rem' }}>
                     {candidate.appliedPosition}
                   </Typography>

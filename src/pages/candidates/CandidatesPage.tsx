@@ -1724,17 +1724,6 @@ export const CandidatesPage: React.FC = () => {
             <Typography sx={{ fontWeight: 600, fontSize: '0.8125rem', lineHeight: 1.3, color: 'var(--color-text-primary)', ...teAdminEllipsisSx }}>
               {r.name}
             </Typography>
-            <Typography
-              sx={{
-                display: 'block',
-                color: 'var(--color-text-secondary)',
-                fontSize: '0.68rem',
-                lineHeight: 1.25,
-                ...teAdminEllipsisSx,
-              }}
-            >
-              {r.id}
-            </Typography>
           </Box>
         </Box>
       ),
@@ -2229,7 +2218,9 @@ export const CandidatesPage: React.FC = () => {
           ) : (
             <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.name}</Typography>
           )}
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{r.id} · {r.appliedPosition}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            {isEvaluatorAdmin ? r.appliedPosition : `${r.id} · ${r.appliedPosition}`}
+          </Typography>
           <Typography variant="caption" color="text.secondary">{isMainAdmin ? r.team || 'Unassigned' : r.department} · {r.market}</Typography>
         </Box>
       ),
@@ -2451,7 +2442,7 @@ export const CandidatesPage: React.FC = () => {
   const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
     try {
       const rows = visibleCandidates.map((candidate) => ({
-        'Candidate ID': candidate.id,
+        ...(!isEvaluatorAdmin ? { 'Candidate ID': candidate.id } : {}),
         Candidate: candidate.name,
         Email: candidate.email,
         Phone: candidate.phone,
