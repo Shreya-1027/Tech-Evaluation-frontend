@@ -708,7 +708,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const mappedStatus: EvaluationStatus =
           ['Evaluation Requested', 'Pending Assignment'].includes(iv.status)
             ? 'Evaluation Requested'
-            : ['Under Review', 'Assigned', 'Scheduled', 'In Progress'].includes(iv.status)
+            : ['Under Review', 'Assigned', 'Scheduled', 'In Progress', 'Reschedule Requested', 'Rescheduled'].includes(iv.status)
             ? iv.status as EvaluationStatus
             : iv.status === 'Completed'
             ? 'Awaiting Feedback'
@@ -733,6 +733,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             recruiterName: iv.inviteSentBy || 'Ananya Sharma',
             evaluatorId: iv.evaluatorId || undefined,
             evaluatorName: iv.evaluatorName || undefined,
+            evaluatorAssigned: iv.evaluatorAssigned ?? Boolean(iv.evaluatorId),
             requiredSkills: iv.requiredSkills || [],
             status: mappedStatus,
             requestedAt: iv.requestedAt || new Date().toISOString(),
@@ -759,13 +760,20 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             market: iv.market || cur.market,
             evaluatorId: iv.evaluatorId || cur.evaluatorId || undefined,
             evaluatorName: iv.evaluatorName || cur.evaluatorName || undefined,
+            evaluatorAssigned: iv.evaluatorAssigned ?? Boolean(iv.evaluatorId),
             requiredSkills: iv.requiredSkills?.length ? iv.requiredSkills : cur.requiredSkills,
             status: iv.status === 'Completed' && ['Feedback Submitted', 'Under Review', 'Approved', 'Returned for Correction', 'Additional Information Requested', 'Report Generated', 'Completed'].includes(cur.status)
               ? cur.status
               : mappedStatus,
             requestedAt: iv.requestedAt || cur.requestedAt,
-            scheduledStart: iv.scheduledStart || cur.scheduledStart || undefined,
-            scheduledEnd: iv.scheduledEnd || cur.scheduledEnd || undefined,
+            scheduledStart: iv.scheduledStart
+              || (['Draft', 'Evaluation Requested', 'Pending Assignment'].includes(iv.status)
+                ? iv.preferredStart || undefined
+                : cur.scheduledStart || undefined),
+            scheduledEnd: iv.scheduledEnd
+              || (['Draft', 'Evaluation Requested', 'Pending Assignment'].includes(iv.status)
+                ? iv.preferredEnd || undefined
+                : cur.scheduledEnd || undefined),
             timezone: iv.timezone || cur.timezone,
             meetingPlatform: iv.meetingPlatform || cur.meetingPlatform || undefined,
             meetingLink: iv.meetingLink || cur.meetingLink || undefined,

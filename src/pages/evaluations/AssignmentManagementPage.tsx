@@ -123,12 +123,20 @@ export const AssignmentManagementPage: React.FC = () => {
       || evaluators[0]?.id
       || ''
     );
-    const requestedStart = iv.scheduledStart || iv.preferredStart;
-    const requestedEnd = iv.scheduledEnd || iv.preferredEnd;
+    const requestedStart = (iv.status === 'Reschedule Requested' && iv.rescheduleRequestedStart)
+      || iv.scheduledStart
+      || iv.preferredStart;
+    const requestedEnd = (iv.status === 'Reschedule Requested' && iv.rescheduleRequestedEnd)
+      || iv.scheduledEnd
+      || iv.preferredEnd;
     setSchedDate(requestedStart ? requestedStart.slice(0, 10) : '2026-12-12');
     setSchedStartTime(requestedStart ? requestedStart.slice(11, 16) : '10:00');
     setSchedEndTime(requestedEnd ? requestedEnd.slice(11, 16) : '11:00');
-    setSchedTz(iv.timezone || 'Asia/Kolkata');
+    setSchedTz(
+      (iv.status === 'Reschedule Requested' && iv.rescheduleRequestedTimezone)
+      || iv.timezone
+      || 'Asia/Kolkata',
+    );
     setPlatform(iv.meetingPlatform || 'Zoom');
     setManualLink(iv.meetingLink || '');
   };

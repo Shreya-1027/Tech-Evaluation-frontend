@@ -37,6 +37,8 @@ export type EvaluationStatus =
   | 'Pending Assignment'
   | 'Assigned'
   | 'Scheduled'
+  | 'Reschedule Requested'
+  | 'Rescheduled'
   | 'Awaiting Feedback'
   | 'Feedback Submitted'
   | 'Under Review'
@@ -233,6 +235,7 @@ export interface EvaluationRecord {
   recruiterName: string;
   evaluatorId?: string;
   evaluatorName?: string;
+  evaluatorAssigned?: boolean;
   requiredSkills: string[];
   status: EvaluationStatus;
   requestedAt: string;
@@ -865,9 +868,13 @@ export interface InterviewDto {
   department: string;
   market: MarketType;
   evaluatorId: string | null;
+  evaluatorAssigned?: boolean;
   preferredEvaluatorId?: string | null;
   preferredStart?: string | null;
   preferredEnd?: string | null;
+  rescheduleRequestedStart?: string | null;
+  rescheduleRequestedEnd?: string | null;
+  rescheduleRequestedTimezone?: string | null;
   evaluatorName: string | null;
   evaluatorEmployeeId: string | null;
   clientId: string;

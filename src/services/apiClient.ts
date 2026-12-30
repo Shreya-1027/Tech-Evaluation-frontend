@@ -690,6 +690,7 @@ export const evaluatorsApi = {
     status?: string;
     timezone?: string;
     durationMins?: number;
+    interviewId?: string;
   }) => {
     const qs = new URLSearchParams();
     if (filters?.date) qs.set('date', filters.date);
@@ -698,6 +699,7 @@ export const evaluatorsApi = {
     if (filters?.toDate) qs.set('toDate', filters.toDate);
     if (filters?.timezone) qs.set('timezone', filters.timezone);
     if (filters?.durationMins) qs.set('durationMins', String(filters.durationMins));
+    if (filters?.interviewId) qs.set('interviewId', filters.interviewId);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiFetch<{
       availability: RecruiterAvailabilityDto[];
@@ -1202,12 +1204,20 @@ export const interviewsApi = {
     apiFetch<{ interview: InterviewDto }>(`/interviews/${encodeURIComponent(interviewId)}/swap-requests/${encodeURIComponent(requestId)}/resolve`, {
       method: 'POST', body: JSON.stringify({ status, adminNotes, replacementEvaluatorId }),
     }),
-  requestReschedule: (interviewId: string, reason?: string) =>
+  requestReschedule: (
+    interviewId: string,
+    reason?: string,
+    requestedSlot?: {
+      requestedStart: string;
+      requestedEnd: string;
+      availabilityReference: string;
+    }
+  ) =>
     apiFetch<{ ok: boolean; interview: InterviewDto }>(
       `/interviews/${encodeURIComponent(interviewId)}/request-reschedule`,
       {
         method: 'POST',
-        body: JSON.stringify({ reason }),
+        body: JSON.stringify({ reason, ...requestedSlot }),
       }
     ),
 };
