@@ -23,7 +23,6 @@ import { PageTransition } from '../../components/PageTransition';
 import { candidatesApi, feedbackApi, interviewsApi } from '../../services/apiClient';
 import { CandidateDto, InterviewDto } from '../../types';
 import { formatDateOnly } from '../../utils/formatters';
-import { isRecruiterDocumentVisible } from '../../services/sharedWorkflowStore';
 
 const REQUEST_GRID_COLUMNS = 'minmax(280px, 2fr) minmax(180px, 1.15fr) 170px 240px';
 const REQUEST_TABLE_MIN_WIDTH = 950;
@@ -176,18 +175,6 @@ export const RecruiterDashboard: React.FC = () => {
     evaluation.status !== 'Completed'
     && isWithinDateRange(evaluation.scheduledStart || evaluation.requestedAt, appliedFromDate, appliedToDate)
   ).length;
-  const feedbackReceived = useMemo(() => {
-    const candidateIds = new Set(recruiterCandidates.map((candidate) => candidate.id));
-    return feedbackRecords.filter((record) => {
-      return (
-        isRecruiterDocumentVisible(record) &&
-        typeof record.submittedAt === 'string' &&
-        Number.isFinite(Date.parse(record.submittedAt)) &&
-        typeof record.candidateId === 'string' &&
-        candidateIds.has(record.candidateId)
-      );
-    }).length;
-  }, [feedbackRecords, recruiterCandidates]);
 
   const updateDateRange = (nextFrom: string, nextTo: string) => {
     setFromDate(nextFrom);

@@ -64,20 +64,11 @@ export const RecruiterReevaluationPanel: React.FC = () => {
   useSharedWorkflowSync(reload);
 
   const visibleRows = useMemo(() => {
-    let scheduledIds: string[] = [];
-    try {
-      const raw = sessionStorage.getItem('scheduledReinterviewRequests');
-      scheduledIds = raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      scheduledIds = [];
-    }
-    const applyScheduledStatus = (list: Array<Record<string, unknown>>) =>
-      list.map((row) => (scheduledIds.includes(String(row.id || '')) ? { ...row, status: 'Scheduled' } : row));
     const actualRows = rows.filter((row) =>
-      ['Rejected', 'Reviewed', 'Pending Recruiter Approval', 'Accepted', 'Re-interview Rejected'].includes(String(row.status || ''))
+      ['Rejected', 'Reviewed', 'Pending Recruiter Approval', 'Accepted', 'Re-interview Rejected', 'Scheduled'].includes(String(row.status || ''))
     );
-    if (actualRows.length || !API_CONFIG.mock || !import.meta.env.DEV || !requestLoadComplete) return applyScheduledStatus(actualRows);
-    return applyScheduledStatus(demoRows);
+    if (actualRows.length || !API_CONFIG.mock || !import.meta.env.DEV || !requestLoadComplete) return actualRows;
+    return demoRows;
   }, [demoRows, requestLoadComplete, rows]);
 
   const sheetFor = (row: Record<string, unknown>) => {

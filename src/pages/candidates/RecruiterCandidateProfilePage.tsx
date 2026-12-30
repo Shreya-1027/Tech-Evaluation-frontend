@@ -240,21 +240,30 @@ export const RecruiterCandidateProfilePage: React.FC = () => {
         });
     }
 
-    getCandidateJobDescription(candidate.id)
+    candidatesApi.jd(candidate.id)
       .then(async (document) => {
-        if (!document) return;
-        const prepared = await prepareCandidateDocument(document.blob, document.name, document.type);
+        const prepared = await prepareCandidateDocument(document.blob, document.fileName, document.contentType);
         if (active) {
           setJobDescriptionDocument({
-            ...document,
-            blob: prepared.blob,
+            id: `jd-${candidate.id}`,
+            candidateId: candidate.id,
+            kind: 'jd',
+            name: prepared.fileName,
             type: prepared.contentType,
             size: prepared.blob.size,
+            blob: prepared.blob,
+            uploadedAt: candidate.createdDate || new Date().toISOString(),
           });
         }
       })
       .catch((error: unknown) => {
-        if (active) setJdError(error instanceof Error ? error.message : 'Unable to load the JD document.');
+        if (!active) return;
+        const message = error instanceof Error ? error.message : 'Unable to load the JD document.';
+        if (/not found|404/i.test(message)) {
+          setJobDescriptionDocument(null);
+        } else {
+          setJdError(message);
+        }
       })
       .finally(() => {
         if (active) setJdLoading(false);

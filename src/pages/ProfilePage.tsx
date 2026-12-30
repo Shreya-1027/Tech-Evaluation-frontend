@@ -26,7 +26,6 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { useAuth } from '../context/AuthContext';
-import { useAppState } from '../context/AppStateContext';
 import { useToast } from '../context/ToastContext';
 import { ALL_TIMEZONES } from '../utils/formatters';
 import {
@@ -40,7 +39,7 @@ import {
 import { PageTransition } from '../components/PageTransition';
 import { TablePaginationFooter } from '../components/TablePaginationFooter';
 import { EditableProfile, saveUserProfile } from '../services/profileStorage';
-import { adminApi, evaluatorsApi } from '../services/apiClient';
+import { adminApi, authApi, evaluatorsApi } from '../services/apiClient';
 import { SkillsetManagementPage } from './evaluators/SkillsetManagementPage';
 import { useTablePagination } from '../hooks/useTablePagination';
 
@@ -66,19 +65,14 @@ const resolveSkillPriority = (skill: EvaluatorSkillsetDto, index: number): Skill
 
 export const ProfilePage: React.FC = () => {
   const { currentUser, evaluatorId, updateCurrentUserProfile } = useAuth();
-  const { users, updateUser } = useAppState();
   const { showToast } = useToast();
 
-  const profileUser = currentUser ? users.find((user) => user.id === currentUser.id) || currentUser : null;
+  const profileUser = currentUser;
   const isEvaluator = currentUser?.role === UserRole.EVALUATOR;
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
-  const selfEvaluatorId =
-    evaluatorId
-    || currentUser?.evaluatorId
-    || null;
-  const usesEvaluatorProfile = Boolean((isEvaluator || isEvaluatorAdmin) && selfEvaluatorId);
-
   const [evalProfile, setEvalProfile] = useState<EvaluatorProfileDto | null>(null);
+  const selfEvaluatorId = evaluatorId || currentUser?.evaluatorId || evalProfile?.id || null;
+  const usesEvaluatorProfile = Boolean(isEvaluator || isEvaluatorAdmin);
   const [name, setName] = useState(profileUser?.name || '');
   const [phone, setPhone] = useState(profileUser?.phone || '');
   const [timezone, setTimezone] = useState(profileUser?.timezone || 'Asia/Kolkata');
@@ -117,16 +111,20 @@ export const ProfilePage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!usesEvaluatorProfile || !selfEvaluatorId) return;
+    if (!usesEvaluatorProfile) return;
     let cancelled = false;
     const fetchProfile = () => {
       evaluatorsApi
-        .get(selfEvaluatorId)
+        .getMyProfile()
         .then((res) => {
           if (cancelled) return;
           applyEvaluatorProfile(res.evaluator);
         })
-        .catch(() => {});
+        .catch((error) => {
+          if (!cancelled) {
+            showToast(error instanceof Error ? error.message : 'Unable to load evaluator profile.', 'error');
+          }
+        });
     };
     fetchProfile();
     window.addEventListener('focus', fetchProfile);
@@ -136,7 +134,7 @@ export const ProfilePage: React.FC = () => {
       window.removeEventListener('focus', fetchProfile);
       window.removeEventListener('sylvaeval-shifts-updated', fetchProfile);
     };
-  }, [usesEvaluatorProfile, selfEvaluatorId, applyEvaluatorProfile]);
+  }, [usesEvaluatorProfile, applyEvaluatorProfile, showToast]);
 
   useEffect(() => {
     if (!isEvaluatorAdmin) return;
@@ -318,11 +316,22 @@ export const ProfilePage: React.FC = () => {
     };
 
     try {
-      if (usesEvaluatorProfile && selfEvaluatorId) {
-        const res = await evaluatorsApi.updateProfile(selfEvaluatorId, {
-          name: trimmedName,
-          contactNumber: trimmedPhone,
-          timezone,
+      const commonProfile = await authApi.updateMe({
+        name: trimmedName,
+        phone: trimmedPhone,
+        timezone,
+      });
+      const savedProfile = {
+        ...profile,
+        name: commonProfile.user.name,
+        phone: commonProfile.user.phone,
+        timezone: commonProfile.user.timezone,
+      };
+      saveUserProfile(profileUser.id, savedProfile);
+      updateCurrentUserProfile(savedProfile);
+
+      if (usesEvaluatorProfile) {
+        const res = await evaluatorsApi.updateMyProfile({
           overallExperienceYears: Number(overallExp),
           expertiseLevel,
           availabilityStatus,
@@ -330,9 +339,6 @@ export const ProfilePage: React.FC = () => {
         });
         applyEvaluatorProfile(res.evaluator);
       }
-      saveUserProfile(profileUser.id, profile);
-      updateUser(profileUser.id, profile);
-      updateCurrentUserProfile(profile);
       showToast('Profile changes saved', 'success');
     } catch (error) {
       showToast(

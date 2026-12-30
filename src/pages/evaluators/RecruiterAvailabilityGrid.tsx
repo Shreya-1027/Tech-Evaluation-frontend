@@ -145,7 +145,30 @@ function getShiftDay(
   preferProfileSchedule = false
 ): ShiftDay {
   if (preferProfileSchedule) {
-    return getProfileShiftDay(evaluator, weekday);
+    const profileDay = getProfileShiftDay(evaluator, weekday);
+    const assigned = shifts.find((shift) =>
+      shift.id === evaluator.shiftId
+      || shift.id === evaluator.workingShift
+      || shift.name === evaluator.shiftName
+      || shift.name === evaluator.workingShift
+    );
+    if (!assigned) return profileDay;
+    const hours = assigned.days[weekday];
+    const start = hours.start
+      ? timeOf(Math.max(minutesOf(profileDay.start), minutesOf(hours.start)))
+      : profileDay.start;
+    const end = hours.end
+      ? timeOf(Math.min(minutesOf(profileDay.end), minutesOf(hours.end)))
+      : profileDay.end;
+    return {
+      start,
+      end,
+      timezone: assigned.timezone || profileDay.timezone,
+      enabled: assigned.active && hours.enabled && profileDay.enabled && minutesOf(end) > minutesOf(start),
+      breaks: assigned.breaks
+        .filter((item) => item.days.includes(weekday))
+        .map((item) => ({ name: item.name || 'Break', start: item.start, end: item.end })),
+    };
   }
 
   const assigned = shifts.find((shift) => shift.id === evaluator.shiftId || shift.id === evaluator.workingShift || shift.name === evaluator.shiftName || shift.name === evaluator.workingShift);
@@ -381,8 +404,8 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
       : undefined;
     if (breakOverride) {
       return {
-        state: 'Available',
-        detail: 'Available during this time.',
+        state: 'Break',
+        detail: 'This period overlaps a configured break.',
         isPast: false,
         lockedByInterview: false,
       };
@@ -411,8 +434,8 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
       : shift.breaks.find((item) => overlap(slotStart, slotEnd, minutesOf(item.start), minutesOf(item.end)));
     if (breakMatch && !availableOverride) {
       return {
-        state: 'Available',
-        detail: 'Available during this time.',
+        state: 'Break',
+        detail: `${breakMatch.name} break.`,
         isPast: false,
         lockedByInterview: false,
       };
@@ -703,7 +726,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                         <Box
                           component={selectable ? 'button' : 'div'}
                           type={selectable ? 'button' : undefined}
-                          onClick={selectable && selection ? (event) => {
+                          onClick={selectable && selection ? (event: React.MouseEvent<HTMLButtonElement>) => {
                             if (canOpenEditor) {
                               onEditSlot?.(selection, event.currentTarget);
                               return;

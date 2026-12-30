@@ -16,6 +16,15 @@ import { jobsApi, clientsApi } from '../services/apiClient';
 import { ClientDto, JobRecord, UserRole } from '../types';
 import { formatDateTime } from '../utils/formatters';
 import { extractJobDetails, normalizeWorkArrangement } from '../utils/jobDescriptionExtraction';
+import {
+  normalizeSkills,
+  validateExperience,
+  validateJobForm,
+  validateJobLocation,
+  validateJobNotes,
+  validateJobTitle,
+  validateRequiredSkills,
+} from '../utils/jobValidation';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 const fileToDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
@@ -52,6 +61,8 @@ export const JobsPage: React.FC = () => {
   const [form, setForm] = useState(emptyJob);
   const [error, setError] = useState('');
   const [extracting, setExtracting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [previewJobId, setPreviewJobId] = useState('');
   const [jdPreviewUrl, setJdPreviewUrl] = useState('');
   const [jdPreviewHtml, setJdPreviewHtml] = useState('');
@@ -273,13 +284,30 @@ export const JobsPage: React.FC = () => {
     }
   };
 
+  const formErrors = validateJobForm({
+    jobTitle: form.jobTitle,
+    clientId: form.clientId,
+    jobLocation: form.jobLocation,
+    experience: form.experience,
+    requiredSkills: form.requiredSkills,
+    jobDescriptionText: form.jobNotes,
+  });
+
   const save = async () => {
+    setTouched({
+      jobTitle: true,
+      clientId: true,
+      jobLocation: true,
+      experience: true,
+      requiredSkills: true,
+      jobDescriptionText: true,
+    });
     if (!editing && (!form.jobDescriptionFileName || !previewJobId)) {
       setError('Upload and successfully process a JD before creating the job.');
       return;
     }
-    if (!form.jobTitle.trim() || !form.clientId || !form.jobLocation.trim()) {
-      setError('Job title, client, and job location are required.');
+    if (Object.keys(formErrors).length > 0) {
+      setError('Please fix the highlighted validation errors before saving.');
       return;
     }
     const selectedClient = clients.find((client) => client.id === form.clientId);
@@ -287,9 +315,14 @@ export const JobsPage: React.FC = () => {
       ...form,
       workingLocationType: normalizeWorkArrangement(form.workingLocationType),
       jobId: editing?.jobId || previewJobId || undefined,
-      jobTitle: form.jobTitle.trim(), clientName: selectedClient?.name || form.clientName,
-      jobLocation: form.jobLocation.trim(), officeLocationName: form.officeLocationName.trim(),
+      jobTitle: form.jobTitle.trim(),
+      clientName: selectedClient?.name || form.clientName,
+      jobLocation: form.jobLocation.trim(),
+      officeLocationName: form.officeLocationName.trim(),
+      requiredSkills: normalizeSkills(form.requiredSkills),
+      jobDescriptionText: form.jobNotes.trim(),
     };
+    setSaving(true);
     try {
       if (editing) await jobsApi.update(editing.id, payload);
       else await jobsApi.create(payload);
@@ -298,6 +331,8 @@ export const JobsPage: React.FC = () => {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save job.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -428,13 +463,16 @@ export const JobsPage: React.FC = () => {
             label="Job Title"
             value={form.jobTitle}
             onChange={(e) => markManual('jobTitle', { jobTitle: e.target.value })}
+            onBlur={() => setTouched((prev) => ({ ...prev, jobTitle: true }))}
             required
-            helperText={form.extractedFields.jobTitle === 'extracted' ? 'Extracted from JD — review' : form.jobTitle ? 'Manually entered' : 'Missing — manual review required'}
+            error={Boolean(touched.jobTitle && formErrors.jobTitle)}
+            helperText={(touched.jobTitle && formErrors.jobTitle) || (form.extractedFields.jobTitle === 'extracted' ? 'Extracted from JD — review' : form.jobTitle ? 'Manually entered' : 'Missing — manual review required')}
           />
           <TextField select label="Client Name" value={form.clientId} onChange={(e) => {
             markManual('clientName', { clientId: e.target.value, clientName: clients.find((client) => client.id === e.target.value)?.name || '' });
-          }} required
-            helperText={form.extractedFields.clientName === 'extracted' ? 'Matched to Client Master — review' : form.clientId ? 'Manual selection — existing Client Master record' : 'Missing — select a Client Master record'}
+          }} onBlur={() => setTouched((prev) => ({ ...prev, clientId: true }))} required
+            error={Boolean(touched.clientId && formErrors.clientId)}
+            helperText={(touched.clientId && formErrors.clientId) || (form.extractedFields.clientName === 'extracted' ? 'Matched to Client Master — review' : form.clientId ? 'Manual selection — existing Client Master record' : 'Missing — select a Client Master record')}
           >
             {clients.filter((client) => client.active).map((client) => <MenuItem key={client.id} value={client.id}>{client.name}</MenuItem>)}
           </TextField>
@@ -442,15 +480,19 @@ export const JobsPage: React.FC = () => {
             label="Job Location"
             value={form.jobLocation}
             onChange={(e) => markManual('jobLocation', { jobLocation: e.target.value })}
+            onBlur={() => setTouched((prev) => ({ ...prev, jobLocation: true }))}
             required
-            helperText={form.extractedFields.jobLocation === 'extracted' ? 'Extracted from JD — review' : form.jobLocation ? 'Manually entered' : 'Missing — manual review required'}
+            error={Boolean(touched.jobLocation && formErrors.jobLocation)}
+            helperText={(touched.jobLocation && formErrors.jobLocation) || (form.extractedFields.jobLocation === 'extracted' ? 'Extracted from JD — review' : form.jobLocation ? 'Manually entered' : 'Missing — manual review required')}
           />
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
             <TextField
               label="Experience"
               value={form.experience}
               onChange={(e) => markManual('experience', { experience: e.target.value })}
-              helperText={form.extractedFields.experience === 'extracted' ? 'Extracted from JD — review' : form.experience ? 'Manually entered' : 'Missing — manual review required'}
+              onBlur={() => setTouched((prev) => ({ ...prev, experience: true }))}
+              error={Boolean(touched.experience && formErrors.experience)}
+              helperText={(touched.experience && formErrors.experience) || (form.extractedFields.experience === 'extracted' ? 'Extracted from JD — review' : form.experience ? 'Manually entered' : 'Missing — manual review required')}
             />
             <TextField select label="Status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as JobRecord['status'] })}>
               <MenuItem value="Active">Active</MenuItem><MenuItem value="Inactive">Inactive</MenuItem>
@@ -460,11 +502,23 @@ export const JobsPage: React.FC = () => {
             label="Required Skills"
             value={form.requiredSkills}
             onChange={(e) => markManual('requiredSkills', { requiredSkills: e.target.value })}
-            helperText={form.extractedFields.requiredSkills === 'extracted' ? 'Extracted from JD — review' : form.requiredSkills ? 'Manually entered' : 'Missing — manual review required'}
+            onBlur={() => setTouched((prev) => ({ ...prev, requiredSkills: true }))}
+            required
+            error={Boolean(touched.requiredSkills && formErrors.requiredSkills)}
+            helperText={(touched.requiredSkills && formErrors.requiredSkills) || (form.extractedFields.requiredSkills === 'extracted' ? 'Extracted from JD — review' : form.requiredSkills ? 'Manually entered' : 'Missing — manual review required')}
           />
-          <TextField label="Job Notes" value={form.jobNotes} onChange={(e) => setForm({ ...form, jobNotes: e.target.value })} multiline minRows={2} />
+          <TextField
+            label="Job Notes"
+            value={form.jobNotes}
+            onChange={(e) => setForm({ ...form, jobNotes: e.target.value })}
+            onBlur={() => setTouched((prev) => ({ ...prev, jobDescriptionText: true }))}
+            error={Boolean(touched.jobDescriptionText && formErrors.jobDescriptionText)}
+            helperText={(touched.jobDescriptionText && formErrors.jobDescriptionText) || undefined}
+            multiline
+            minRows={2}
+          />
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}><Button onClick={() => setOpen(false)}>Cancel</Button><Button variant="contained" onClick={() => void save()}>{editing ? 'Save Changes' : 'Create Job'}</Button></DialogActions>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}><Button onClick={() => setOpen(false)}>Cancel</Button><Button variant="contained" disabled={saving || Object.keys(formErrors).length > 0} onClick={() => void save()}>{editing ? 'Save Changes' : 'Create Job'}</Button></DialogActions>
       </Dialog>
 
       <Dialog open={Boolean(viewing)} onClose={() => setViewing(null)} maxWidth="sm" fullWidth>

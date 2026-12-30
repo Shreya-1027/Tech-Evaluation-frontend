@@ -25,7 +25,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { PageTransition } from '../../components/PageTransition';
 import { CandidateDto, EvaluationRecord, InterviewDto, JobRecord, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
-import { candidatesApi, interviewsApi, jobsApi } from '../../services/apiClient';
+import { candidatesApi, feedbackApi, interviewsApi, jobsApi } from '../../services/apiClient';
 
 function dateAndTimeInZone(date: string, time: string, market: string): string {
   const zone = market === 'US' ? 'America/New_York' : market === 'UK' ? 'Europe/London' : 'Asia/Kolkata';
@@ -78,7 +78,7 @@ export const EvaluationRequestsPage: React.FC = () => {
   const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const routeLocation = useLocation();
-  const routeState = routeLocation.state as { selectedAvailability?: { evaluatorId: string; evaluatorName: string; date: string; startTime: string; endTime: string; timezone: string; startIso: string; endIso: string }; reinterviewContext?: Record<string, unknown> } | null;
+  const routeState = routeLocation.state as { selectedAvailability?: { availabilityReference: string; label: string; date: string; startTime: string; endTime: string; timezone: string; displayTimezone: string; startIso: string; endIso: string }; reinterviewContext?: Record<string, unknown> } | null;
   const selectedAvailability = routeState?.selectedAvailability;
   const reinterviewContext = routeState?.reinterviewContext;
 
@@ -138,11 +138,7 @@ export const EvaluationRequestsPage: React.FC = () => {
   const candidateTimezoneDefault = selectedCandidate?.candidateTimezone
     || timezoneForMarket(selectedCandidate?.market || 'Domestic');
   const candidateTimezone = candidateTimezoneOverride || candidateTimezoneDefault;
-  const evaluatorTimezoneDefault = selectedAvailability?.timezone
-    || (selectedAvailability?.evaluatorId
-      ? evaluators.find((evaluator) => evaluator.id === selectedAvailability.evaluatorId)?.timezone
-      : undefined)
-    || '';
+  const evaluatorTimezoneDefault = selectedAvailability?.timezone || '';
   const evaluatorTimezone = evaluatorTimezoneOverride || evaluatorTimezoneDefault;
   const appointmentIso = selectedAvailability?.startIso
     || (selectedCandidate && evaluationDate && evaluationTime
@@ -251,8 +247,8 @@ export const EvaluationRequestsPage: React.FC = () => {
   const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
-    if (selectedAvailability && (!selectedAvailability.evaluatorId || !selectedAvailability.date || !selectedAvailability.startTime)) {
-      showToast('Selected evaluator slot is incomplete. Please select a valid slot.', 'error');
+    if (selectedAvailability && (!selectedAvailability.availabilityReference || !selectedAvailability.date || !selectedAvailability.startTime)) {
+      showToast('Selected availability slot is incomplete. Please select a valid slot.', 'error');
       return;
     }
     if (isRecruiter && !selectedJobId) {
@@ -277,36 +273,36 @@ export const EvaluationRequestsPage: React.FC = () => {
     }
     setSubmitting(true);
     try {
-      const response = await interviewsApi.create({
-        candidateId: selectedCandidateId,
-        instructions: instructions || 'Standard technical proficiency & architecture evaluation.',
-        priority,
-        durationMins: 60,
-        scheduledStart: selectedAvailability?.startIso || (evaluationDate && evaluationTime ? dateAndTimeInZone(evaluationDate, evaluationTime, selectedCandidate.market) : undefined),
-        scheduledEnd: selectedAvailability?.endIso,
-        evaluatorId: selectedAvailability?.evaluatorId,
-        timezone: evaluatorTimezoneOverride || selectedAvailability?.timezone || evaluatorTimezoneDefault || timezoneForMarket(selectedCandidate.market),
-        meetingLink: interviewLink || undefined,
-      });
-      setBackendRequests((previous) => [response.interview, ...previous.filter((request) => request.id !== response.interview.id)]);
-      syncBackendInterviews([response.interview]);
+      const scheduledStart = selectedAvailability?.startIso || (evaluationDate && evaluationTime ? dateAndTimeInZone(evaluationDate, evaluationTime, selectedCandidate.market) : undefined);
+      const timezone = selectedAvailability?.timezone
+        || evaluatorTimezoneOverride
+        || evaluatorTimezoneDefault
+        || timezoneForMarket(selectedCandidate.market);
+      const interview = reinterviewContext?.requestId && scheduledStart
+        ? (await feedbackApi.scheduleReinterview(String(reinterviewContext.requestId), {
+            scheduledStart,
+            durationMins: 60,
+            timezone,
+            instructions: instructions || 'Standard technical proficiency & architecture evaluation.',
+          })).interview as unknown as InterviewDto
+        : (await interviewsApi.create({
+            candidateId: selectedCandidateId,
+            instructions: instructions || 'Standard technical proficiency & architecture evaluation.',
+            priority,
+            durationMins: 60,
+            scheduledStart,
+            scheduledEnd: selectedAvailability?.endIso,
+            availabilityReference: selectedAvailability?.availabilityReference,
+            timezone,
+            meetingLink: interviewLink || undefined,
+          })).interview;
+      setBackendRequests((previous) => [interview, ...previous.filter((request) => request.id !== interview.id)]);
+      syncBackendInterviews([interview]);
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Could not save the evaluation request.', 'error');
       return;
     } finally {
       setSubmitting(false);
-    }
-    if (reinterviewContext?.requestId) {
-      try {
-        const raw = sessionStorage.getItem('scheduledReinterviewRequests');
-        const existing = raw ? (JSON.parse(raw) as string[]) : [];
-        const reqId = String(reinterviewContext.requestId);
-        if (!existing.includes(reqId)) {
-          sessionStorage.setItem('scheduledReinterviewRequests', JSON.stringify([...existing, reqId]));
-        }
-      } catch {
-        // Ignore storage errors
-      }
     }
     showToast(
       reinterviewContext
@@ -530,7 +526,6 @@ export const EvaluationRequestsPage: React.FC = () => {
                 <TextField label="Job ID" value={String(selectedJob?.jobId || reinterviewContext.jobId || '')} slotProps={{ input: { readOnly: true } }} />
                 <TextField label="Client Name" value={String(selectedCandidate?.clientName || reinterviewContext.clientName || '')} slotProps={{ input: { readOnly: true } }} />
                 <TextField label="Subject" value={String(reinterviewContext.subject || selectedCandidate?.appliedPosition || '')} slotProps={{ input: { readOnly: true } }} />
-                {selectedAvailability && <TextField label="Selected Evaluator" value={selectedAvailability.evaluatorName} slotProps={{ input: { readOnly: true } }} />}
               </>
             )}
             {isRecruiter && (
@@ -574,7 +569,7 @@ export const EvaluationRequestsPage: React.FC = () => {
               {!isRecruiter && <TextField label={isMainAdmin ? "Team" : "Department"} value={isMainAdmin ? selectedCandidate.team : selectedCandidate.department} slotProps={{ input: { readOnly: true } }} />}
               <TextField label="Work Location" value={location || selectedCandidate.location} onChange={(e) => setLocation(e.target.value)} />
               <TextField label="Evaluation Date" type="date" value={evaluationDate} onChange={(e) => { setEvaluationDate(e.target.value); setEvaluationTime(''); }} slotProps={{ htmlInput: { min: minEvaluationDate }, inputLabel: { shrink: true }, input: { readOnly: Boolean(selectedAvailability) } }} />
-              {selectedAvailability ? <TextField label="Selected Evaluator Slot · 60 minutes" value={`${selectedAvailability.evaluatorName} · ${selectedAvailability.date} · ${selectedAvailability.startTime}–${selectedAvailability.endTime} (60 minutes)`} slotProps={{ input: { readOnly: true } }} /> : <TextField select label="Evaluation Time · 60 minutes" value={evaluationTime} onChange={(e) => setEvaluationTime(e.target.value)} disabled={!evaluationDate}>
+              {selectedAvailability ? <TextField label="Selected Availability · 60 minutes" value={`${selectedAvailability.label} · ${selectedAvailability.date} · ${selectedAvailability.startTime}–${selectedAvailability.endTime} (${selectedAvailability.displayTimezone})`} slotProps={{ input: { readOnly: true } }} /> : <TextField select label="Evaluation Time · 60 minutes" value={evaluationTime} onChange={(e) => setEvaluationTime(e.target.value)} disabled={!evaluationDate}>
                 {timeOptions.map((option) => <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>)}
                 {evaluationDate && timeOptions.length === 0 && <MenuItem disabled value="">No suitable time available for this date</MenuItem>}
               </TextField>}
@@ -588,6 +583,7 @@ export const EvaluationRequestsPage: React.FC = () => {
                 label="Evaluator Time Zone"
                 value={evaluatorTimezone}
                 onChange={(event) => setEvaluatorTimezoneOverride(event.target.value)}
+                slotProps={{ input: { readOnly: Boolean(selectedAvailability) } }}
                 helperText={`Local appointment: ${formatAppointment(evaluatorTimezone)}`}
               />
             </>}
