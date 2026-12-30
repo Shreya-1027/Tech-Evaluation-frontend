@@ -39,6 +39,8 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 import SearchIcon from '@mui/icons-material/Search';
 import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../context/ToastContext';
@@ -175,6 +177,7 @@ export const EvaluatorsPage: React.FC = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [initialPassword, setInitialPassword] = useState('');
+  const [showInitialPassword, setShowInitialPassword] = useState(false);
   const [employeeId, setEmployeeId] = useState('');
   const [contactNumber, setContactNumber] = useState('');
   const [activateTarget, setActivateTarget] = useState<EvaluatorProfileDto | null>(null);
@@ -391,6 +394,7 @@ export const EvaluatorsPage: React.FC = () => {
     setName(evaluator?.name ?? '');
     setEmail(evaluator?.email ?? '');
     setInitialPassword('');
+    setShowInitialPassword(false);
     setEmployeeId(evaluator?.employeeId ?? '');
     setContactNumber(evaluator?.contactNumber ?? '');
 
@@ -1858,10 +1862,29 @@ export const EvaluatorsPage: React.FC = () => {
               {!editing && (
                 <TextField
                   label="Initial Password"
-                  type="password"
+                  type={showInitialPassword ? 'text' : 'password'}
                   value={initialPassword}
                   onChange={(e) => setInitialPassword(e.target.value)}
                   helperText={`${PASSWORD_POLICY_HINT} The evaluator uses this password to sign in.`}
+                  slotProps={{
+                    input: {
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton
+                            type="button"
+                            aria-label={showInitialPassword ? 'Hide password' : 'Show password'}
+                            onClick={() => setShowInitialPassword((visible) => !visible)}
+                            edge="end"
+                            size="small"
+                          >
+                            {showInitialPassword
+                              ? <VisibilityOffOutlinedIcon fontSize="small" />
+                              : <VisibilityOutlinedIcon fontSize="small" />}
+                          </IconButton>
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
                   required
                 />
               )}

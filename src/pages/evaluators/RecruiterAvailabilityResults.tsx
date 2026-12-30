@@ -1,10 +1,44 @@
 import React, { useMemo } from 'react';
-import { Box, Button, Chip, Paper, Typography } from '@mui/material';
+import { Box, Button, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
 import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
 import { RecruiterAvailabilityDto } from '../../types';
 
 type CalendarView = 'day' | 'week' | 'month';
+type GridCellStatus = 'Available' | 'Busy' | 'Break' | 'Leave' | 'Past' | 'Unavailable';
+
+const GRID_STATUS_STYLE: Record<GridCellStatus, { backgroundColor: string; color: string; borderColor: string }> = {
+  Available: {
+    backgroundColor: 'var(--color-success-soft)',
+    color: 'var(--color-success-text)',
+    borderColor: 'var(--color-success-border)',
+  },
+  Busy: {
+    backgroundColor: 'var(--color-error-soft)',
+    color: 'var(--color-error-text)',
+    borderColor: 'var(--color-error-border)',
+  },
+  Break: {
+    backgroundColor: 'var(--color-pending-soft)',
+    color: 'var(--color-pending-text)',
+    borderColor: 'var(--color-pending-border)',
+  },
+  Leave: {
+    backgroundColor: 'var(--color-primary-soft-bg)',
+    color: 'var(--color-primary)',
+    borderColor: 'var(--color-primary-soft-border)',
+  },
+  Past: {
+    backgroundColor: 'var(--color-bg-subtle)',
+    color: 'var(--color-text-muted)',
+    borderColor: 'var(--color-border-subtle)',
+  },
+  Unavailable: {
+    backgroundColor: 'var(--color-bg-subtle)',
+    color: 'var(--color-text-muted)',
+    borderColor: 'var(--color-border-subtle)',
+  },
+};
 
 interface Props {
   availability: RecruiterAvailabilityDto[];
@@ -69,10 +103,28 @@ export const RecruiterAvailabilityResults: React.FC<Props> = ({
   );
   const groupedDays = useMemo(() => {
     const dates = [...new Set(itemsInRange.map((slot) => slot.date))].sort();
-    return dates.map((date) => ({
-      date,
-      slots: itemsInRange.filter((slot) => slot.date === date).sort((a, b) => a.start.localeCompare(b.start)),
-    }));
+    return dates.map((date) => {
+      const slots = itemsInRange.filter((slot) => slot.date === date);
+      const labels = [...new Set(slots.map((slot) => slot.label))]
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      const intervals = new Map<string, typeof slots>();
+      slots.forEach((slot) => {
+        const key = `${slot.start}|${slot.end}`;
+        const interval = intervals.get(key);
+        if (interval) interval.push(slot);
+        else intervals.set(key, [slot]);
+      });
+      const rows = [...intervals.entries()]
+        .map(([key, interval]) => ({
+          key,
+          start: interval[0].start,
+          startTime: interval[0].startTime,
+          endTime: interval[0].endTime,
+          cells: new Map(interval.map((slot) => [slot.label, slot])),
+        }))
+        .sort((a, b) => a.start.localeCompare(b.start));
+      return { date, labels, rows };
+    });
   }, [itemsInRange]);
 
   const calendarMonth = dateObject(selectedDate);
@@ -92,9 +144,14 @@ export const RecruiterAvailabilityResults: React.FC<Props> = ({
     }
     onDateChange(addDays(selectedDate, direction * (view === 'week' ? 7 : 1)));
   };
-  const dayGroups = view === 'day'
-    ? groupedDays.filter((group) => group.date === selectedDate)
-    : groupedDays;
+  const dayGroups = view === 'week'
+    ? Array.from({ length: 7 }, (_, index) => {
+        const date = addDays(viewRange.first, index);
+        return groupedDays.find((group) => group.date === date) || { date, labels: [], rows: [] };
+      })
+    : view === 'day'
+      ? groupedDays.filter((group) => group.date === selectedDate)
+      : groupedDays;
   const availabilityLabel = view === 'month'
     ? formatDate(selectedDate, { month: 'long', year: 'numeric' })
     : view === 'week'
@@ -152,50 +209,180 @@ export const RecruiterAvailabilityResults: React.FC<Props> = ({
             );
           })}
         </Box>
-      ) : dayGroups.length === 0 ? (
+      ) : view === 'day' && dayGroups.length === 0 ? (
         <Typography sx={{ py: 4, textAlign: 'center', color: 'var(--color-text-secondary)' }}>
           No availability is configured for this date range.
         </Typography>
       ) : (
         <Box sx={{ display: 'grid', gap: 2 }}>
-          {dayGroups.map(({ date, slots }) => (
+          {dayGroups.map(({ date, labels, rows }) => (
             <Box key={date}>
               {view === 'week' && (
                 <Typography variant="subtitle2" sx={{ mb: 0.75, fontWeight: 700 }}>
                   {formatDate(date, { weekday: 'long', day: 'numeric', month: 'short' })}
                 </Typography>
               )}
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 1 }}>
-                {slots.map((slot, index) => {
-                  const selectable = slot.status === 'Available' && Boolean(slot.selectionRef);
-                  return (
-                    <Button
-                      key={`${slot.start}-${index}`}
-                      variant="outlined"
-                      disabled={!selectable}
-                      onClick={() => onSelect(slot)}
-                      sx={{
-                        minHeight: 64,
-                        justifyContent: 'space-between',
-                        gap: 1,
-                        textAlign: 'left',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text-primary)',
-                      }}
-                    >
-                      <Box>
-                        <Typography variant="body2" sx={{ fontWeight: 700 }}>{slot.label}</Typography>
-                        <Typography variant="caption">{slot.startTime}–{slot.endTime} · {slot.displayTimezone}</Typography>
-                      </Box>
-                      <Chip
-                        size="small"
-                        label={slot.status}
-                        color={slot.status === 'Available' ? 'success' : slot.status === 'Break' ? 'warning' : slot.status === 'Leave' ? 'secondary' : 'default'}
-                      />
-                    </Button>
-                  );
-                })}
-              </Box>
+              <TableContainer
+                sx={{
+                  maxWidth: '100%',
+                  overflowX: 'auto',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: '10px',
+                }}
+              >
+                <Table
+                  size="small"
+                  aria-label={`Evaluator availability for ${date}`}
+                  sx={{
+                    minWidth: labels.length ? Math.max(560, 190 + labels.length * 150) : '100%',
+                    borderCollapse: 'separate',
+                    borderSpacing: '0 4px',
+                  }}
+                >
+                  <TableHead>
+                    <TableRow>
+                      <TableCell
+                        sx={{
+                          position: 'sticky',
+                          left: 0,
+                          zIndex: 3,
+                          minWidth: 180,
+                          backgroundColor: 'var(--color-bg-card)',
+                          borderBottom: '1px solid var(--color-border)',
+                        }}
+                      >
+                        <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, textTransform: 'uppercase' }}>
+                          Local time
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)' }}>
+                          {timezone}
+                        </Typography>
+                      </TableCell>
+                      {labels.map((label) => (
+                        <TableCell
+                          key={label}
+                          align="center"
+                          scope="col"
+                          sx={{
+                            minWidth: 150,
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 2,
+                            backgroundColor: 'var(--color-bg-card)',
+                            borderBottom: '1px solid var(--color-border)',
+                            fontWeight: 700,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {label}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {rows.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={labels.length + 1}
+                          align="center"
+                          sx={{ py: 2, color: 'var(--color-text-secondary)' }}
+                        >
+                          No availability matches the selected filters for this day.
+                        </TableCell>
+                      </TableRow>
+                    ) : rows.map((row) => (
+                      <TableRow key={row.key} hover>
+                        <TableCell
+                          component="th"
+                          scope="row"
+                          sx={{
+                            position: 'sticky',
+                            left: 0,
+                            zIndex: 1,
+                            backgroundColor: 'var(--color-bg-card)',
+                            fontWeight: 650,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {row.startTime}–{row.endTime}
+                        </TableCell>
+                        {labels.map((label) => {
+                          const slot = row.cells.get(label);
+                          const isPast = new Date(row.start).getTime() <= Date.now();
+                          const selectable = Boolean(
+                            slot
+                            && slot.status === 'Available'
+                            && slot.selectionRef
+                            && !isPast
+                          );
+                          const status: GridCellStatus = isPast
+                            ? 'Past'
+                            : slot?.status === 'Available' && !slot.selectionRef
+                              ? 'Unavailable'
+                              : slot?.status || 'Unavailable';
+                          const style = GRID_STATUS_STYLE[status];
+                          const cellLabel = `${label}, ${row.startTime} to ${row.endTime} ${timezone}: ${status}`;
+                          return (
+                            <TableCell key={label} align="center" sx={{ px: 0.75, py: 0.5 }}>
+                              {selectable && slot ? (
+                                <Button
+                                  aria-label={cellLabel}
+                                  onClick={() => onSelect(slot)}
+                                  sx={{
+                                    width: '100%',
+                                    minHeight: 36,
+                                    px: 1,
+                                    py: 0.65,
+                                    borderRadius: '999px',
+                                    border: `1px solid ${style.borderColor}`,
+                                    backgroundColor: style.backgroundColor,
+                                    color: style.color,
+                                    fontSize: '0.78rem',
+                                    fontWeight: 700,
+                                    textTransform: 'none',
+                                    whiteSpace: 'nowrap',
+                                    '&:hover': {
+                                      backgroundColor: style.backgroundColor,
+                                      filter: 'brightness(0.97)',
+                                    },
+                                  }}
+                                >
+                                  Available
+                                </Button>
+                              ) : (
+                                <Box
+                                  component="span"
+                                  role="status"
+                                  aria-label={cellLabel}
+                                  sx={{
+                                    width: '100%',
+                                    minHeight: 36,
+                                    px: 1,
+                                    py: 0.65,
+                                    boxSizing: 'border-box',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    borderRadius: '999px',
+                                    border: `1px solid ${style.borderColor}`,
+                                    backgroundColor: style.backgroundColor,
+                                    color: style.color,
+                                    fontSize: '0.78rem',
+                                    fontWeight: 700,
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {status}
+                                </Box>
+                              )}
+                            </TableCell>
+                          );
+                        })}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             </Box>
           ))}
         </Box>
