@@ -491,6 +491,8 @@ export const CandidatesPage: React.FC = () => {
     && currentUser?.role !== UserRole.EVALUATOR_ADMIN
     && (hasPermission('Candidates', 'create') || hasPermission('Evaluations', 'create'));
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
+  const [loadingCandidates, setLoadingCandidates] = useState(isMainAdmin);
+  const [candidateError, setCandidateError] = useState('');
   const [clients, setClients] = useState<ClientDto[]>([]);
   const [activeJobs, setActiveJobs] = useState<JobRecord[]>([]);
   const [recruiterJobs, setRecruiterJobs] = useState<JobRecord[]>([]);
@@ -620,10 +622,18 @@ export const CandidatesPage: React.FC = () => {
   };
 
   const loadData = useCallback(async () => {
+    if (isMainAdmin) {
+      setLoadingCandidates(true);
+      setCandidateError('');
+    }
     try {
       const [cRes, clRes, intRes, jobRes, evalRes, swapRes, historyRes] = await Promise.all([
         candidatesApi.list(),
-        clientsApi.list(),
+        clientsApi.list().catch(error => {
+          if (!isMainAdmin) throw error;
+          showToast('Could not load the client filter.', 'error');
+          return { clients: [] as ClientDto[] };
+        }),
         isEvaluatorAdmin
           ? interviewsApi.list().catch(() => ({ interviews: [] as InterviewDto[] }))
           : Promise.resolve({ interviews: [] as InterviewDto[] }),
@@ -665,13 +675,17 @@ export const CandidatesPage: React.FC = () => {
         isRecruiter && job.status === 'Active'
         && (!currentUser?.id || job.recruiterId === currentUser.id)
       ));
-      if (!clientId && clRes.clients.length > 0) {
-        setClientId(clRes.clients[0].id);
+      if (!isMainAdmin && clRes.clients.length > 0) {
+        setClientId(current => current || clRes.clients[0].id);
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to load candidates', 'error');
+      const message = err instanceof Error ? err.message : 'Failed to load candidates';
+      if (isMainAdmin) setCandidateError(message);
+      else showToast(message, 'error');
+    } finally {
+      if (isMainAdmin) setLoadingCandidates(false);
     }
-  }, [clientId, currentUser?.id, isEvaluatorAdmin, isRecruiter, showToast]);
+  }, [currentUser?.id, isMainAdmin, isEvaluatorAdmin, isRecruiter, showToast]);
 
   useEffect(() => {
     void loadData();
@@ -2671,7 +2685,17 @@ export const CandidatesPage: React.FC = () => {
             : undefined
         }
       >
+        {isMainAdmin && candidateError && (
+          <Alert severity="error" sx={{ mb: 2 }}>Could not load candidates. {candidateError}</Alert>
+        )}
         <DataTable
+          loading={isMainAdmin && loadingCandidates && !candidates.length}
+          emptyTitle={isMainAdmin && !candidates.length
+            ? candidateError ? 'Candidates unavailable' : 'No candidates yet'
+            : undefined}
+          emptyDescription={isMainAdmin && !candidates.length
+            ? candidateError ? 'Reload the page to try again.' : 'Candidates submitted by recruiters will appear here.'
+            : undefined}
           rows={filteredCandidates}
           columns={visibleColumns}
           getRowId={(r) => r.id}

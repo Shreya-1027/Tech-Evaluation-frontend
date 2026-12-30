@@ -178,7 +178,7 @@ interface AppStateContextValue {
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   // Admin User/Org/RBAC/Masters management & Audit
-  addUser: (user: Omit<User, 'id' | 'lastActive'> & { password: string }) => Promise<void>;
+  addUser: (user: Omit<User, 'id' | 'lastActive'>, password: string) => Promise<void>;
   updateUser: (id: string, patch: Partial<User>) => Promise<void>;
   assignUserRole: (userId: string, roleId: string) => Promise<void>;
   updateUserPermissions: (userId: string, permissions: PermissionOverride[]) => Promise<void>;
@@ -1813,7 +1813,7 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, []);
 
-  const addUser = useCallback(async (payload: Omit<User, 'id' | 'lastActive'> & { password: string }) => {
+  const addUser = useCallback(async (payload: Omit<User, 'id' | 'lastActive'>, password: string) => {
     const roleDefinitionId = payload.roleDefinitionId ||
       roles.find((role) => role.isSystem && role.portalRole === payload.role)?.id;
     if (!roleDefinitionId) throw new Error('Choose a persisted role before creating a user.');
@@ -1821,8 +1821,8 @@ const AccountAppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       name: payload.name,
       email: payload.email,
       username: payload.username,
-      password: payload.password,
       roleDefinitionId,
+      password,
       phone: payload.phone,
       timezone: payload.timezone,
       assignedDepartments: payload.assignedDepartments,

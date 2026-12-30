@@ -1,8 +1,10 @@
 import { ChartFrame } from '../../components/ChartFrame';
 import { useAuth } from '../../context/AuthContext';
 import { canAccessRoute, routePermissions } from '../../routes/routePermissions';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Alert,
+  LinearProgress,
   Box,
   Button,
   Divider,
@@ -32,24 +34,16 @@ import {
   YAxis,
 } from 'recharts';
 import { useNavigate } from 'react-router-dom';
-import { useAppState } from '../../context/AppStateContext';
+import { adminApi, type SuperadminDashboard } from '../../services/apiClient';
 import { useAppTheme } from '../../context/ThemeContext';
 import { StatCard } from '../../components/StatCard';
 import { PageTransition } from '../../components/PageTransition';
-import { CurrencyType, UserRole } from '../../types';
-
-const requestDay = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
-});
+import { CurrencyType } from '../../types';
 
 export const MainAdminDashboard: React.FC = () => {
-  const {
-    users,
-    candidates,
-    evaluators,
-    evaluations: allEvaluations,
-    billingRecords,
-  } = useAppState();
+  const [data, setData] = useState<SuperadminDashboard | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
   const { tokens } = useAppTheme();
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
@@ -61,15 +55,21 @@ export const MainAdminDashboard: React.FC = () => {
   const [to, setTo] = useState('');
   const invalidRange = Boolean(from && to && from > to);
   const filtered = Boolean(from || to) && !invalidRange;
-  const evaluations = useMemo(() => {
-    if (!filtered) return allEvaluations;
-    return allEvaluations.filter(({ requestedAt }) => {
-      const timestamp = Date.parse(requestedAt);
-      if (!Number.isFinite(timestamp)) return false;
-      const day = requestDay.format(timestamp);
-      return (!from || day >= from) && (!to || day <= to);
-    });
-  }, [allEvaluations, filtered, from, to]);
+  const dateFrom = invalidRange ? '' : from;
+  const dateTo = invalidRange ? '' : to;
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    adminApi.superadminDashboard(dateFrom, dateTo)
+      .then(result => { if (active) setData(result); })
+      .catch(err => {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [dateFrom, dateTo]);
 
   const tooltipStyle = {
     backgroundColor: tokens.glassOverlayBg,
@@ -80,82 +80,30 @@ export const MainAdminDashboard: React.FC = () => {
     boxShadow: tokens.glassShadow,
   };
 
-  const recruiterCount = users.filter((u) => u.role === UserRole.RECRUITER).length;
-  const availableEvaluators = evaluators.filter((e) => e.availableToday).length;
-  const scheduledEvals = evaluations.filter((e) => e.status === 'Scheduled').length;
-  const monthlyTrendData = useMemo(() => {
-    const counts = new Map<string, number>();
-    evaluations.forEach(({ requestedAt }) => {
-      const timestamp = Date.parse(requestedAt);
-      if (!Number.isFinite(timestamp)) return;
-      const month = requestDay.format(timestamp).slice(0, 7);
-      counts.set(month, (counts.get(month) ?? 0) + 1);
-    });
-    return [...counts.entries()]
-      .sort(([first], [second]) => first.localeCompare(second))
-      .slice(filtered ? 0 : -6)
-      .map(([month, count]) => ({ month, count }));
-  }, [evaluations, filtered]);
-
-  const statusDistData = useMemo(() => {
-    const groups: Record<string, number> = {
-      'Requested / Pending': 0,
-      Scheduled: 0,
-      'Feedback & Review': 0,
-      'Approved / Done': 0,
-      'Cancelled / Correction': 0,
-    };
-    evaluations.forEach((ev) => {
-      if (['Evaluation Requested', 'Pending Assignment', 'Assigned'].includes(ev.status)) {
-        groups['Requested / Pending'] += 1;
-      } else if (ev.status === 'Scheduled' || ev.status === 'Awaiting Feedback') {
-        groups['Scheduled'] += 1;
-      } else if (['Feedback Submitted', 'Under Review'].includes(ev.status)) {
-        groups['Feedback & Review'] += 1;
-      } else if (['Approved', 'Report Generated', 'Completed'].includes(ev.status)) {
-        groups['Approved / Done'] += 1;
-      } else {
-        groups['Cancelled / Correction'] += 1;
-      }
-    });
-    return Object.entries(groups).map(([name, value]) => ({ name, value }));
-  }, [evaluations]);
-
-  const marketData = useMemo(() => {
-    const map: Record<string, number> = { Domestic: 0, 'US/UK': 0 };
-    evaluations.forEach((ev) => {
-      const market = ev.market === 'US' || ev.market === 'UK' ? 'US/UK' : 'Domestic';
-      map[market] += 1;
-    });
-    return Object.entries(map).map(([market, count]) => ({ market, count }));
-  }, [evaluations]);
-
-  const teamData = useMemo(() => {
-    const map = new Map<string, number>();
-    evaluations.forEach((ev) => {
-      const team = ev.team || 'Unassigned';
-      map.set(team, (map.get(team) ?? 0) + 1);
-    });
-    return [...map].map(([team, count]) => ({ team, count }));
-  }, [evaluations]);
-
-  const evaluatorWorkloadData = evaluators.slice(0, 6).map((e) => ({
-    name: e.name.split(' ')[0],
-    assigned: e.currentLoad,
-    capacity: e.maxWeeklyLoad,
-  }));
-
-  const billingTrend = useMemo(() => {
-    const totals = new Map<string, number>();
-    billingRecords.forEach(({ billingMonth, currency, totalPayable }) => {
-      if (currency !== billingCurrencyView) return;
-      if (filtered && ((from && billingMonth < from.slice(0, 7)) || (to && billingMonth > to.slice(0, 7)))) return;
-      totals.set(billingMonth, (totals.get(billingMonth) ?? 0) + totalPayable);
-    });
-    return [...totals.entries()]
-      .sort(([first], [second]) => first.localeCompare(second))
-      .map(([month, amount]) => ({ month, amount }));
-  }, [billingCurrencyView, billingRecords, filtered, from, to]);
+  const { monthlyTrendData = [], teamData = [], marketData = [],
+    evaluatorWorkloadData = [], billingRecords = [], statuses = {} } = data ?? {};
+  const billingTrend = billingRecords.filter(row => row.currency === billingCurrencyView);
+  const groups: Record<string, number> = {
+    'Requested / Pending': 0,
+    Scheduled: 0,
+    'Feedback & Review': 0,
+    'Approved / Done': 0,
+    'Cancelled / Correction': 0,
+  };
+  for (const [status, count] of Object.entries(statuses)) {
+    if (['Evaluation Requested', 'Pending Assignment', 'Assigned', 'Draft'].includes(status)) {
+      groups['Requested / Pending'] += count;
+    } else if (['Scheduled', 'In Progress', 'Swap Requested', 'Reschedule Requested'].includes(status)) {
+      groups.Scheduled += count;
+    } else if (['Feedback Submitted', 'Under Review', 'Awaiting Feedback', 'Report Pending'].includes(status)) {
+      groups['Feedback & Review'] += count;
+    } else if (['Approved', 'Report Generated', 'Completed', 'Forwarded to Recruiter'].includes(status)) {
+      groups['Approved / Done'] += count;
+    } else {
+      groups['Cancelled / Correction'] += count;
+    }
+  }
+  const statusDistData = Object.entries(groups).map(([name, value]) => ({ name, value }));
 
   return (
     <PageTransition>
@@ -180,48 +128,51 @@ export const MainAdminDashboard: React.FC = () => {
             sx={{ flex: '1 1 160px' }} />
           <Button disabled={!from && !to} onClick={() => { setFrom(''); setTo(''); }}>Reset</Button>
         </Box>
-        {(filtered || invalidRange) && (
+        {(invalidRange || (filtered && data && !loading && !error)) && (
           <Typography role="status" variant="body2" color={invalidRange ? 'error' : 'text.secondary'} sx={{ width: '100%' }}>
-            {invalidRange
+            {invalidRange || !data
               ? 'End date must be on or after the start date. Showing all dates.'
-              : `${evaluations.length} evaluation requests by request date (IST). Staffing and workload show current figures. Billing includes full months.`}
+              : `${data.requestCount} evaluation requests by request date (IST). Staffing and workload show current figures. Billing includes full months.`}
           </Typography>
         )}
       </Box>
 
+      {loading ? <LinearProgress aria-label="Loading dashboard" /> : error ? (
+        <Alert severity="error">{error}</Alert>
+      ) : data && <>
       <Box className="metric-grid metrics-5">
         <StatCard
           label={filtered ? 'Candidates with Requests' : 'Total Candidates'}
-          value={filtered ? new Set(evaluations.map(e => e.candidateId)).size : candidates.length}
-          helper={filtered ? 'Unique candidates in range' : 'Across 6 active clients'}
+          value={data.candidateCount}
+          helper={filtered ? 'Unique candidates in range' : `Across ${data.activeClients} active client${data.activeClients === 1 ? '' : 's'}`}
           icon={<BadgeOutlinedIcon fontSize="small" />}
           accentTone="pink"
           onClick={() => navigate('/candidates')}
         />
         <StatCard
           label="Total Recruiters"
-          value={recruiterCount}
+          value={data.recruiterCount}
           helper="Domestic & US/UK"
           icon={<PeopleOutlineIcon fontSize="small" />}
           onClick={() => navigate('/users')}
         />
         <StatCard
           label="Technical Evaluators"
-          value={evaluators.length}
-          helper={`${availableEvaluators} available today`}
+          value={data.evaluatorCount}
+          helper={`${data.availableEvaluators} marked available`}
           icon={<SupervisorAccountOutlinedIcon fontSize="small" />}
           onClick={canAccessRoute(routePermissions['/evaluators'], hasPermission) ? () => navigate('/evaluators') : undefined}
         />
         <StatCard
           label="Available Evaluators"
-          value={availableEvaluators}
-          helper="Ready for scheduling"
+          value={data.availableEvaluators}
+          helper="Active and marked available"
           icon={<EventAvailableOutlinedIcon fontSize="small" />}
           accentTone="success"
         />
         <StatCard
           label="Scheduled Evaluations"
-          value={scheduledEvals}
+          value={data.scheduledEvals}
           helper="Confirmed slots"
           icon={<CalendarMonthOutlinedIcon fontSize="small" />}
           accentTone="info"
@@ -294,7 +245,7 @@ export const MainAdminDashboard: React.FC = () => {
             Active lifecycle stage breakdown
           </Typography>
           <Box className="status-breakdown" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'minmax(125px, 1fr) 1.3fr' }, alignItems: 'center', gap: 1 }}>
-            <ChartFrame fill count={evaluations.length} height={160}>
+            <ChartFrame fill count={data.requestCount} height={160}>
               <PieChart>
                 <Pie data={statusDistData} dataKey="value" nameKey="name" isAnimationActive={false}
                   innerRadius="64%" outerRadius="94%" cornerRadius={4} stroke="none" paddingAngle={2}>
@@ -418,6 +369,7 @@ export const MainAdminDashboard: React.FC = () => {
         </Paper>
       </Box>
 
+      </>}
       </Box>
     </PageTransition>
   );

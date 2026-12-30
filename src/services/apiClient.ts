@@ -261,7 +261,7 @@ export async function downloadAuthorized(path: string): Promise<Blob> {
 }
 
 function isDemoSession(accountId: string | null): boolean {
-  if (!accountId) return false;
+  if (!API_CONFIG.mock || !accountId) return false;
   const token = getStoredToken();
   if (!token) return false;
   // demo1234 login stores token === user id
@@ -612,7 +612,16 @@ export const rbacApi = {
 };
 
 export const evaluatorsApi = {
-  list: () => apiFetch<{ evaluators: EvaluatorProfileDto[] }>('/evaluators'),
+  list: (filters?: { availability: string; dateFrom: string; dateTo: string }) => {
+    const query = new URLSearchParams();
+    if (filters) {
+      if (filters.availability !== 'All') query.set('availability', filters.availability);
+      if (filters.dateFrom) query.set('dateFrom', filters.dateFrom);
+      if (filters.dateTo) query.set('dateTo', filters.dateTo);
+    }
+    const suffix = query.toString();
+    return apiFetch<{ evaluators: EvaluatorProfileDto[] }>('/evaluators' + (suffix ? '?' + suffix : ''));
+  },
   listShifts: (options?: { includeInactive?: boolean }) =>
     apiFetch<{ shifts: WorkingShiftDto[] }>(
       `/evaluators/shifts${options?.includeInactive ? '?includeInactive=true' : ''}`
@@ -1364,7 +1373,30 @@ export const clientsApi = {
     apiFetch<{ ok: boolean }>(`/clients/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
 };
 
+export interface SuperadminDashboard {
+  candidateCount: number;
+  activeClients: number;
+  recruiterCount: number;
+  evaluatorCount: number;
+  availableEvaluators: number;
+  scheduledEvals: number;
+  requestCount: number;
+  monthlyTrendData: { month: string; count: number }[];
+  statuses: Record<string, number>;
+  marketData: { market: string; count: number }[];
+  teamData: { team: string; count: number }[];
+  evaluatorWorkloadData: { name: string; assigned: number; capacity: number }[];
+  billingRecords: { month: string; currency: string; amount: number }[];
+}
+
 export const adminApi = {
+  superadminDashboard: (dateFrom: string, dateTo: string) => {
+    const query = new URLSearchParams();
+    if (dateFrom) query.set('dateFrom', dateFrom);
+    if (dateTo) query.set('dateTo', dateTo);
+    const suffix = query.toString();
+    return apiFetch<SuperadminDashboard>('/superadmin/dashboard' + (suffix ? '?' + suffix : ''));
+  },
   marketConfigs: () => apiFetch<{ configs: MarketBillingConfig[] }>('/admin/market-configs'),
   updateMarketConfig: (
     id: string,
@@ -1422,16 +1454,14 @@ export const adminApi = {
     ),
   addSkillMaster: (name: string, category: string) =>
     apiFetch('/admin/skills-master', { method: 'POST', body: JSON.stringify({ name, category }) }),
-  getAuditLogs: (module?: string, filters?: { dateFrom?: string; dateTo?: string; user?: string; activity?: string }) =>
-    apiFetch<{ auditLogs: AuditLogEntry[] }>(
-      `/admin/audit-logs?${new URLSearchParams({
-        ...(module && module !== 'All' ? { module } : {}),
-        ...(filters?.dateFrom ? { dateFrom: filters.dateFrom } : {}),
-        ...(filters?.dateTo ? { dateTo: filters.dateTo } : {}),
-        ...(filters?.user ? { user: filters.user } : {}),
-        ...(filters?.activity ? { activity: filters.activity } : {}),
-      }).toString()}`
-    ),
+  getAuditLogs: (filters: { module: string; dateFrom: string; dateTo: string; user: string; activity: string; search: string }, superadmin: boolean) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) {
+      if (value && !(key === 'module' && value === 'All')) query.set(key, value);
+    }
+    const path = superadmin && !API_CONFIG.mock ? '/superadmin/audit-logs' : '/admin/audit-logs';
+    return apiFetch<{ auditLogs: AuditLogEntry[] }>(query.size ? path + '?' + query : path);
+  },
   getNotifications: () => apiFetch<{ notifications: AppNotification[] }>('/admin/notifications'),
   markNotificationRead: (id: string) => apiFetch(`/admin/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }),
   markAllNotificationsRead: () => apiFetch('/admin/notifications/read-all', { method: 'POST' }),

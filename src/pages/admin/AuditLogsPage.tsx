@@ -10,7 +10,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { PageTransition } from '../../components/PageTransition';
 import { useAuth } from '../../context/AuthContext';
-import { adminApi } from '../../services/apiClient';
+import { adminApi, API_CONFIG } from '../../services/apiClient';
 import { AuditLogEntry, ROLE_LABELS, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { auditChanges, auditSummary, parseAuditValue } from '../../utils/auditChanges';
@@ -79,6 +79,7 @@ function LogDetails({ log, close }: { log: AuditLogEntry; close: () => void }) {
 
 export const AuditLogsPage: React.FC = () => {
   const { currentUser } = useAuth();
+  const isSuperadmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const compact = useMediaQuery('(max-width: 1240px)');
   const phone = useMediaQuery('(max-width: 599px)');
@@ -93,30 +94,58 @@ export const AuditLogsPage: React.FC = () => {
   const invalidDates = Boolean(draft.dateFrom && draft.dateTo && draft.dateFrom > draft.dateTo);
   const count = Object.values(filters).filter(value => value && value !== 'All').length;
 
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(query.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
   useEffect(() => {
     let active = true;
+    let pending = false;
+    setSelected(null);
     setLoading(true);
     setError('');
-    adminApi.getAuditLogs(filters.module, filters).then(({ auditLogs }) => {
-      if (!active) return;
-      const rows = Array.isArray(auditLogs) ? auditLogs : [];
-      setLogs(rows);
-      setError('');
-    }).catch((err: unknown) => {
-      if (!active) return;
-      setLogs([]);
-      setError(err instanceof Error ? err.message : 'Unable to load audit logs.');
-    }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [filters]);
+    setLogs([]);
 
-  const search = query.trim().toLowerCase();
-  const rows = logs.filter(log => !search || [log.action, log.userName, log.recordReference, log.details, log.module]
-    .some(value => value.toLowerCase().includes(search)));
+    async function load() {
+      if (pending) return;
+      pending = true;
+      try {
+        const result = await adminApi.getAuditLogs({ ...filters, search }, isSuperadmin);
+        if (!active) return;
+        setLogs(result.auditLogs);
+        setError('');
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load audit logs.');
+      } finally {
+        pending = false;
+        if (active) setLoading(false);
+      }
+    }
+
+    void load();
+    const update = () => {
+      if (!document.hidden) void load();
+    };
+    const timer = window.setInterval(update, 30000);
+    window.addEventListener('focus', update);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', update);
+    };
+  }, [filters, search, isSuperadmin, currentUser?.id]);
+
+  const rows = API_CONFIG.mock && search
+    ? logs.filter(log => [log.action, log.userName, log.recordReference, log.details, log.module]
+        .some(value => value?.toLowerCase().includes(search.toLowerCase())))
+    : logs;
   const clear = () => {
     setQuery('');
+    setSearch('');
     setDraft(initial);
-    setFilters(initial);
+    setFilters({ ...initial });
   };
   const columns: ColumnDef<AuditLogEntry>[] = [
     {
@@ -324,6 +353,7 @@ export const AuditLogsPage: React.FC = () => {
             : undefined
         }
       >
+        {error && logs.length > 0 && <Alert severity="warning">Showing earlier results. {error}</Alert>}
         {error && logs.length === 0 ? (
           <Alert severity="error" action={<Button onClick={() => setFilters({ ...filters })}>Retry</Button>}>{error}</Alert>
         ) : (
