@@ -606,6 +606,19 @@ export interface AvailabilitySlotDto {
   reason?: string;
 }
 
+export interface RecruiterAvailabilityDto {
+  label: string;
+  selectionRef: string | null;
+  date: string;
+  startTime: string;
+  endTime: string;
+  start: string;
+  end: string;
+  status: 'Available' | 'Busy' | 'Break' | 'Leave';
+  timezone: string;
+  displayTimezone: string;
+}
+
 export interface ShiftBreakTimeDto {
   id: string;
   label: string;
@@ -852,6 +865,9 @@ export interface InterviewDto {
   department: string;
   market: MarketType;
   evaluatorId: string | null;
+  preferredEvaluatorId?: string | null;
+  preferredStart?: string | null;
+  preferredEnd?: string | null;
   evaluatorName: string | null;
   evaluatorEmployeeId: string | null;
   clientId: string;

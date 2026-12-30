@@ -735,7 +735,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
                       <Box>
                         <Typography variant="body2" sx={{ fontWeight: 700 }}>{item.candidateName}</Typography>
                         <Typography variant="caption" color="text.secondary" className="font-mono-tabular">
-                          {item.candidateId} · {item.appliedPosition || 'Role not specified'}
+                          {item.appliedPosition || 'Role not specified'}
                         </Typography>
                         <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                           <ClientName name={item.clientName} /> · Exp {item.requiredExperienceYears}y
@@ -799,7 +799,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
           <>
             <DialogTitle sx={{ fontWeight: 700 }}>Candidate Assignment Details</DialogTitle>
             <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-              <Typography variant="body2"><strong>Candidate:</strong> {selectedInterview.candidateName} ({selectedInterview.candidateId})</Typography>
+              <Typography variant="body2"><strong>Candidate:</strong> {selectedInterview.candidateName}</Typography>
               <Typography variant="body2"><strong>Client / Role:</strong> <ClientName name={selectedInterview.clientName} /> · {selectedInterview.appliedPosition || '—'}</Typography>
               <Typography variant="body2"><strong>Required experience:</strong> {selectedInterview.requiredExperienceYears} years</Typography>
               <Divider />

@@ -9,7 +9,7 @@ import { jobMatchesFilter, resolveJobIdForRole } from '../mock-data/jobMaster';
 import { getAccountCollection } from './accountDataStore';
 import { buildMatchingRecommendationsPayload } from './matchingEngine';
 
-export const IS_FRONTEND_MOCK_LAYER = true;
+export const IS_FRONTEND_MOCK_LAYER = import.meta.env.VITE_USE_MOCK === 'true';
 export const MOCK_DEMO_PASSWORD = 'demo1234';
 
 type DirectoryUser = (typeof directory.users)[number];

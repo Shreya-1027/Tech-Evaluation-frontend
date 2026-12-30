@@ -40,7 +40,7 @@ import {
 } from '../../utils/markets';
 
 export const UserManagementPage: React.FC = () => {
-  const { users, roles, teams, zones, auditLogs, addUser, updateUser } = useAppState();
+  const { users, roles, rbacLoadError, departments, clients, teams, zones, auditLogs, addUser, updateUser } = useAppState();
   const { showToast } = useToast();
 
   const navigate = useNavigate();
@@ -50,13 +50,16 @@ export const UserManagementPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState('All');
 
   // Add / Edit User Modal
+  const [saving, setSaving] = useState(false);
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [role, setRole] = useState<UserRole>(UserRole.RECRUITER);
+  const [roleId, setRoleId] = useState('');
+  const [assignedDepartments, setAssignedDepartments] = useState<string[]>([]);
+  const availableRoles = roles.filter(r => r.active && r.portalRole !== UserRole.MAIN_ADMIN);
+  const selectedRole = availableRoles.find(r => r.id === roleId);
   const [phone, setPhone] = useState('');
   const [userZone, setUserZone] = useState('');
   const [assignedTeams, setAssignedTeams] = useState<string[]>([]);
@@ -77,9 +80,9 @@ export const UserManagementPage: React.FC = () => {
     setName('');
     setEmail('');
     setUsername('');
-    setPassword('');
-    setRole(UserRole.RECRUITER);
-    setPhone('+91 98000 12345');
+    setRoleId(availableRoles.find(r => r.isSystem && r.portalRole === UserRole.RECRUITER)?.id ?? '');
+    setAssignedDepartments([]);
+    setPhone('');
     setAssignedTeams([]);
     setAssignedClients([]);
     setAssignedMarkets(['Domestic']);
@@ -92,8 +95,7 @@ export const UserManagementPage: React.FC = () => {
     setName(u.name);
     setEmail(u.email);
     setUsername(u.username);
-    setPassword('');
-    setRole(u.role);
+    setAssignedDepartments(u.assignedDepartments ?? []);
     setPhone(u.phone);
     setAssignedTeams(u.assignedTeams);
     setAssignedClients(u.assignedClients);
@@ -101,16 +103,13 @@ export const UserManagementPage: React.FC = () => {
     setUserModalOpen(true);
   };
 
-  const handleSaveUser = async (e: React.FormEvent) => {
+  const handleSaveUser = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!name.trim() || !email.includes('@')) {
       showToast('Enter valid name and corporate email', 'error');
       return;
     }
-    if (!editingUser && password.length < 14) {
-      showToast('Initial password must be at least 14 characters.', 'error');
-      return;
-    }
+    if (saving) return;
     const initials = name
       .trim()
       .split(/\s+/)
@@ -119,11 +118,14 @@ export const UserManagementPage: React.FC = () => {
       .slice(0, 2)
       .toUpperCase();
 
+    setSaving(true);
     try {
       if (editingUser) {
         await updateUser(editingUser.id, {
           name: name.trim(),
           email: email.trim(),
+          username: username.trim(),
+          assignedDepartments,
           phone,
           timezone: userZone || editingUser.timezone,
           assignedTeams,
@@ -132,12 +134,14 @@ export const UserManagementPage: React.FC = () => {
         });
         showToast(`Updated user ${name}`, 'success');
       } else {
+        if (!selectedRole) throw new Error('Select an active role.');
+        const password = new FormData(e.currentTarget).get('password') as string;
         await addUser({
           name: name.trim(),
           email: email.trim(),
-          username: username.trim() || email.split('@')[0],
-          password,
-          role,
+          username: username.trim(),
+          role: selectedRole.portalRole,
+          roleDefinitionId: selectedRole.id,
           active: true,
           avatarInitials: initials,
           phone,
@@ -146,18 +150,20 @@ export const UserManagementPage: React.FC = () => {
             : assignedMarkets.includes('UK')
             ? 'Europe/London'
             : 'Asia/Kolkata'),
-          assignedDepartments: [],
+          assignedDepartments,
           assignedTeams,
           assignedClients,
           assignedMarkets,
           mfaEnabled: false,
           permissions: [],
-        });
+        }, password);
         showToast(`Created user ${name}`, 'success');
       }
       setUserModalOpen(false);
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Unable to save user.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -288,6 +294,7 @@ export const UserManagementPage: React.FC = () => {
         </Button>
       </Box>
 
+      {rbacLoadError && <Typography role="alert" color="error">{rbacLoadError}</Typography>}
       <DataTable
         rows={filteredUsers}
         columns={columns}
@@ -325,30 +332,28 @@ export const UserManagementPage: React.FC = () => {
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
               <TextField label="Full Name" value={name} onChange={(e) => setName(e.target.value)} required />
               <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-              <TextField label="Username" value={username} onChange={(e) => setUsername(e.target.value)} disabled={Boolean(editingUser)} />
-              {!editingUser && (
-                <TextField
-                  label="Initial password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  helperText="Use at least 14 characters. The backend stores only the Argon2 hash."
-                  inputProps={{ minLength: 14, maxLength: 1024 }}
-                  required
-                />
-              )}
+              <TextField label="Username" value={username} onChange={(e) => setUsername(e.target.value)} required slotProps={{ htmlInput: { minLength: 3, maxLength: 80 } }} />
               <TextField label="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
             </Box>
-            <TextField
-              select
-              label="Portal Role"
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              disabled={Boolean(editingUser)}
-            >
-              {Object.values(UserRole).filter(value => editingUser || value !== UserRole.MAIN_ADMIN).map((roleVal) => (
-                <MenuItem key={roleVal} value={roleVal}>{ROLE_LABELS[roleVal]}</MenuItem>
-              ))}
+            {editingUser ? (
+              <TextField label="Role" value={editingUser.roleName || ROLE_LABELS[editingUser.role]} disabled helperText="Change roles in Roles & Access." />
+            ) : (
+              <>
+                <TextField label="Initial password" name="password" required type="password" autoComplete="new-password"
+                  slotProps={{ htmlInput: { minLength: 8 } }}
+                  helperText="Use at least 8 characters with uppercase, lowercase, a number and a special character." />
+                <TextField select required label="Role" value={roleId} onChange={e => setRoleId(e.target.value)}>
+                  {availableRoles.map(r => <MenuItem key={r.id} value={r.id}>{r.name}</MenuItem>)}
+                </TextField>
+              </>
+            )}
+            <TextField select label="Assigned Departments" slotProps={{ select: { multiple: true } }}
+              value={assignedDepartments} onChange={e => setAssignedDepartments(e.target.value as unknown as string[])}>
+              {[...new Set([...departments.map(d => d.name), ...assignedDepartments])].map(d => <MenuItem key={d} value={d}>{d}</MenuItem>)}
+            </TextField>
+            <TextField select label="Assigned Clients" slotProps={{ select: { multiple: true } }}
+              value={assignedClients} onChange={e => setAssignedClients(e.target.value as unknown as string[])}>
+              {[...new Set([...clients.map(c => c.name), ...assignedClients])].map(c => <MenuItem key={c} value={c}>{c}</MenuItem>)}
             </TextField>
             <TextField
               select
@@ -380,7 +385,7 @@ export const UserManagementPage: React.FC = () => {
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
             <Button onClick={() => setUserModalOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="contained">{editingUser ? 'Save User' : 'Create User'}</Button>
+            <Button disabled={saving} type="submit" variant="contained">{editingUser ? 'Save User' : 'Create User'}</Button>
           </DialogActions>
         </form>
       </Dialog>
@@ -394,7 +399,7 @@ export const UserManagementPage: React.FC = () => {
               {activityTarget.name} — Activity
             </Typography>
             <Typography variant="caption" sx={{ color: 'var(--color-text-secondary)', display: 'block', mb: 2 }}>
-              Last active: {formatDateTime(activityTarget.lastActive)}
+              Last active: {activityTarget.lastActive ? formatDateTime(activityTarget.lastActive) : 'Never'}
             </Typography>
             <Divider sx={{ mb: 2 }} />
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>

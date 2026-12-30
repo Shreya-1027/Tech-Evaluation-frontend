@@ -51,8 +51,6 @@ import { PageTransition } from '../../components/PageTransition';
 import { adminApi, evaluatorsApi } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import {
-  CurrencyType,
-  EvaluatorPayrollType,
   EvaluatorProfileDto,
   EvaluatorSkillsetDto,
   ExpertiseLevel,
@@ -111,8 +109,8 @@ const contactNumberError = (value: string): string => {
     return 'Use only digits, spaces, +, parentheses, or hyphens.';
   }
   const digitCount = phone.replace(/\D/g, '').length;
-  if (digitCount < 7 || digitCount > 15) {
-    return 'Enter a contact number with 7 to 15 digits.';
+  if (digitCount < 7 || digitCount > 10) {
+    return 'Enter a contact number with 7 to 10 digits.';
   }
   return '';
 };
@@ -199,10 +197,6 @@ export const EvaluatorsPage: React.FC = () => {
   const [workingHoursEnd, setWorkingHoursEnd] = useState('18:30');
   const [workingDays, setWorkingDays] = useState<string[]>(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']);
   const [breakTimes, setBreakTimes] = useState<ShiftBreakTimeDto[]>([]);
-  const [payrollType, setPayrollType] = useState<EvaluatorPayrollType>('Per Evaluation');
-  const [currency, setCurrency] = useState<CurrencyType>('INR');
-  const [ratePerEvaluation, setRatePerEvaluation] = useState<number>(3200);
-  const [monthlySalary, setMonthlySalary] = useState<number>(0);
 
   const [employmentType, setEmploymentType] = useState('Full-Time');
   const [highestQualification, setHighestQualification] = useState('');
@@ -246,20 +240,26 @@ export const EvaluatorsPage: React.FC = () => {
   const [formSkillPriority, setFormSkillPriority] = useState<'Primary' | 'Secondary' | 'Additional'>('Primary');
   const [draggedFormSkillId, setDraggedFormSkillId] = useState<string | null>(null);
 
-  // Load evaluators
+  const directoryRequest = React.useRef(0);
+  const availability = isMainAdmin ? statusFilter : null;
   const loadEvaluators = useCallback(async () => {
+    const request = ++directoryRequest.current;
     setDirectoryLoading(true);
     setDirectoryError('');
     try {
-      const res = await evaluatorsApi.list();
+      const res = await evaluatorsApi.list(availability ? {
+        availability, dateFrom: appliedFromDate, dateTo: appliedToDate,
+      } : undefined);
+      if (request !== directoryRequest.current) return;
       setEvaluators(res.evaluators);
     } catch (err) {
+      if (request !== directoryRequest.current) return;
       setEvaluators([]);
       setDirectoryError(err instanceof Error ? err.message : 'Failed to load evaluators');
     } finally {
-      setDirectoryLoading(false);
+      if (request === directoryRequest.current) setDirectoryLoading(false);
     }
-  }, []);
+  }, [availability, appliedFromDate, appliedToDate]);
 
   useEffect(() => {
     void loadEvaluators();
@@ -399,7 +399,7 @@ export const EvaluatorsPage: React.FC = () => {
     setMarket(evaluator?.market ?? 'Domestic');
     const storedShift = evaluator ? shiftMaster.find((shift) => shift.id === evaluator.shiftId || shift.id === evaluator.workingShift || shift.name === evaluator.workingShift || shift.name === evaluator.shiftName) : undefined;
     const defaultShift = evaluator
-      ? shifts.find((shift) => shift.id === evaluator.shiftId) || shifts[0]
+      ? shifts.find((shift) => shift.id === evaluator.shiftId)
       : undefined;
     const preferredMasterShift = activeShifts.find((shift) => shift.market === (evaluator?.market ?? 'Domestic'))
       || (!evaluator ? activeShifts[0] : undefined);
@@ -422,10 +422,6 @@ export const EvaluatorsPage: React.FC = () => {
     setBreakTimes(selectedMasterForForm
       ? selectedMasterForForm.breaks.map((item) => ({ id: item.id, label: item.name, startTime: item.start, endTime: item.end }))
       : evaluator?.breakTimes?.length ? evaluator.breakTimes : defaultShift?.breakTimes || []);
-    setPayrollType(evaluator?.payrollType || 'Per Evaluation');
-    setCurrency(evaluator?.currency || 'INR');
-    setRatePerEvaluation(evaluator?.ratePerEvaluation ?? 3200);
-    setMonthlySalary(evaluator?.monthlySalary ?? 0);
 
     setEmploymentType(evaluator?.employmentType ?? activeEmployeeTypes[0]?.name ?? 'Full-Time');
     setHighestQualification(evaluator?.highestQualification ?? '');
@@ -494,16 +490,11 @@ export const EvaluatorsPage: React.FC = () => {
     if (isMainAdmin) {
       Object.assign(profile, {
         workingShift: shiftName.trim() || selectedShift?.name || selectedApiShift?.name || 'Custom Shift',
-        shiftId: shiftId === 'CUSTOM' ? undefined : shiftId,
-        shiftName: shiftName.trim() || 'Custom Shift',
+        shiftId: selectedApiShift?.id ?? (editing?.shiftId === shiftId ? shiftId : null),
         workingHoursStart,
         workingHoursEnd,
         workingDays: workingDays.length ? workingDays : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
         breakTimes,
-        payrollType,
-        currency,
-        ratePerEvaluation: Number(ratePerEvaluation || 0),
-        monthlySalary: Number(monthlySalary || 0),
       });
     }
 
@@ -1221,7 +1212,7 @@ export const EvaluatorsPage: React.FC = () => {
         </Box>
 
         <Box sx={{ display: 'flex', gap: 1, flexShrink: 0, alignItems: 'center' }}>
-          <ExportMenu onExport={handleExport} disabled={visibleEvaluators.length === 0} />
+          <ExportMenu onExport={handleExport} disabled={directoryLoading || visibleEvaluators.length === 0} />
           <Button
             variant="contained"
             startIcon={<AddIcon />}
@@ -1878,9 +1869,17 @@ export const EvaluatorsPage: React.FC = () => {
               <TextField
                 label="Contact Number"
                 value={contactNumber}
-                onChange={(e) => setContactNumber(e.target.value)}
+                type="tel"
+                slotProps={{ htmlInput: { maxLength: 40 } }}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  const digits = next.replace(/\D/g, '').length;
+                  if (digits <= 10 || digits < contactNumber.replace(/\D/g, '').length) {
+                    setContactNumber(next);
+                  }
+                }}
                 error={Boolean(contactNumberError(contactNumber))}
-                helperText={contactNumberError(contactNumber)}
+                helperText={contactNumberError(contactNumber) || 'Maximum 10 digits.'}
               />
             </Box>
 
@@ -1901,7 +1900,6 @@ export const EvaluatorsPage: React.FC = () => {
                   const next = e.target.value as MarketType;
                   setMarket(next);
                   if (!editing) {
-                    setCurrency(next === 'US' ? 'USD' : next === 'UK' ? 'GBP' : 'INR');
                   }
                   const marketShift = activeShifts.find((shift) => shift.market === next);
                   if (marketShift && isMainAdmin) applyShiftPreset(marketShift.id);

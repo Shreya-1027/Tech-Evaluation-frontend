@@ -1,8 +1,11 @@
+import { normalizeIndianMobileNumber } from './candidateValidation';
+
 export interface ExtractedResumeDetails {
   name: string;
   appliedPosition: string;
   email: string;
   phone: string;
+  phoneAmbiguous: boolean;
   location: string;
   experienceYears: number | null;
   currentCompany: string;
@@ -149,6 +152,47 @@ function inferLocation(text: unknown): string {
   return cityMatch?.[1] || '';
 }
 
+function extractIndianPhone(text: string): { phone: string; phoneAmbiguous: boolean } {
+  const lines = text.split('\n');
+  const candidates = new Map<string, number>();
+  const phonePattern = /(?<!\d)(?:\+?91[ \t().-]*)?(?:0[ \t().-]*)?[6-9](?:[ \t().-]*\d){9}(?!\d)/g;
+  const phoneLabel = /\b(?:phone|mobile|telephone|tel|contact(?:\s+(?:number|no\.?))?|whatsapp)\b/i;
+
+  lines.forEach((line, index) => {
+    for (const match of line.matchAll(phonePattern)) {
+      const rawPhone = match[0];
+      const phone = normalizeIndianMobileNumber(rawPhone);
+      if (!phone) continue;
+
+      const before = line.slice(0, match.index || 0);
+      if (/\+\s*\d{1,3}[ \t().-]*$/.test(before) && !/\+?91[ \t().-]*$/.test(before)) continue;
+      if (/\b(?:pin(?:\s*code)?|postal\s*code|zip(?:\s*code)?|date|dob|experience|years?|(?:employee|candidate|job|reference|application|account)\s*(?:id|no\.?|number)|id)\s*[:#-]?\s*$/i.test(before)) {
+        continue;
+      }
+
+      const hasLineContext = phoneLabel.test(line);
+      const hasNearbyContext = phoneLabel.test(lines[index - 1] || '') || phoneLabel.test(lines[index + 1] || '');
+      const compact = rawPhone.replace(/[\s().-]+/g, '');
+      const hasInternationalPrefix = /^\+91/.test(compact);
+      const confidence = hasLineContext ? 3
+        : hasNearbyContext ? 2
+          : hasInternationalPrefix ? 1
+            : 0;
+      if (confidence > 0) {
+        candidates.set(phone, Math.max(candidates.get(phone) || 0, confidence));
+      }
+    }
+  });
+
+  if (candidates.size === 0) return { phone: '', phoneAmbiguous: false };
+  const strongestConfidence = Math.max(...candidates.values());
+  const strongestCandidates = [...candidates.entries()]
+    .filter(([, confidence]) => confidence === strongestConfidence)
+    .map(([phone]) => phone);
+  if (strongestCandidates.length !== 1) return { phone: '', phoneAmbiguous: true };
+  return { phone: strongestCandidates[0], phoneAmbiguous: false };
+}
+
 function inferTimezone(location: unknown, text: unknown): string {
   const locationText = safeText(location);
   const textValue = safeText(text);
@@ -175,8 +219,7 @@ export function extractResumeDetails(text: string): ExtractedResumeDetails {
   const normalized = normalizeText(text);
   const emailMatch = normalized.match(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i);
   const email = emailMatch?.[0] || '';
-  const phoneMatch = normalized.match(/(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?)?\d{3}[\s.-]\d{3,5}|\b(?:\+?\d{10,13})\b/);
-  const phone = phoneMatch?.[0]?.trim() || '';
+  const { phone, phoneAmbiguous } = extractIndianPhone(normalized);
 
   const experienceMatch = normalized.match(/(?:total\s*)?(?:experience|exp\.?)\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(?:\+)?\s*(?:years?|yrs?)?/i)
     || normalized.match(/(\d+(?:\.\d+)?)\s*(?:\+)?\s*(?:years?|yrs?)\s*(?:of\s*)?(?:total\s*)?experience/i);
@@ -216,6 +259,7 @@ export function extractResumeDetails(text: string): ExtractedResumeDetails {
     appliedPosition,
     email,
     phone,
+    phoneAmbiguous,
     location,
     experienceYears,
     currentCompany,

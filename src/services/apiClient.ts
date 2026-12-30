@@ -17,6 +17,7 @@ import {
   PermissionMatrixEntry,
   RoleDefinition,
   ReportRecord,
+  RecruiterAvailabilityDto,
   SchedulingConfigDto,
   TranscriptBundleDto,
   User,
@@ -38,6 +39,7 @@ import {
 export { resetAccountDemoData };
 import { IS_FRONTEND_MOCK_LAYER, mockHandleRequest } from './mockBackend';
 import { demoAccount, demoRoomLink, directoryAction } from './demoDirectory';
+import { getUserWithSavedProfile, saveUserProfile } from './profileStorage';
 import * as XLSX from 'xlsx';
 
 const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL;
@@ -263,7 +265,7 @@ export async function downloadAuthorized(path: string): Promise<Blob> {
 }
 
 function isDemoSession(accountId: string | null): boolean {
-  if (!accountId) return false;
+  if (!API_CONFIG.mock || !accountId) return false;
   const token = getStoredToken();
   if (!token) return false;
   // demo1234 login stores token === user id
@@ -277,10 +279,11 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   const method = (init.method || 'GET').toUpperCase();
   const accountId = getActiveApiAccountId();
   const isAuthenticationRequest = path.startsWith('/auth/');
+  const isAvailabilityRequest = method === 'GET' && path.split('?')[0] === '/evaluators/availability';
 
   // Explicitly configured backend sessions use HTTP for every operation. The frontend mock
   // layer remains isolated from account-local demo snapshots and mutations.
-  if (!API_CONFIG.mock || isAuthenticationRequest || !isDemoSession(accountId)) {
+  if (!API_CONFIG.mock || isAuthenticationRequest || isAvailabilityRequest || !isDemoSession(accountId)) {
     const response = await apiRequest(path, init);
     let data = await response.json() as T;
     return data;
@@ -506,6 +509,10 @@ export interface SessionUserDto {
   roleName?: string;
 }
 
+function toSessionUserDto(user: User | SessionUserDto): SessionUserDto {
+  return { ...user, evaluatorId: user.evaluatorId ?? null };
+}
+
 export interface RbacUserDto extends User {
   roleDefinitionId: string;
   roleCode: string;
@@ -532,13 +539,40 @@ export const authApi = {
     if (API_CONFIG.mock && isDemoSession(getActiveApiAccountId())) return { ok: true };
     return apiFetch<{ ok: boolean }>('/auth/logout', { method: 'POST' });
   },
-  me: async () => {
+  me: async (): Promise<{ user: SessionUserDto }> => {
     const token = getStoredToken();
     if (API_CONFIG.mock && isDemoSession(getRememberedApiAccountId())) {
-      try { return { user: demoAccount(token || '') }; }
+      try { return { user: toSessionUserDto(getUserWithSavedProfile(demoAccount(token || ''))) }; }
       catch { /* use configured mock or server authentication */ }
     }
     return apiFetch<{ user: SessionUserDto }>('/auth/me');
+  },
+  updateMe: async (payload: { name?: string; phone?: string; timezone?: string }) => {
+    if (API_CONFIG.mock && isDemoSession(getActiveApiAccountId())) {
+      const { user } = await authApi.me();
+      const updated = {
+        ...user,
+        ...payload,
+        avatarInitials: (payload.name || user.name)
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((part) => part.charAt(0))
+          .join('')
+          .toUpperCase(),
+      };
+      const sessionUser = toSessionUserDto(updated);
+      saveUserProfile(sessionUser.id, {
+        name: sessionUser.name,
+        phone: sessionUser.phone,
+        timezone: sessionUser.timezone,
+        avatarInitials: sessionUser.avatarInitials,
+      });
+      return { user: sessionUser };
+    }
+    return apiFetch<{ user: SessionUserDto }>('/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
   },
 };
 
@@ -614,7 +648,64 @@ export const rbacApi = {
 };
 
 export const evaluatorsApi = {
-  list: () => apiFetch<{ evaluators: EvaluatorProfileDto[] }>('/evaluators'),
+  list: (filters?: { availability: string; dateFrom: string; dateTo: string }) => {
+    const query = new URLSearchParams();
+    if (filters) {
+      if (filters.availability !== 'All') query.set('availability', filters.availability);
+      if (filters.dateFrom) query.set('dateFrom', filters.dateFrom);
+      if (filters.dateTo) query.set('dateTo', filters.dateTo);
+    }
+    const suffix = query.toString();
+    return apiFetch<{ evaluators: EvaluatorProfileDto[] }>('/evaluators' + (suffix ? '?' + suffix : ''));
+  },
+  getMyProfile: async () => {
+    if (API_CONFIG.mock && isDemoSession(getActiveApiAccountId())) {
+      const { user } = await authApi.me();
+      if (!user.evaluatorId) throw new Error('No evaluator profile is linked to this account.');
+      return evaluatorsApi.get(user.evaluatorId);
+    }
+    return apiFetch<{ evaluator: EvaluatorProfileDto }>('/evaluators/me');
+  },
+  updateMyProfile: async (payload: {
+    overallExperienceYears?: number;
+    relevantExperienceYears?: number;
+    expertiseLevel?: string;
+    availabilityStatus?: string;
+    bio?: string;
+  }) => {
+    if (API_CONFIG.mock && isDemoSession(getActiveApiAccountId())) {
+      const { user } = await authApi.me();
+      if (!user.evaluatorId) throw new Error('No evaluator profile is linked to this account.');
+      return evaluatorsApi.updateProfile(user.evaluatorId, payload);
+    }
+    return apiFetch<{ evaluator: EvaluatorProfileDto }>('/evaluators/me', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+  availability: (filters?: {
+    date?: string;
+    fromDate?: string;
+    toDate?: string;
+    status?: string;
+    timezone?: string;
+    durationMins?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (filters?.date) qs.set('date', filters.date);
+    if (filters?.status) qs.set('status', filters.status);
+    if (filters?.fromDate) qs.set('fromDate', filters.fromDate);
+    if (filters?.toDate) qs.set('toDate', filters.toDate);
+    if (filters?.timezone) qs.set('timezone', filters.timezone);
+    if (filters?.durationMins) qs.set('durationMins', String(filters.durationMins));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      availability: RecruiterAvailabilityDto[];
+      timezone: string;
+      fromDate: string;
+      toDate: string;
+    }>(`/evaluators/availability${suffix}`);
+  },
   listShifts: (options?: { includeInactive?: boolean }) =>
     apiFetch<{ shifts: WorkingShiftDto[] }>(
       `/evaluators/shifts${options?.includeInactive ? '?includeInactive=true' : ''}`
@@ -736,6 +827,15 @@ export const evaluatorsApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateSlot: (
+    id: string,
+    slotId: string,
+    payload: { title?: string; slotType: string; start: string; end: string; recurring?: string; timezone?: string; reason?: string }
+  ) =>
+    apiFetch<{ evaluator: EvaluatorProfileDto; slotId: string }>(
+      `/evaluators/${encodeURIComponent(id)}/availability/slots/${encodeURIComponent(slotId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) }
+    ),
   deleteSlot: (id: string, slotId: string) =>
     apiFetch<{ evaluator: EvaluatorProfileDto }>(
       `/evaluators/${encodeURIComponent(id)}/availability/slots/${encodeURIComponent(slotId)}`,
@@ -820,6 +920,23 @@ export const candidatesApi = {
     const blob = await response.blob();
     return { blob: blob.type === contentType ? blob : new Blob([blob], { type: contentType }), fileName, contentType };
   },
+  jdUrl: (id: string) => `${API_CONFIG.baseUrl.replace(/\/+$/, '')}/candidates/${encodeURIComponent(id)}/jd`,
+  jd: async (id: string, fallbackFileName = ''): Promise<CandidateFileResponse> => {
+    const response = await apiRequest(`/candidates/${encodeURIComponent(id)}/jd`);
+    const fileName = getContentDispositionFileName(response.headers.get('Content-Disposition')) || fallbackFileName || 'job-description.pdf';
+    const contentType = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() || 'application/pdf';
+    const blob = await response.blob();
+    return { blob: blob.type === contentType ? blob : new Blob([blob], { type: contentType }), fileName, contentType };
+  },
+  uploadJd: async (id: string, file: File): Promise<{ ok: boolean; fileName: string; mimeType: string; sizeBytes: number; uploadedAt?: string | null }> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await apiRequest(`/candidates/${encodeURIComponent(id)}/jd`, {
+      method: 'POST',
+      body: formData,
+    });
+    return response.json();
+  },
   list: () => apiFetch<{ candidates: CandidateDto[] }>('/candidates'),
   get: (id: string) => apiFetch<{ candidate: CandidateDto }>(`/candidates/${encodeURIComponent(id)}`),
   create: (payload: Record<string, unknown>) =>
@@ -877,7 +994,7 @@ export const matchingApi = {
 };
 
 export const interviewsApi = {
-  create: (payload: { candidateId: string; instructions?: string; priority?: 'Standard' | 'Priority' | 'Urgent'; durationMins?: number; scheduledStart?: string; scheduledEnd?: string; evaluatorId?: string; timezone?: string; meetingLink?: string }) =>
+  create: (payload: { candidateId: string; instructions?: string; priority?: 'Standard' | 'Priority' | 'Urgent'; durationMins?: number; scheduledStart?: string; scheduledEnd?: string; evaluatorId?: string; availabilityReference?: string; timezone?: string; meetingLink?: string }) =>
     apiFetch<{ interview: InterviewDto }>('/interviews', { method: 'POST', body: JSON.stringify(payload) }),
   list: (filters?: { platform?: string; status?: string; clientId?: string }) => {
     const qs = new URLSearchParams();
@@ -1366,7 +1483,30 @@ export const clientsApi = {
     apiFetch<{ ok: boolean }>(`/clients/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
 };
 
+export interface SuperadminDashboard {
+  candidateCount: number;
+  activeClients: number;
+  recruiterCount: number;
+  evaluatorCount: number;
+  availableEvaluators: number;
+  scheduledEvals: number;
+  requestCount: number;
+  monthlyTrendData: { month: string; count: number }[];
+  statuses: Record<string, number>;
+  marketData: { market: string; count: number }[];
+  teamData: { team: string; count: number }[];
+  evaluatorWorkloadData: { name: string; assigned: number; capacity: number }[];
+  billingRecords: { month: string; currency: string; amount: number }[];
+}
+
 export const adminApi = {
+  superadminDashboard: (dateFrom: string, dateTo: string) => {
+    const query = new URLSearchParams();
+    if (dateFrom) query.set('dateFrom', dateFrom);
+    if (dateTo) query.set('dateTo', dateTo);
+    const suffix = query.toString();
+    return apiFetch<SuperadminDashboard>('/superadmin/dashboard' + (suffix ? '?' + suffix : ''));
+  },
   marketConfigs: () => apiFetch<{ configs: MarketBillingConfig[] }>('/admin/market-configs'),
   updateMarketConfig: (
     id: string,
@@ -1424,16 +1564,14 @@ export const adminApi = {
     ),
   addSkillMaster: (name: string, category: string) =>
     apiFetch('/admin/skills-master', { method: 'POST', body: JSON.stringify({ name, category }) }),
-  getAuditLogs: (module?: string, filters?: { dateFrom?: string; dateTo?: string; user?: string; activity?: string }) =>
-    apiFetch<{ auditLogs: AuditLogEntry[] }>(
-      `/admin/audit-logs?${new URLSearchParams({
-        ...(module && module !== 'All' ? { module } : {}),
-        ...(filters?.dateFrom ? { dateFrom: filters.dateFrom } : {}),
-        ...(filters?.dateTo ? { dateTo: filters.dateTo } : {}),
-        ...(filters?.user ? { user: filters.user } : {}),
-        ...(filters?.activity ? { activity: filters.activity } : {}),
-      }).toString()}`
-    ),
+  getAuditLogs: (filters: { module: string; dateFrom: string; dateTo: string; user: string; activity: string; search: string }, superadmin: boolean) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) {
+      if (value && !(key === 'module' && value === 'All')) query.set(key, value);
+    }
+    const path = superadmin && !API_CONFIG.mock ? '/superadmin/audit-logs' : '/admin/audit-logs';
+    return apiFetch<{ auditLogs: AuditLogEntry[] }>(query.size ? path + '?' + query : path);
+  },
   getNotifications: () => apiFetch<{ notifications: AppNotification[] }>('/admin/notifications'),
   markNotificationRead: (id: string) => apiFetch(`/admin/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }),
   markAllNotificationsRead: () => apiFetch('/admin/notifications/read-all', { method: 'POST' }),

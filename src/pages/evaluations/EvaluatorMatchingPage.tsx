@@ -611,7 +611,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
         'Technical Evaluator Admin Evaluator Matching',
         recommendations.map((recommendation) => ({
           Candidate: activeCandidate?.name,
-          'Candidate ID': activeCandidate?.id,
+          ...(!isTechEvaluatorAdmin ? { 'Candidate ID': activeCandidate?.id } : {}),
           Position: activeCandidate?.appliedPosition,
           Client: activeCandidate?.clientName,
           Evaluator: recommendation.evaluatorName,
@@ -1517,7 +1517,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
                                       {String(request.candidateName)}
                                     </Typography>
                                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-                                      {String(request.candidateId)} · {String(request.appliedPosition || '—')}
+                                      {String(request.appliedPosition || '—')}
                                     </Typography>
                                   </Box>
                                   <Box component="td">
@@ -1755,7 +1755,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
                             <Box>
                               <Typography variant="body2" sx={{ fontWeight: 700 }}>{String(request.candidateName)}</Typography>
                               <Typography variant="caption" color="text.secondary">
-                                {String(request.candidateId)} · {String(request.appliedPosition)}
+                                {String(request.appliedPosition)}
                               </Typography>
                             </Box>
                           ),
@@ -1957,7 +1957,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
             <DialogTitle sx={{ fontWeight: 700 }}>Evaluator Switching Request Details</DialogTitle>
             <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <Paper variant="outlined" sx={{ p: 2 }}>
-                <Typography variant="body2"><strong>Candidate:</strong> {String(selectedSwitchRequest.candidateName)} · {String(selectedSwitchRequest.candidateId)}</Typography>
+                <Typography variant="body2"><strong>Candidate:</strong> {String(selectedSwitchRequest.candidateName)}</Typography>
                 <Typography variant="body2"><strong>Position:</strong> {String(selectedSwitchRequest.appliedPosition)} · <strong>Client:</strong> <ClientName name={String(selectedSwitchRequest.clientName)} /></Typography>
                 <Typography variant="body2"><strong>Current evaluator:</strong> {String(selectedSwitchRequest.requestedByEvaluatorName)}</Typography>
                 <Typography variant="body2"><strong>Requested evaluator:</strong> {String(selectedSwitchRequest.requestedEvaluatorName || 'Admin selection required')}</Typography>

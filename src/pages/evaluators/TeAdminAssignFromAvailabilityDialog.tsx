@@ -661,7 +661,6 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
                                 {candidate.appliedPosition} · {candidate.clientName}
                               </Typography>
                               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.15 }}>
-                                {candidate.id}
                                 {candidate.requiredExperienceYears != null
                                   ? ` · ${candidate.requiredExperienceYears} yrs req.`
                                   : ''}

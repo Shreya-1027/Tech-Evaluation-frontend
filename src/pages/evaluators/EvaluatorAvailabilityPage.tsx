@@ -55,9 +55,8 @@ import { evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import { ALL_TIMEZONES, formatDateTime } from '../../utils/formatters';
 import { useTablePagination } from '../../hooks/useTablePagination';
-import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, InterviewDto, ShiftDayName, UserRole, WeeklyAvailabilityDto } from '../../types';
+import { EvaluatorAvailabilityStatus, EvaluatorProfileDto, InterviewDto, RecruiterAvailabilityDto, ShiftDayName, ShiftMasterRecord, UserRole, WeeklyAvailabilityDto, WorkingShiftDto } from '../../types';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
-import { useShiftMasterStore } from '../../services/shiftMasterStorage';
 import { EvaluatorDayEditTarget, RecruiterAvailabilityGrid } from './RecruiterAvailabilityGrid';
 import {
   EvaluatorDayAvailabilityPayload,
@@ -73,30 +72,92 @@ import {
   TeAdminSlotEditPayload,
 } from './TeAdminSlotEditorPopover';
 import type { AvailabilityGridSelection } from './RecruiterAvailabilityGrid';
+import { RecruiterAvailabilityResults } from './RecruiterAvailabilityResults';
 
 function zonedWallTimeToIso(date: string, time: string, timezone: string) {
   const [year, month, day] = date.split('-').map(Number);
   const [hour, minute] = time.split(':').map(Number);
   const desired = Date.UTC(year, month - 1, day, hour, minute);
   let guess = desired;
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(new Date(guess));
+    const parts = formatter.formatToParts(new Date(guess));
     const get = (type: string) => Number(parts.find((part) => part.type === type)?.value || 0);
     const represented = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'));
     guess += desired - represented;
   }
-  return new Date(guess).toISOString();
+  const converted = new Date(guess);
+  const parts = formatter.formatToParts(converted);
+  const actual = (type: string) => Number(parts.find((part) => part.type === type)?.value || 0);
+  if (
+    actual('year') !== year
+    || actual('month') !== month
+    || actual('day') !== day
+    || actual('hour') !== hour
+    || actual('minute') !== minute
+  ) {
+    throw new Error(`The selected local time does not exist in ${timezone}.`);
+  }
+  return converted.toISOString();
 }
 
 const ALL_DAYS: ShiftDayName[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+type RecruiterCalendarView = 'day' | 'week' | 'month';
+const recruiterDateKey = (value: Date) =>
+  `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, '0')}-${String(value.getUTCDate()).padStart(2, '0')}`;
+const recruiterDate = (key: string) => new Date(`${key}T12:00:00Z`);
+const recruiterAddDays = (key: string, amount: number) => {
+  const value = recruiterDate(key);
+  value.setUTCDate(value.getUTCDate() + amount);
+  return recruiterDateKey(value);
+};
+const recruiterViewRange = (key: string, view: RecruiterCalendarView) => {
+  if (view === 'day') return { fromDate: key, toDate: key };
+  if (view === 'week') {
+    const first = recruiterDate(key);
+    first.setUTCDate(first.getUTCDate() - ((first.getUTCDay() + 6) % 7));
+    const fromDate = recruiterDateKey(first);
+    return { fromDate, toDate: recruiterAddDays(fromDate, 6) };
+  }
+  const selected = recruiterDate(key);
+  return {
+    fromDate: recruiterDateKey(new Date(Date.UTC(selected.getUTCFullYear(), selected.getUTCMonth(), 1))),
+    toDate: recruiterDateKey(new Date(Date.UTC(selected.getUTCFullYear(), selected.getUTCMonth() + 1, 0))),
+  };
+};
+const toAvailabilityShift = (shift: WorkingShiftDto): ShiftMasterRecord => ({
+  id: shift.id,
+  code: shift.code || shift.id,
+  name: shift.name,
+  market: shift.market || 'Domestic',
+  timezone: shift.timezone,
+  active: shift.active !== false,
+  days: Object.fromEntries(ALL_DAYS.map((day) => {
+    const timing = shift.dayTimings?.[day];
+    return [day, {
+      enabled: Boolean(timing?.enabled),
+      start: timing?.start || '',
+      end: timing?.end || '',
+      type: timing?.type || 'Full Day',
+    }];
+  })) as ShiftMasterRecord['days'],
+  breaks: shift.breakTimes.map((item, index) => ({
+    id: item.id || `${shift.id}-break-${index}`,
+    name: item.name || item.label || 'Break',
+    start: item.startTime,
+    end: item.endTime,
+    type: item.type || 'Other',
+    days: (item.days?.length ? item.days : ALL_DAYS) as ShiftDayName[],
+  })),
+});
 
 interface CalendarEventDetail {
   title?: string;
@@ -123,10 +184,10 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const routeLocation = useLocation();
   const navigate = useNavigate();
   const reinterviewContext = (routeLocation.state as { reinterviewContext?: Record<string, unknown> } | null)?.reinterviewContext;
-  const [shiftMaster] = useShiftMasterStore();
 
   const isAdmin = currentUser?.role === UserRole.MAIN_ADMIN || currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isTechEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
+  const isRecruiter = currentUser?.role === UserRole.RECRUITER;
   const selfEvaluatorId = isTechEvaluatorAdmin
     ? (evaluatorId || currentUser?.evaluatorId || null)
     : null;
@@ -140,7 +201,16 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   );
   const [timezone, setTimezone] = useState('Asia/Kolkata');
   const [availabilityStatus, setAvailabilityStatus] = useState<EvaluatorAvailabilityStatus>('Available');
-  const [selectedRecruiterShiftId, setSelectedRecruiterShiftId] = useState('');
+  const [recruiterTimezone, setRecruiterTimezone] = useState(currentUser?.timezone || 'Asia/Kolkata');
+  const [recruiterStatus, setRecruiterStatus] = useState('All');
+  const [recruiterCalendarDate, setRecruiterCalendarDate] = useState(() =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: currentUser?.timezone || 'Asia/Kolkata' }).format(new Date())
+  );
+  const [recruiterCalendarView, setRecruiterCalendarView] = useState<RecruiterCalendarView>('day');
+  const [recruiterAvailability, setRecruiterAvailability] = useState<RecruiterAvailabilityDto[]>([]);
+  const [recruiterAvailabilityLoading, setRecruiterAvailabilityLoading] = useState(false);
+  const [recruiterAvailabilityError, setRecruiterAvailabilityError] = useState('');
+  const [availabilityShifts, setAvailabilityShifts] = useState<ShiftMasterRecord[]>([]);
   const [weeklyDays, setWeeklyDays] = useState<WeeklyAvailabilityDto[]>([]);
 
   // Add slot modal
@@ -163,11 +233,33 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
     selection: AvailabilityGridSelection;
     anchorEl: HTMLElement;
   } | null>(null);
+  const recruiterViewDates = recruiterViewRange(recruiterCalendarDate, recruiterCalendarView);
   const loadAll = useCallback(async () => {
     try {
-      const [evRes, intRes] = await Promise.all([evaluatorsApi.list(), interviewsApi.list()]);
+      if (isRecruiter) {
+        setRecruiterAvailabilityLoading(true);
+        setRecruiterAvailabilityError('');
+        const fromDate = appliedFromDate || recruiterViewDates.fromDate;
+        const toDate = appliedToDate || recruiterViewDates.toDate;
+        const availabilityRes = await evaluatorsApi.availability({
+          fromDate,
+          toDate,
+          status: recruiterStatus,
+          timezone: recruiterTimezone,
+          durationMins: 60,
+        });
+        setRecruiterAvailability(availabilityRes.availability);
+        setEvaluators([]);
+        return;
+      }
+      const [evRes, intRes, shiftRes] = await Promise.all([
+        evaluatorsApi.list(),
+        interviewsApi.list(),
+        isAdmin ? evaluatorsApi.listShifts() : Promise.resolve({ shifts: [] as WorkingShiftDto[] }),
+      ]);
       setEvaluators(evRes.evaluators);
       setInterviews(intRes.interviews);
+      setAvailabilityShifts(shiftRes.shifts.map(toAvailabilityShift));
       if (evRes.evaluators.length > 0) {
         const targetId =
           (!isAdmin && evaluatorId) ||
@@ -177,13 +269,38 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
         setSelectedEvaluatorId(targetId);
       }
     } catch (err) {
+      if (isRecruiter) {
+        setRecruiterAvailability([]);
+        setRecruiterAvailabilityError(err instanceof Error ? err.message : 'Failed to load availability');
+      }
       showToast(err instanceof Error ? err.message : 'Failed to load availability', 'error');
+    } finally {
+      if (isRecruiter) setRecruiterAvailabilityLoading(false);
     }
-  }, [evaluatorId, isAdmin, searchParams, selectedEvaluatorId, showToast]);
+  }, [
+    appliedFromDate,
+    appliedToDate,
+    evaluatorId,
+    isAdmin,
+    isRecruiter,
+    recruiterStatus,
+    recruiterTimezone,
+    recruiterViewDates.fromDate,
+    recruiterViewDates.toDate,
+    searchParams,
+    selectedEvaluatorId,
+    showToast,
+  ]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!isRecruiter) return undefined;
+    const timer = window.setInterval(() => void loadAll(), 30_000);
+    return () => window.clearInterval(timer);
+  }, [isRecruiter, loadAll]);
 
   useTeAdminAccountSync(() => {
     void loadAll();
@@ -195,86 +312,26 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   );
 
   const slotPagination = useTablePagination(activeEvaluator?.slots || []);
-
-  const recruiterShifts = useMemo(() => {
-    const validTime = (value: string | undefined) => Boolean(value && /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
-    const records: typeof shiftMaster = [];
-    for (const evaluator of evaluators) {
-      const shiftName = evaluator.shiftName || evaluator.workingShift;
-      const shiftId = evaluator.shiftId || shiftName;
-      if (!shiftName || !shiftId) continue;
-      const assignedMasterShift = shiftMaster.find((shift) => shift.id === evaluator.shiftId
-        || shift.id === evaluator.workingShift || shift.name === evaluator.shiftName || shift.name === evaluator.workingShift);
-      if (assignedMasterShift) {
-        if (!records.some((shift) => shift.id === assignedMasterShift.id)) records.push(assignedMasterShift);
-        continue;
-      }
-      if (records.some((shift) => shift.id === shiftId)) continue;
-
-      const hasProfileHours = validTime(evaluator.workingHoursStart) && validTime(evaluator.workingHoursEnd)
-        && evaluator.workingDays.length > 0;
-      const days = Object.fromEntries(ALL_DAYS.map((day) => {
-        const configured = evaluator.dayTimings?.[day];
-        const start = configured?.start || (hasProfileHours ? evaluator.workingHoursStart : '');
-        const end = configured?.end || (hasProfileHours ? evaluator.workingHoursEnd : '');
-        return [day, {
-          enabled: configured ? configured.enabled : evaluator.workingDays.includes(day),
-          start,
-          end,
-          type: configured?.type || 'Full Day',
-        }];
-      }));
-      const hasUsableHours = Object.values(days).some((day) => day.enabled && validTime(day.start) && validTime(day.end));
-      if (!hasUsableHours) continue;
-      records.push({
-        id: shiftId,
-        code: evaluator.shiftCode || shiftId,
-        name: shiftName,
-        market: evaluator.market,
-        timezone: evaluator.timezone,
-        active: evaluator.active && evaluator.profileStatus === 'Active',
-        days: days as typeof shiftMaster[number]['days'],
-        breaks: evaluator.breakTimes
-          .filter((item) => validTime(item.startTime) && validTime(item.endTime))
-          .map((item, index) => ({
-            id: item.id || `${shiftId}-break-${index}`,
-            name: item.name || item.label || 'Break',
-            start: item.startTime,
-            end: item.endTime,
-            type: item.type || 'Other',
-            days: (item.days?.length ? item.days : evaluator.workingDays) as typeof shiftMaster[number]['breaks'][number]['days'],
-          })),
-      });
-    }
-    return records.filter((shift, index, all) => all.findIndex((candidate) => candidate.id === shift.id) === index
-      && Object.values(shift.days).some((day) => day.enabled && validTime(day.start) && validTime(day.end)));
-  }, [evaluators, shiftMaster]);
-
-  useEffect(() => {
-    if (recruiterShifts.length && !recruiterShifts.some((shift) => shift.id === selectedRecruiterShiftId)) {
-      setSelectedRecruiterShiftId(recruiterShifts[0].id);
-    }
-  }, [recruiterShifts, selectedRecruiterShiftId]);
-
-  const selectedRecruiterShift = recruiterShifts.find((shift) => shift.id === selectedRecruiterShiftId);
-  const recruiterShiftEvaluators = useMemo(() => {
-    if (!selectedRecruiterShift) return [];
-    const requiredSubjects = String(reinterviewContext?.subject || '').split(',').map((subject) => subject.trim().toLowerCase()).filter(Boolean);
-    return evaluators.filter((evaluator) => {
-      const assignedShift = shiftMaster.find((shift) => shift.id === evaluator.shiftId
-        || shift.id === evaluator.workingShift || shift.name === evaluator.shiftName || shift.name === evaluator.workingShift);
-      const matchesShift = assignedShift?.id === selectedRecruiterShift.id
-        || evaluator.shiftId === selectedRecruiterShift.id
-        || evaluator.shiftName === selectedRecruiterShift.name
-        || evaluator.workingShift === selectedRecruiterShift.name;
-      const matchesSubject = !requiredSubjects.length || evaluator.skillsets.some((skill) => requiredSubjects.some((subject) => skill.skillName.toLowerCase().includes(subject) || subject.includes(skill.skillName.toLowerCase())));
-      return matchesShift && evaluator.availabilityStatus === availabilityStatus && matchesSubject;
-    });
-  }, [availabilityStatus, evaluators, reinterviewContext, selectedRecruiterShift, shiftMaster]);
+  const evaluatorScheduleTimezone = useMemo(() => {
+    if (!activeEvaluator) return timezone;
+    const assignedShift = availabilityShifts.find((shift) =>
+      shift.id === activeEvaluator.shiftId
+      || shift.id === activeEvaluator.workingShift
+      || shift.name === activeEvaluator.shiftName
+      || shift.name === activeEvaluator.workingShift
+    );
+    return assignedShift?.timezone || timezone || activeEvaluator.timezone;
+  }, [activeEvaluator, availabilityShifts, timezone]);
 
   useEffect(() => {
     if (!activeEvaluator) return;
-    if (currentUser?.role !== UserRole.RECRUITER && !isTechEvaluatorAdmin) {
+    if (isTechEvaluatorAdmin) {
+      const assignedShift = availabilityShifts.find((shift) => shift.id === activeEvaluator.shiftId
+        || shift.id === activeEvaluator.workingShift
+        || shift.name === activeEvaluator.shiftName
+        || shift.name === activeEvaluator.workingShift);
+      setTimezone(assignedShift?.timezone || activeEvaluator.timezone || 'Asia/Kolkata');
+    } else if (currentUser?.role !== UserRole.RECRUITER) {
       setTimezone(activeEvaluator.timezone);
       setAvailabilityStatus(activeEvaluator.availabilityStatus);
     }
@@ -292,7 +349,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       );
     });
     setWeeklyDays(ordered);
-  }, [activeEvaluator, currentUser?.role, isTechEvaluatorAdmin]);
+  }, [activeEvaluator, availabilityShifts, currentUser?.role, isTechEvaluatorAdmin]);
 
   const calendarEvents = useMemo(() => {
     if (!activeEvaluator) return [];
@@ -386,7 +443,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
     try {
       const res = await evaluatorsApi.updateWeeklyAvailability(activeEvaluator.id, {
         availabilityStatus,
-        timezone,
+        timezone: evaluatorScheduleTimezone,
         days: weeklyDays.map((d) => ({
           dayOfWeek: d.dayOfWeek,
           startTime: d.startTime,
@@ -404,23 +461,23 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   const handleAddSlot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeEvaluator) return;
-    const startIso = `${slotDate}T${startTime}:00.000Z`;
-    const endIso = `${endDate || slotDate}T${endTime}:00.000Z`;
-    if (new Date(endIso) <= new Date(startIso)) {
-      showToast('End time must be after start time.', 'error');
-      return;
-    }
-    if (Date.parse(startIso) < Date.now()) {
-      showToast('Past time slots cannot be edited.', 'error');
-      return;
-    }
     try {
+      const startIso = zonedWallTimeToIso(slotDate, startTime, evaluatorScheduleTimezone);
+      const endIso = zonedWallTimeToIso(endDate || slotDate, endTime, evaluatorScheduleTimezone);
+      if (new Date(endIso) <= new Date(startIso)) {
+        showToast('End time must be after start time.', 'error');
+        return;
+      }
+      if (Date.parse(startIso) < Date.now()) {
+        showToast('Past time slots cannot be edited.', 'error');
+        return;
+      }
       const res = await evaluatorsApi.addSlot(activeEvaluator.id, {
         title: slotTitle.trim() || slotType,
         slotType,
         start: startIso,
         end: endIso,
-        timezone,
+        timezone: evaluatorScheduleTimezone,
         reason: slotReason.trim(),
       });
       setEvaluators((prev) => prev.map((e) => (e.id === res.evaluator.id ? res.evaluator : e)));
@@ -458,10 +515,19 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
       return;
     }
 
-    const startIso = zonedWallTimeToIso(selection.date, payload.startTime, selection.timezone);
-    const endIso = zonedWallTimeToIso(selection.date, payload.endTime, selection.timezone);
-    const startMs = Date.parse(startIso);
-    const endMs = Date.parse(endIso);
+    let startIso: string;
+    let endIso: string;
+    let startMs: number;
+    let endMs: number;
+    try {
+      startIso = zonedWallTimeToIso(selection.date, payload.startTime, selection.timezone);
+      endIso = zonedWallTimeToIso(selection.date, payload.endTime, selection.timezone);
+      startMs = Date.parse(startIso);
+      endMs = Date.parse(endIso);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to convert the selected local time.', 'error');
+      return;
+    }
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
       showToast('End time must be after start time.', 'error');
       return;
@@ -491,12 +557,31 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
         const slotEnd = Date.parse(slot.end);
         return Number.isFinite(slotStart) && Number.isFinite(slotEnd) && startMs < slotEnd && endMs > slotStart;
       });
-      for (const slot of overlapping) {
-        if (Date.parse(slot.start) < Date.now()) continue;
-        await evaluatorsApi.deleteSlot(evaluator.id, slot.id);
+      const slotType = payload.status === 'busy' ? 'unavailable' : payload.status;
+      const title = payload.status === 'leave' ? 'Leave' : payload.status === 'busy' ? 'Busy' : 'Open Evaluation Window';
+      const reason = `${title} set from Availability grid`;
+      const exactMatch = overlapping.length === 1
+        && Date.parse(overlapping[0].start) === startMs
+        && Date.parse(overlapping[0].end) === endMs
+        ? overlapping[0]
+        : null;
+      if (exactMatch && Date.parse(exactMatch.start) >= Date.now()) {
+        await evaluatorsApi.updateSlot(evaluator.id, exactMatch.id, {
+          title,
+          slotType,
+          start: startIso,
+          end: endIso,
+          timezone: selection.timezone,
+          reason,
+        });
+      } else {
+        for (const slot of overlapping) {
+          if (Date.parse(slot.start) < Date.now()) continue;
+          await evaluatorsApi.deleteSlot(evaluator.id, slot.id);
+        }
       }
 
-      if (payload.status === 'available') {
+      if (!exactMatch && payload.status === 'available') {
         await evaluatorsApi.addSlot(evaluator.id, {
           title: 'Open Evaluation Window',
           slotType: 'available',
@@ -505,9 +590,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           timezone: selection.timezone,
           reason: 'Date-specific availability from grid',
         });
-      } else {
-        const slotType = payload.status === 'busy' ? 'unavailable' : payload.status;
-        const title = payload.status === 'leave' ? 'Leave' : 'Busy';
+      } else if (!exactMatch) {
         await evaluatorsApi.addSlot(evaluator.id, {
           title,
           slotType,
@@ -678,49 +761,55 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
   }, [slotEditor, interviews]);
 
   if (currentUser?.role === UserRole.RECRUITER) {
+    const timezoneChoices = [
+      { value: 'Asia/Kolkata', label: 'IST – India (Asia/Kolkata)' },
+      { value: 'Europe/London', label: 'UK – Europe/London' },
+      { value: 'America/New_York', label: 'US Eastern – America/New_York' },
+      ...(recruiterTimezone && !['Asia/Kolkata', 'Europe/London', 'America/New_York'].includes(recruiterTimezone)
+        ? [{ value: recruiterTimezone, label: `${recruiterTimezone} (account timezone)` }]
+        : []),
+    ];
     return (
       <PageTransition>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.5 }}>
           <Box>
             <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.4rem', md: '1.7rem' } }}>Evaluator Availability</Typography>
-            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>Check evaluator availability by shift, including available slots, busy periods, breaks, blocked time and leave.</Typography>
+            <Typography variant="body2" sx={{ color: 'var(--color-text-secondary)' }}>View current evaluator availability without exposing evaluator identities.</Typography>
           </Box>
+          <Button
+            variant="outlined"
+            startIcon={<AutorenewIcon />}
+            onClick={() => void loadAll()}
+            disabled={recruiterAvailabilityLoading}
+          >
+            Refresh
+          </Button>
         </Box>
-        {reinterviewContext && (
-          <Alert severity="info" sx={{ mb: 2 }}>
-            Select an available evaluator slot for {String(reinterviewContext.candidateName || 'the candidate')} · {String(reinterviewContext.jobTitle || 'the re-interview')}
-            {reinterviewContext.subject ? ` · Subject: ${String(reinterviewContext.subject)}` : ''}.
-          </Alert>
-        )}
-
-        <Paper sx={{ p: 1.25, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'grid', gridTemplateColumns: 'minmax(190px, 1.5fr) minmax(150px, 1fr) minmax(145px, 1fr) minmax(145px, 1fr) 36px', gap: 1, alignItems: 'center' }}>
+        <Paper sx={{ p: 1.25, mb: 2.5, border: '1px solid var(--color-border)', borderRadius: '10px', display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'minmax(190px, 1.5fr) minmax(150px, 1fr) minmax(145px, 1fr) minmax(145px, 1fr) auto' }, gap: 1, alignItems: 'center' }}>
           <TextField
             select
             size="small"
-            label="Shift"
-            value={selectedRecruiterShiftId}
-            onChange={(e) => setSelectedRecruiterShiftId(e.target.value)}
+            label="Timezone"
+            value={recruiterTimezone}
+            onChange={(e) => setRecruiterTimezone(e.target.value)}
             sx={{ minWidth: 0, width: '100%', '& .MuiInputBase-root': { height: 40 } }}
-            disabled={!recruiterShifts.length}
           >
-            {recruiterShifts.map((shift) => {
-              const firstDay = ALL_DAYS.map((day) => shift.days[day]).find((day) => day.enabled);
-              const hours = firstDay ? `${firstDay.start}–${firstDay.end}` : '';
-              return <MenuItem key={shift.id} value={shift.id}>{shift.name} · {hours} · {shift.timezone}</MenuItem>;
-            })}
+            {timezoneChoices.map((choice) => <MenuItem key={choice.value} value={choice.value}>{choice.label}</MenuItem>)}
           </TextField>
 
           <TextField
             select
             size="small"
             label="Availability Status"
-            value={availabilityStatus}
-            onChange={(e) => setAvailabilityStatus(e.target.value as EvaluatorAvailabilityStatus)}
+            value={recruiterStatus}
+            onChange={(e) => setRecruiterStatus(e.target.value)}
             sx={{ minWidth: 0, width: '100%', '& .MuiInputBase-root': { height: 40 } }}
           >
+            <MenuItem value="All">All statuses</MenuItem>
             <MenuItem value="Available">Available</MenuItem>
-            <MenuItem value="Unavailable">Unavailable</MenuItem>
             <MenuItem value="Busy">Busy</MenuItem>
+            <MenuItem value="Break">Break</MenuItem>
+            <MenuItem value="Leave">Leave</MenuItem>
           </TextField>
 
           <TextField
@@ -730,7 +819,10 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             value={appliedFromDate}
             onChange={(e) => {
               const next = e.target.value;
-              if (!next || !appliedToDate || next <= appliedToDate) setAppliedFromDate(next);
+              if (!next || !appliedToDate || next <= appliedToDate) {
+                setAppliedFromDate(next);
+                if (next && recruiterCalendarDate < next) setRecruiterCalendarDate(next);
+              }
             }}
             slotProps={{ inputLabel: { shrink: true } }}
             sx={{ minWidth: 0, width: '100%', '& .MuiInputBase-root': { height: 40 } }}
@@ -742,40 +834,66 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             value={appliedToDate}
             onChange={(e) => {
               const next = e.target.value;
-              if (!next || !appliedFromDate || next >= appliedFromDate) setAppliedToDate(next);
+              if (!next || !appliedFromDate || next >= appliedFromDate) {
+                setAppliedToDate(next);
+                if (next && recruiterCalendarDate > next) setRecruiterCalendarDate(next);
+              }
             }}
             slotProps={{ inputLabel: { shrink: true } }}
             sx={{ minWidth: 0, width: '100%', '& .MuiInputBase-root': { height: 40 } }}
           />
 
-          <Tooltip title="Clear filters"><IconButton aria-label="Clear filters" size="small" onClick={() => { setAppliedFromDate(''); setAppliedToDate(''); setSelectedRecruiterShiftId(recruiterShifts[0]?.id || ''); setAvailabilityStatus('Available'); }} sx={{ justifySelf: 'center', border: '1px solid var(--color-border)', width: 36, height: 36 }}><AutorenewIcon fontSize="small" /></IconButton></Tooltip>
-
+          <Tooltip title="Clear filters">
+            <IconButton
+              aria-label="Clear filters"
+              size="small"
+              onClick={() => {
+                setAppliedFromDate('');
+                setAppliedToDate('');
+                setRecruiterStatus('All');
+                setRecruiterTimezone(currentUser?.timezone || 'Asia/Kolkata');
+                setRecruiterCalendarDate(new Intl.DateTimeFormat('en-CA', { timeZone: currentUser?.timezone || 'Asia/Kolkata' }).format(new Date()));
+              }}
+              sx={{ justifySelf: 'center', border: '1px solid var(--color-border)', width: 36, height: 36 }}
+            >
+              <AutorenewIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </Paper>
 
-        {availabilityStatus === 'Unavailable' && (
-          <Alert severity="warning" sx={{ mb: 2.5, borderRadius: '8px' }}>
-            This evaluator is marked <strong>Unavailable</strong> and will be automatically excluded from intelligent evaluator recommendations until marked Available.
+        {recruiterAvailabilityError && (
+          <Alert severity="error" sx={{ mb: 2.5, borderRadius: '8px' }}>
+            {recruiterAvailabilityError}
           </Alert>
         )}
-
-        {!recruiterShifts.length ? (
-          <Paper sx={{ p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px', color: 'var(--color-text-secondary)' }}>
-            Shift information is not available for recruiter viewing.
-          </Paper>
-        ) : recruiterShiftEvaluators.length === 0 ? (
-          <Paper sx={{ p: 4, textAlign: 'center', border: '1px solid var(--color-border)', borderRadius: '10px', color: 'var(--color-text-secondary)' }}>
-            No evaluator availability matches this shift and status filter.
-          </Paper>
+        {recruiterAvailabilityLoading && recruiterAvailability.length === 0 ? (
+          <Paper sx={{ p: 4, textAlign: 'center', color: 'var(--color-text-secondary)' }}>Loading availability…</Paper>
         ) : (
-          <RecruiterAvailabilityGrid
-            evaluators={recruiterShiftEvaluators}
-            interviews={interviews}
-            shifts={recruiterShifts}
+          <RecruiterAvailabilityResults
+            availability={recruiterAvailability}
+            selectedDate={recruiterCalendarDate}
+            view={recruiterCalendarView}
             fromDate={appliedFromDate}
             toDate={appliedToDate}
-            showShiftMetadata={false}
-            hideEvaluatorNames={!reinterviewContext}
-            onSelectAvailableSlot={(selectedAvailability) => navigate('/evaluation-requests', { state: { selectedAvailability, reinterviewContext } })}
+            timezone={recruiterTimezone}
+            onDateChange={setRecruiterCalendarDate}
+            onViewChange={setRecruiterCalendarView}
+            onSelect={(slot) => navigate('/evaluation-requests', {
+              state: {
+                selectedAvailability: {
+                  availabilityReference: slot.selectionRef,
+                  label: slot.label,
+                  date: slot.date,
+                  startTime: slot.startTime,
+                  endTime: slot.endTime,
+                  timezone: slot.timezone,
+                  displayTimezone: slot.displayTimezone,
+                  startIso: slot.start,
+                  endIso: slot.end,
+                },
+                reinterviewContext,
+              },
+            })}
           />
         )}
       </PageTransition>
@@ -1121,7 +1239,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           <RecruiterAvailabilityGrid
             evaluators={evaluators}
             interviews={interviews}
-            shifts={shiftMaster}
+            shifts={availabilityShifts}
             fromDate={appliedFromDate}
             toDate={appliedToDate}
             includeSunday={isTechEvaluatorAdmin}

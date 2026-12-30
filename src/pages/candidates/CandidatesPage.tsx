@@ -1,5 +1,5 @@
 import { useAppState } from '../../context/AppStateContext';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ClientName } from '../../components/ClientName';
 import {
   Alert,
@@ -42,6 +42,18 @@ import { PageTransition } from '../../components/PageTransition';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { FileUploadField } from '../../components/FileUploadField';
 import { candidatesApi, clientsApi, evaluatorsApi, interviewsApi, jobsApi, matchingApi } from '../../services/apiClient';
+import {
+  normalizeIndianMobileNumber,
+  validateAppliedPosition,
+  validateCandidateClient,
+  validateCandidateEmail,
+  validateCandidateExperience,
+  validateCandidateLocation,
+  validateCandidateName,
+  validateCandidatePhone,
+  validateCandidateSkills,
+  validateCandidateTimezone,
+} from '../../utils/candidateValidation';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
 import {
   CandidateDto,
@@ -214,6 +226,7 @@ interface ExtractedCandidateDetails {
   appliedPosition?: string;
   email?: string;
   phone?: string;
+  phoneAmbiguous?: boolean;
   experienceYears?: number;
   currentCompany?: string;
   location?: string;
@@ -281,6 +294,7 @@ const extractResumeForCandidate = async (file: File): Promise<ExtractedCandidate
     appliedPosition: extracted.appliedPosition,
     email: extracted.email,
     phone: extracted.phone,
+    phoneAmbiguous: extracted.phoneAmbiguous,
     experienceYears: extracted.experienceYears ?? undefined,
     currentCompany: extracted.currentCompany,
     location: extracted.location,
@@ -491,6 +505,8 @@ export const CandidatesPage: React.FC = () => {
     && currentUser?.role !== UserRole.EVALUATOR_ADMIN
     && (hasPermission('Candidates', 'create') || hasPermission('Evaluations', 'create'));
   const [candidates, setCandidates] = useState<CandidateDto[]>([]);
+  const [loadingCandidates, setLoadingCandidates] = useState(isMainAdmin);
+  const [candidateError, setCandidateError] = useState('');
   const [clients, setClients] = useState<ClientDto[]>([]);
   const [activeJobs, setActiveJobs] = useState<JobRecord[]>([]);
   const [recruiterJobs, setRecruiterJobs] = useState<JobRecord[]>([]);
@@ -528,6 +544,10 @@ export const CandidatesPage: React.FC = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [phoneNeedsReview, setPhoneNeedsReview] = useState(false);
+  const [candidateTouched, setCandidateTouched] = useState<Record<string, boolean>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [appliedPosition, setAppliedPosition] = useState('');
   const [clientId, setClientId] = useState('');
   const [primarySkillsText, setPrimarySkillsText] = useState('');
@@ -620,10 +640,18 @@ export const CandidatesPage: React.FC = () => {
   };
 
   const loadData = useCallback(async () => {
+    if (isMainAdmin) {
+      setLoadingCandidates(true);
+      setCandidateError('');
+    }
     try {
       const [cRes, clRes, intRes, jobRes, evalRes, swapRes, historyRes] = await Promise.all([
         candidatesApi.list(),
-        clientsApi.list(),
+        clientsApi.list().catch(error => {
+          if (!isMainAdmin) throw error;
+          showToast('Could not load the client filter.', 'error');
+          return { clients: [] as ClientDto[] };
+        }),
         isEvaluatorAdmin
           ? interviewsApi.list().catch(() => ({ interviews: [] as InterviewDto[] }))
           : Promise.resolve({ interviews: [] as InterviewDto[] }),
@@ -665,13 +693,17 @@ export const CandidatesPage: React.FC = () => {
         isRecruiter && job.status === 'Active'
         && (!currentUser?.id || job.recruiterId === currentUser.id)
       ));
-      if (!clientId && clRes.clients.length > 0) {
-        setClientId(clRes.clients[0].id);
+      if (!isMainAdmin && clRes.clients.length > 0) {
+        setClientId(current => current || clRes.clients[0].id);
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to load candidates', 'error');
+      const message = err instanceof Error ? err.message : 'Failed to load candidates';
+      if (isMainAdmin) setCandidateError(message);
+      else showToast(message, 'error');
+    } finally {
+      if (isMainAdmin) setLoadingCandidates(false);
     }
-  }, [clientId, currentUser?.id, isEvaluatorAdmin, isRecruiter, showToast]);
+  }, [currentUser?.id, isMainAdmin, isEvaluatorAdmin, isRecruiter, showToast]);
 
   useEffect(() => {
     void loadData();
@@ -862,6 +894,8 @@ export const CandidatesPage: React.FC = () => {
     setName('');
     setEmail('');
     setPhone('');
+    setPhoneNeedsReview(false);
+    setCandidateTouched({});
     setAppliedPosition('');
     setSelectedJobId('');
     setExistingCandidate(null);
@@ -902,7 +936,9 @@ export const CandidatesPage: React.FC = () => {
     setEditing(c);
     setName(c.name);
     setEmail(c.email);
-    setPhone(c.phone);
+    setPhone(normalizeIndianMobileNumber(c.phone || '') || c.phone || '');
+    setPhoneNeedsReview(false);
+    setCandidateTouched({});
     setAppliedPosition(c.appliedPosition);
     setSelectedJobId(c.jobDatabaseId || '');
     setClientId(c.clientId);
@@ -1211,7 +1247,7 @@ export const CandidatesPage: React.FC = () => {
     typeof value === 'string' ? value.trim().toLowerCase() : '';
 
   const normalizePhone = (value: unknown) =>
-    typeof value === 'string' ? value.replace(/\D/g, '') : '';
+    typeof value === 'string' ? normalizeIndianMobileNumber(value) : '';
 
   const readMockArray = <T,>(key: string): T[] => {
     try {
@@ -1275,6 +1311,7 @@ export const CandidatesPage: React.FC = () => {
     if (extractedFields.includes('name')) setName('');
     if (extractedFields.includes('email')) setEmail('');
     if (extractedFields.includes('phone')) setPhone('');
+    setPhoneNeedsReview(false);
     if (extractedFields.includes('experience')) setRequiredExperienceYears('');
     if (extractedFields.includes('company')) setCurrentCompany('');
     if (extractedFields.includes('location')) setLocation('');
@@ -1296,6 +1333,7 @@ export const CandidatesPage: React.FC = () => {
       }
       if (details.email) { setEmail(details.email); populated.push('email'); }
       if (details.phone) { setPhone(details.phone); populated.push('phone'); }
+      setPhoneNeedsReview(Boolean(details.phoneAmbiguous));
       if (details.experienceYears !== undefined) {
         setRequiredExperienceYears(String(details.experienceYears));
         populated.push('experience');
@@ -1347,6 +1385,7 @@ export const CandidatesPage: React.FC = () => {
     setResumeFile(null);
     setResumeName('');
     setResumeError('');
+    setPhoneNeedsReview(false);
     setExtractionState('idle');
     setExtractedFields([]);
     setCandidateTimezone('');
@@ -1418,19 +1457,43 @@ export const CandidatesPage: React.FC = () => {
   const isExtracted = (field: string) => !editing && extractedFields.includes(field);
   const extractedFieldSx = (field: string) => isExtracted(field)
     ? {
-        '& .MuiOutlinedInput-notchedOutline': { borderColor: 'var(--color-success-border)' },
-        '& .MuiInputLabel-root': { color: 'var(--color-success-text)' },
-      }
+      '& .MuiOutlinedInput-notchedOutline': { borderColor: 'var(--color-success-border)' },
+      '& .MuiInputLabel-root': { color: 'var(--color-success-text)' },
+    }
     : undefined;
   const jdExtractedFieldSx = (field: string) => !editing && extractedJdFields.includes(field)
     ? {
-        '& .MuiOutlinedInput-notchedOutline': { borderColor: 'var(--color-success-border)' },
-        '& .MuiInputLabel-root': { color: 'var(--color-success-text)' },
-      }
+      '& .MuiOutlinedInput-notchedOutline': { borderColor: 'var(--color-success-border)' },
+      '& .MuiInputLabel-root': { color: 'var(--color-success-text)' },
+    }
     : undefined;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (import.meta.env.DEV) {
+      console.debug('[candidate-form] handleSave entered');
+      console.debug('[candidate-form] values captured', {
+        namePresent: Boolean(name.trim()),
+        emailPresent: Boolean(email.trim()),
+        phonePresent: Boolean(phone.trim()),
+        experiencePresent: String(requiredExperienceYears ?? '').trim() !== '',
+        appliedPositionPresent: Boolean(appliedPosition.trim()),
+        clientSelected: Boolean(clientId),
+        locationPresent: Boolean(location.trim()),
+        timezonePresent: Boolean(candidateTimezone.trim()),
+        primarySkillCount: primarySkillsText.split(',').filter((skill) => skill.trim()).length,
+        secondarySkillCount: secondarySkillsText.split(',').filter((skill) => skill.trim()).length,
+        resumeSelected: Boolean(resumeFile),
+      });
+    }
+    setFormError('');
+    if (submittingRef.current) return;
+    const phoneError = validateCandidatePhone(phone);
+    if (phoneError) {
+      setCandidateTouched((previous) => ({ ...previous, phone: true }));
+      setFormError(phoneError);
+      return;
+    }
     if (extractionState === 'processing' || jdExtractionState === 'processing') {
       setFormError('Please wait for document extraction to finish before creating the candidate.');
       return;
@@ -1502,26 +1565,49 @@ export const CandidatesPage: React.FC = () => {
       return;
     }
 
-    if (!name.trim() || !email.includes('@') || !appliedPosition.trim() || primarySkills.length === 0) {
-      setFormError('Candidate name, valid email, position, and at least one primary skill are required.');
+    const validationErrors: Record<string, string> = {
+      name: validateCandidateName(name),
+      email: validateCandidateEmail(email),
+      experience: validateCandidateExperience(String(requiredExperienceYears ?? '')),
+      appliedPosition: validateAppliedPosition(appliedPosition),
+      client: validateCandidateClient(clientId),
+      location: validateCandidateLocation(location),
+      timezone: validateCandidateTimezone(candidateTimezone),
+      primarySkills: validateCandidateSkills(primarySkillsText, true),
+      secondarySkills: validateCandidateSkills(secondarySkillsText, false),
+    };
+    const invalidFields = Object.entries(validationErrors)
+      .filter(([, error]) => Boolean(error))
+      .map(([field]) => field);
+    if (import.meta.env.DEV) {
+      console.debug('[candidate-form] validation result', {
+        valid: invalidFields.length === 0,
+        invalidFields,
+      });
+    }
+    const firstError = Object.values(validationErrors).find(Boolean) || '';
+    if (firstError) {
+      setFormError(firstError);
       return;
     }
 
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const resumeBase64 = resumeFile
         ? await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result).split(',')[1]);
-            reader.onerror = () => reject(new Error('Unable to read resume file.'));
-            reader.readAsDataURL(resumeFile);
-          })
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1]);
+          reader.onerror = () => reject(new Error('Unable to read resume file.'));
+          reader.readAsDataURL(resumeFile);
+        })
         : undefined;
 
       if (editing) {
         await candidatesApi.update(editing.id, {
           name: name.trim(),
           email: email.trim(),
-          phone: phone.trim(),
+          phone,
           appliedPosition: appliedPosition.trim(),
           clientId,
           requiredExperienceYears: Number(requiredExperienceYears),
@@ -1566,11 +1652,10 @@ export const CandidatesPage: React.FC = () => {
         });
         if (jdFile) {
           try {
-            await saveCandidateJobDescription(editing.id, jdFile);
+            await candidatesApi.uploadJd(editing.id, jdFile);
           } catch (error) {
             setFormError(
-              `Candidate details were updated, but the JD document could not be saved. The existing JD remains unchanged. ${
-                error instanceof Error ? error.message : 'Unknown storage error.'
+              `Candidate details were updated, but the JD document could not be saved. The existing JD remains unchanged. ${error instanceof Error ? error.message : 'Unknown storage error.'
               }`
             );
             return;
@@ -1578,10 +1663,12 @@ export const CandidatesPage: React.FC = () => {
         }
         showToast(`Updated candidate ${name.trim()}`, 'success');
       } else {
+        if (import.meta.env.DEV) console.debug('[candidate-form] submission allowed');
+        if (import.meta.env.DEV) console.debug('[candidate-form] calling candidatesApi.create');
         const created = await candidatesApi.create({
           name: name.trim(),
           email: email.trim(),
-          phone: phone.trim(),
+          phone,
           appliedPosition: appliedPosition.trim(),
           clientId,
           ...(isMainAdmin ? { team } : { department }),
@@ -1612,14 +1699,18 @@ export const CandidatesPage: React.FC = () => {
             clientName: (selectedJob as JobRecord).clientName,
           } : {}),
         });
+        if (import.meta.env.DEV) {
+          console.debug('[candidate-form] API response received', {
+            candidateCreated: Boolean(created.candidate?.id),
+          });
+        }
         showToast(`Registered ${created.candidate.name}`, 'success');
         if (jdFile) {
           try {
-            await saveCandidateJobDescription(created.candidate.id, jdFile);
+            await candidatesApi.uploadJd(created.candidate.id, jdFile);
           } catch (error) {
             showToast(
-              `Candidate registered, but the JD document could not be stored in this browser: ${
-                error instanceof Error ? error.message : 'Unknown storage error.'
+              `Candidate registered, but the JD document could not be stored in this browser: ${error instanceof Error ? error.message : 'Unknown storage error.'
               }`,
               'error'
             );
@@ -1629,7 +1720,15 @@ export const CandidatesPage: React.FC = () => {
       setFormOpen(false);
       await loadData();
     } catch (err) {
+      if (import.meta.env.DEV) {
+        console.debug('[candidate-form] API error caught', {
+          errorType: err instanceof Error ? err.name : 'UnknownError',
+        });
+      }
       setFormError(err instanceof Error ? err.message : 'Unable to save candidate.');
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -1656,9 +1755,9 @@ export const CandidatesPage: React.FC = () => {
   const formatCandidateSchedule = (r: CandidateDto) =>
     r.scheduledStart
       ? formatDateTime(
-          r.scheduledStart,
-          r.market === 'US' ? 'America/New_York' : r.market === 'UK' ? 'Europe/London' : 'Asia/Kolkata'
-        )
+        r.scheduledStart,
+        r.market === 'US' ? 'America/New_York' : r.market === 'UK' ? 'Europe/London' : 'Asia/Kolkata'
+      )
       : 'Date/Time Not Set';
 
   const openResume = (r: CandidateDto) => {
@@ -1723,17 +1822,6 @@ export const CandidatesPage: React.FC = () => {
           <Box sx={{ minWidth: 0 }}>
             <Typography sx={{ fontWeight: 600, fontSize: '0.8125rem', lineHeight: 1.3, color: 'var(--color-text-primary)', ...teAdminEllipsisSx }}>
               {r.name}
-            </Typography>
-            <Typography
-              sx={{
-                display: 'block',
-                color: 'var(--color-text-secondary)',
-                fontSize: '0.68rem',
-                lineHeight: 1.25,
-                ...teAdminEllipsisSx,
-              }}
-            >
-              {r.id}
             </Typography>
           </Box>
         </Box>
@@ -2229,7 +2317,9 @@ export const CandidatesPage: React.FC = () => {
           ) : (
             <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.name}</Typography>
           )}
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{r.id} · {r.appliedPosition}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            {isEvaluatorAdmin ? r.appliedPosition : `${r.id} · ${r.appliedPosition}`}
+          </Typography>
           <Typography variant="caption" color="text.secondary">{isMainAdmin ? r.team || 'Unassigned' : r.department} · {r.market}</Typography>
         </Box>
       ),
@@ -2439,19 +2529,19 @@ export const CandidatesPage: React.FC = () => {
   const visibleColumns = isEvaluatorAdmin
     ? evaluatorAdminColumns
     : columns
-        .filter(({ id }) => isRecruiter
-          ? ['name', 'client', 'location', 'resume', 'jd', 'requestedSchedule', 'evaluator', 'status', 'actions'].includes(id)
-          : isAdmin
-            ? id !== 'evaluator' && id !== 'candidateExperience'
-            : id !== 'location' && id !== 'recruiter' && id !== 'jd' && id !== 'candidateExperience')
-        .filter(({ id }) => currentUser?.role !== UserRole.MAIN_ADMIN ||
-          !['actions', 'requestedSchedule', 'status'].includes(id))
-        .map((column) => isRecruiter && column.id === 'jd' ? { ...column, label: 'JD' } : column);
+      .filter(({ id }) => isRecruiter
+        ? ['name', 'client', 'location', 'resume', 'jd', 'requestedSchedule', 'evaluator', 'status', 'actions'].includes(id)
+        : isAdmin
+          ? id !== 'evaluator' && id !== 'candidateExperience'
+          : id !== 'location' && id !== 'recruiter' && id !== 'jd' && id !== 'candidateExperience')
+      .filter(({ id }) => currentUser?.role !== UserRole.MAIN_ADMIN ||
+        !['actions', 'requestedSchedule', 'status'].includes(id))
+      .map((column) => isRecruiter && column.id === 'jd' ? { ...column, label: 'JD' } : column);
 
   const handleExport = (format: 'xlsx' | 'pdf' | 'docx') => {
     try {
       const rows = visibleCandidates.map((candidate) => ({
-        'Candidate ID': candidate.id,
+        ...(!isEvaluatorAdmin ? { 'Candidate ID': candidate.id } : {}),
         Candidate: candidate.name,
         Email: candidate.email,
         Phone: candidate.phone,
@@ -2502,8 +2592,8 @@ export const CandidatesPage: React.FC = () => {
           mb: isEvaluatorAdmin ? 2 : 3,
           ...(isEvaluatorAdmin
             ? {
-                px: 0.25,
-              }
+              px: 0.25,
+            }
             : {}),
         }}
       >
@@ -2555,132 +2645,142 @@ export const CandidatesPage: React.FC = () => {
         sx={
           isEvaluatorAdmin
             ? {
+              width: '100%',
+              maxWidth: '100%',
+              minWidth: 0,
+              '& > .MuiPaper-root': {
                 width: '100%',
                 maxWidth: '100%',
-                minWidth: 0,
-                '& > .MuiPaper-root': {
-                  width: '100%',
-                  maxWidth: '100%',
-                  border: '1px solid color-mix(in srgb, var(--color-border) 65%, transparent)',
-                  borderRadius: '10px',
-                  boxShadow: 'none',
-                  backgroundColor: '#fff',
-                  overflow: 'hidden',
+                border: '1px solid color-mix(in srgb, var(--color-border) 65%, transparent)',
+                borderRadius: '10px',
+                boxShadow: 'none',
+                backgroundColor: '#fff',
+                overflow: 'hidden',
+              },
+              '& > .MuiPaper-root > .MuiBox-root:first-of-type': {
+                p: '10px 14px !important',
+                backgroundColor: '#fff !important',
+                borderBottom: '1px solid color-mix(in srgb, var(--color-border) 50%, transparent) !important',
+                gap: '10px !important',
+              },
+              '& .MuiTableContainer-root': {
+                overflowX: 'hidden !important',
+                width: '100%',
+                maxWidth: '100%',
+              },
+              '& table': {
+                width: '100% !important',
+                minWidth: '0 !important',
+                maxWidth: '100%',
+                tableLayout: 'fixed',
+                borderCollapse: 'separate',
+                borderSpacing: 0,
+              },
+              '& .MuiTableHead .MuiTableCell-root, & .MuiTableBody .MuiTableCell-root': {
+                minWidth: '0 !important',
+                boxSizing: 'border-box',
+              },
+              '& .MuiTableHead .MuiTableCell-root': {
+                py: '8px !important',
+                px: '8px !important',
+                fontSize: '0.66rem !important',
+                fontWeight: '600 !important',
+                letterSpacing: '0.02em',
+                textTransform: 'uppercase',
+                color: 'var(--color-text-secondary) !important',
+                backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 35%, #fff) !important',
+                borderBottom: '1px solid color-mix(in srgb, var(--color-border) 60%, transparent) !important',
+                whiteSpace: 'nowrap !important',
+                lineHeight: 1.25,
+                verticalAlign: 'middle',
+              },
+              '& .MuiTableBody .MuiTableCell-root': {
+                py: '8px !important',
+                px: '8px !important',
+                verticalAlign: 'middle',
+                borderBottom: '1px solid color-mix(in srgb, var(--color-border) 38%, transparent) !important',
+                fontSize: '0.8rem',
+                overflow: 'hidden',
+              },
+              // Name | Position | Client | Exp | Skills | Recruiter | Evaluator | Status | Actions | Change Request
+              '& .MuiTableCell-root:nth-of-type(1)': { width: '15%' },
+              '& .MuiTableCell-root:nth-of-type(2)': { width: '12%' },
+              '& .MuiTableCell-root:nth-of-type(3)': { width: '9%' },
+              '& .MuiTableCell-root:nth-of-type(4)': { width: '5%' },
+              '& .MuiTableCell-root:nth-of-type(5)': { width: '12%' },
+              '& .MuiTableCell-root:nth-of-type(6)': { width: '9%' },
+              '& .MuiTableCell-root:nth-of-type(7)': { width: '14%' },
+              '& .MuiTableCell-root:nth-of-type(8)': { width: '7%' },
+              '& .MuiTableCell-root:nth-of-type(9)': { width: '8%' },
+              '& .MuiTableCell-root:nth-of-type(10)': { width: '9%' },
+              '& .MuiTableHead .MuiTableCell-root:first-of-type, & .MuiTableBody .MuiTableCell-root:first-of-type': {
+                pl: '14px !important',
+              },
+              '& .MuiTableHead .MuiTableCell-root:last-of-type, & .MuiTableBody .MuiTableCell-root:last-of-type': {
+                pr: '14px !important',
+                pl: '8px !important',
+                width: '9% !important',
+                maxWidth: '9%',
+              },
+              '& .MuiTableBody .MuiTableCell-root:nth-of-type(7)': {
+                overflow: 'hidden',
+              },
+              '& .MuiTableBody .MuiTableCell-root:nth-of-type(9)': {
+                whiteSpace: 'nowrap',
+                overflow: 'visible',
+              },
+              '& .MuiTableBody .MuiTableCell-root:nth-of-type(10)': {
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+              },
+              '& .MuiTableBody .MuiTableRow-root': {
+                height: 'auto',
+                minHeight: 48,
+                backgroundColor: '#fff',
+              },
+              '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
+                backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 18%, #fff)',
+              },
+              '& .MuiTableBody .MuiTableRow-root:hover': {
+                backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 42%, #fff) !important',
+              },
+              '& .MuiOutlinedInput-root': {
+                borderRadius: '6px',
+                backgroundColor: '#fff',
+                height: 34,
+                fontSize: '0.8rem',
+                '& fieldset': {
+                  borderColor: 'color-mix(in srgb, var(--color-border) 75%, transparent)',
                 },
-                '& > .MuiPaper-root > .MuiBox-root:first-of-type': {
-                  p: '10px 14px !important',
-                  backgroundColor: '#fff !important',
-                  borderBottom: '1px solid color-mix(in srgb, var(--color-border) 50%, transparent) !important',
-                  gap: '10px !important',
+                '&:hover fieldset': {
+                  borderColor: 'var(--color-border)',
                 },
-                '& .MuiTableContainer-root': {
-                  overflowX: 'hidden !important',
-                  width: '100%',
-                  maxWidth: '100%',
-                },
-                '& table': {
-                  width: '100% !important',
-                  minWidth: '0 !important',
-                  maxWidth: '100%',
-                  tableLayout: 'fixed',
-                  borderCollapse: 'separate',
-                  borderSpacing: 0,
-                },
-                '& .MuiTableHead .MuiTableCell-root, & .MuiTableBody .MuiTableCell-root': {
-                  minWidth: '0 !important',
-                  boxSizing: 'border-box',
-                },
-                '& .MuiTableHead .MuiTableCell-root': {
-                  py: '8px !important',
-                  px: '8px !important',
-                  fontSize: '0.66rem !important',
-                  fontWeight: '600 !important',
-                  letterSpacing: '0.02em',
-                  textTransform: 'uppercase',
-                  color: 'var(--color-text-secondary) !important',
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 35%, #fff) !important',
-                  borderBottom: '1px solid color-mix(in srgb, var(--color-border) 60%, transparent) !important',
-                  whiteSpace: 'nowrap !important',
-                  lineHeight: 1.25,
-                  verticalAlign: 'middle',
-                },
-                '& .MuiTableBody .MuiTableCell-root': {
-                  py: '8px !important',
-                  px: '8px !important',
-                  verticalAlign: 'middle',
-                  borderBottom: '1px solid color-mix(in srgb, var(--color-border) 38%, transparent) !important',
-                  fontSize: '0.8rem',
-                  overflow: 'hidden',
-                },
-                // Name | Position | Client | Exp | Skills | Recruiter | Evaluator | Status | Actions | Change Request
-                '& .MuiTableCell-root:nth-of-type(1)': { width: '15%' },
-                '& .MuiTableCell-root:nth-of-type(2)': { width: '12%' },
-                '& .MuiTableCell-root:nth-of-type(3)': { width: '9%' },
-                '& .MuiTableCell-root:nth-of-type(4)': { width: '5%' },
-                '& .MuiTableCell-root:nth-of-type(5)': { width: '12%' },
-                '& .MuiTableCell-root:nth-of-type(6)': { width: '9%' },
-                '& .MuiTableCell-root:nth-of-type(7)': { width: '14%' },
-                '& .MuiTableCell-root:nth-of-type(8)': { width: '7%' },
-                '& .MuiTableCell-root:nth-of-type(9)': { width: '8%' },
-                '& .MuiTableCell-root:nth-of-type(10)': { width: '9%' },
-                '& .MuiTableHead .MuiTableCell-root:first-of-type, & .MuiTableBody .MuiTableCell-root:first-of-type': {
-                  pl: '14px !important',
-                },
-                '& .MuiTableHead .MuiTableCell-root:last-of-type, & .MuiTableBody .MuiTableCell-root:last-of-type': {
-                  pr: '14px !important',
-                  pl: '8px !important',
-                  width: '9% !important',
-                  maxWidth: '9%',
-                },
-                '& .MuiTableBody .MuiTableCell-root:nth-of-type(7)': {
-                  overflow: 'hidden',
-                },
-                '& .MuiTableBody .MuiTableCell-root:nth-of-type(9)': {
-                  whiteSpace: 'nowrap',
-                  overflow: 'visible',
-                },
-                '& .MuiTableBody .MuiTableCell-root:nth-of-type(10)': {
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                },
-                '& .MuiTableBody .MuiTableRow-root': {
-                  height: 'auto',
-                  minHeight: 48,
-                  backgroundColor: '#fff',
-                },
-                '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 18%, #fff)',
-                },
-                '& .MuiTableBody .MuiTableRow-root:hover': {
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 42%, #fff) !important',
-                },
-                '& .MuiOutlinedInput-root': {
-                  borderRadius: '6px',
-                  backgroundColor: '#fff',
-                  height: 34,
-                  fontSize: '0.8rem',
-                  '& fieldset': {
-                    borderColor: 'color-mix(in srgb, var(--color-border) 75%, transparent)',
-                  },
-                  '&:hover fieldset': {
-                    borderColor: 'var(--color-border)',
-                  },
-                },
-                '& .MuiInputLabel-root': {
-                  fontSize: '0.8rem',
-                  color: 'var(--color-text-secondary)',
-                },
-                '& .MuiTablePagination-root': {
-                  borderTop: '1px solid color-mix(in srgb, var(--color-border) 55%, transparent)',
-                  backgroundColor: '#fff',
-                  px: 1.5,
-                  minHeight: 48,
-                },
-              }
+              },
+              '& .MuiInputLabel-root': {
+                fontSize: '0.8rem',
+                color: 'var(--color-text-secondary)',
+              },
+              '& .MuiTablePagination-root': {
+                borderTop: '1px solid color-mix(in srgb, var(--color-border) 55%, transparent)',
+                backgroundColor: '#fff',
+                px: 1.5,
+                minHeight: 48,
+              },
+            }
             : undefined
         }
       >
+        {isMainAdmin && candidateError && (
+          <Alert severity="error" sx={{ mb: 2 }}>Could not load candidates. {candidateError}</Alert>
+        )}
         <DataTable
+          loading={isMainAdmin && loadingCandidates && !candidates.length}
+          emptyTitle={isMainAdmin && !candidates.length
+            ? candidateError ? 'Candidates unavailable' : 'No candidates yet'
+            : undefined}
+          emptyDescription={isMainAdmin && !candidates.length
+            ? candidateError ? 'Reload the page to try again.' : 'Candidates submitted by recruiters will appear here.'
+            : undefined}
           rows={filteredCandidates}
           columns={visibleColumns}
           getRowId={(r) => r.id}
@@ -2821,137 +2921,137 @@ export const CandidatesPage: React.FC = () => {
         />
       </Box>
 
-{/* Resume Preview Dialog - Upstream change */}
-<Dialog
-  open={Boolean(resumePreview)}
-  onClose={closeResumePreview}
-  maxWidth={isRecruiter ? 'md' : 'sm'}
-  fullWidth
-  aria-labelledby="resume-preview-title"
->
-  <DialogTitle id="resume-preview-title" sx={{ fontWeight: 700 }}>
-    {resumePreview?.resumeName}
-  </DialogTitle>
-  <DialogContent dividers={isRecruiter}>
-    {isRecruiter ? (
-      resumePreviewLoading ? <Box sx={{ display: 'flex', justifyContent: 'center', py: 5 }}><CircularProgress size={28} /></Box>
-        : resumePreviewError ? <Alert severity="error">{resumePreviewError}</Alert>
-          : resumePreviewUrl ? <Box component="iframe" title={`${resumePreview?.name || 'Candidate'} resume`} src={`${resumePreviewUrl}#toolbar=1&navpanes=0&scrollbar=1`} sx={{ width: '100%', height: '65vh', border: '1px solid var(--color-border)', borderRadius: 1 }} />
-            : resumePreviewHtml ? <Box sx={{ maxHeight: '65vh', overflowY: 'auto', px: 1, fontSize: '0.9rem', lineHeight: 1.7, color: 'var(--color-text-primary)', '& h1, & h2, & h3': { mt: 2, mb: 1 }, '& p': { my: 1 }, '& ul, & ol': { pl: 3 }, '& table': { borderCollapse: 'collapse', width: '100%' }, '& td, & th': { border: '1px solid var(--color-border)', p: 0.75 } }} dangerouslySetInnerHTML={{ __html: resumePreviewHtml }} />
-              : resumePreview ? <Alert severity="error">The original resume file is missing or unavailable.</Alert> : null
-    ) : (
-      <>
-        {resumePreview?.resumeText && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 2 }}>{resumePreview.resumeText}</Typography>}
-        <Typography variant="body2" color="text.secondary">The original resume file is unavailable for this record.</Typography>
-      </>
-    )}
-  </DialogContent>
-  <DialogActions>
-    {isRecruiter && <Button onClick={() => resumePreview && void downloadResume(resumePreview)} disabled={!resumePreview || resumePreviewLoading}>Download Resume</Button>}
-    <Button onClick={closeResumePreview}>Close</Button>
-  </DialogActions>
-</Dialog>
-
-<Dialog
-  open={Boolean(jdPreview)}
-  onClose={() => setJdPreview(null)}
-  maxWidth="md"
-  fullWidth
-  aria-labelledby="jd-preview-title"
->
-  <DialogTitle id="jd-preview-title" sx={{ fontWeight: 700 }}>
-    Job Description — {jdPreview?.appliedPosition || jdPreview?.name || 'Candidate'}
-  </DialogTitle>
-  <DialogContent dividers>
-    {jdPreview?.jobDescription ? (
-      <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.7 }}>
-        {jdPreview.jobDescription}
-      </Typography>
-    ) : (
-      <Typography variant="body2" color="text.secondary">
-        No job description has been recorded for this candidate.
-      </Typography>
-    )}
-  </DialogContent>
-  <DialogActions>
-    <Button onClick={() => setJdPreview(null)}>Close</Button>
-  </DialogActions>
-</Dialog>
-
-<Dialog
-  open={Boolean(recruiterJdPreview)}
-  onClose={closeRecruiterJobDescriptionPreview}
-  maxWidth="md"
-  fullWidth
-  aria-labelledby="recruiter-jd-preview-title"
->
-  <DialogTitle id="recruiter-jd-preview-title" sx={{ fontWeight: 700 }}>
-    Job Description — {recruiterJdPreview?.appliedPosition || recruiterJdPreview?.name || 'Candidate'}
-  </DialogTitle>
-  <DialogContent dividers>
-    {recruiterJdPreviewLoading ? (
-      <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 180 }} role="status" aria-label="Loading job description">
-        <CircularProgress size={28} />
-      </Box>
-    ) : recruiterJdPreviewError ? (
-      <Alert severity="info">{recruiterJdPreviewError}</Alert>
-    ) : recruiterJdPreviewUrl ? (
-      <Box component="iframe" title="Associated Job Description PDF" src={`${recruiterJdPreviewUrl}#toolbar=1&navpanes=0&scrollbar=1`} sx={{ width: '100%', height: '65vh', border: '1px solid var(--color-border)', borderRadius: 1 }} />
-    ) : recruiterJdPreviewHtml ? (
-      <Box sx={{ maxHeight: '65vh', overflowY: 'auto', px: 1, fontSize: '0.9rem', lineHeight: 1.7, color: 'var(--color-text-primary)', '& h1, & h2, & h3': { mt: 2, mb: 1 }, '& p': { my: 1 }, '& ul, & ol': { pl: 3 }, '& table': { borderCollapse: 'collapse', width: '100%' }, '& td, & th': { border: '1px solid var(--color-border)', p: 0.75 } }} dangerouslySetInnerHTML={{ __html: recruiterJdPreviewHtml }} />
-    ) : recruiterJdPreviewText ? (
-      <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.7 }}>
-        {recruiterJdPreviewText}
-      </Typography>
-    ) : (
-      <Alert severity="info">No JD content is available for this candidate.</Alert>
-    )}
-  </DialogContent>
-  <DialogActions>
-    <Button
-      onClick={() => recruiterJdPreview && void downloadRecruiterJobDescription(recruiterJdPreview)}
-      disabled={!recruiterJdPreview || recruiterJdPreviewLoading}
-    >
-      Download JD
-    </Button>
-    <Button onClick={closeRecruiterJobDescriptionPreview}>Close</Button>
-  </DialogActions>
-</Dialog>
-
-{/* Hold Submission Dialog - Stashed change */}
-<Dialog
-  open={Boolean(holdCandidate)}
-  onClose={() => setHoldCandidate(null)}
-  maxWidth="xs"
-  fullWidth
->
-  <DialogTitle sx={{ fontWeight: 700 }}>
-    Hold Evaluator Submission
-  </DialogTitle>
-  <DialogContent sx={{ pt: '12px !important' }}>
-    {holdCandidate && (
-      <TextField
-        label="Restriction Reason"
-        value={holdReason}
-        onChange={(e) => setHoldReason(e.target.value)}
-        multiline
-        minRows={3}
+      {/* Resume Preview Dialog - Upstream change */}
+      <Dialog
+        open={Boolean(resumePreview)}
+        onClose={closeResumePreview}
+        maxWidth={isRecruiter ? 'md' : 'sm'}
         fullWidth
-        helperText={`Candidate: ${holdCandidate.name}`}
-      />
-    )}
-  </DialogContent>
-  <DialogActions sx={{ px: 3, pb: 2.5 }}>
-    <Button onClick={() => setHoldCandidate(null)}>Cancel</Button>
-    <Button
-      variant="contained"
-      color="error"
-      onClick={() => void handleHold()}
-    >
-      Apply Hold
-    </Button>
-  </DialogActions>
-</Dialog>
+        aria-labelledby="resume-preview-title"
+      >
+        <DialogTitle id="resume-preview-title" sx={{ fontWeight: 700 }}>
+          {resumePreview?.resumeName}
+        </DialogTitle>
+        <DialogContent dividers={isRecruiter}>
+          {isRecruiter ? (
+            resumePreviewLoading ? <Box sx={{ display: 'flex', justifyContent: 'center', py: 5 }}><CircularProgress size={28} /></Box>
+              : resumePreviewError ? <Alert severity="error">{resumePreviewError}</Alert>
+                : resumePreviewUrl ? <Box component="iframe" title={`${resumePreview?.name || 'Candidate'} resume`} src={`${resumePreviewUrl}#toolbar=1&navpanes=0&scrollbar=1`} sx={{ width: '100%', height: '65vh', border: '1px solid var(--color-border)', borderRadius: 1 }} />
+                  : resumePreviewHtml ? <Box sx={{ maxHeight: '65vh', overflowY: 'auto', px: 1, fontSize: '0.9rem', lineHeight: 1.7, color: 'var(--color-text-primary)', '& h1, & h2, & h3': { mt: 2, mb: 1 }, '& p': { my: 1 }, '& ul, & ol': { pl: 3 }, '& table': { borderCollapse: 'collapse', width: '100%' }, '& td, & th': { border: '1px solid var(--color-border)', p: 0.75 } }} dangerouslySetInnerHTML={{ __html: resumePreviewHtml }} />
+                    : resumePreview ? <Alert severity="error">The original resume file is missing or unavailable.</Alert> : null
+          ) : (
+            <>
+              {resumePreview?.resumeText && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 2 }}>{resumePreview.resumeText}</Typography>}
+              <Typography variant="body2" color="text.secondary">The original resume file is unavailable for this record.</Typography>
+            </>
+          )}
+        </DialogContent>
+        <DialogActions>
+          {isRecruiter && <Button onClick={() => resumePreview && void downloadResume(resumePreview)} disabled={!resumePreview || resumePreviewLoading}>Download Resume</Button>}
+          <Button onClick={closeResumePreview}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(jdPreview)}
+        onClose={() => setJdPreview(null)}
+        maxWidth="md"
+        fullWidth
+        aria-labelledby="jd-preview-title"
+      >
+        <DialogTitle id="jd-preview-title" sx={{ fontWeight: 700 }}>
+          Job Description — {jdPreview?.appliedPosition || jdPreview?.name || 'Candidate'}
+        </DialogTitle>
+        <DialogContent dividers>
+          {jdPreview?.jobDescription ? (
+            <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.7 }}>
+              {jdPreview.jobDescription}
+            </Typography>
+          ) : (
+            <Typography variant="body2" color="text.secondary">
+              No job description has been recorded for this candidate.
+            </Typography>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setJdPreview(null)}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(recruiterJdPreview)}
+        onClose={closeRecruiterJobDescriptionPreview}
+        maxWidth="md"
+        fullWidth
+        aria-labelledby="recruiter-jd-preview-title"
+      >
+        <DialogTitle id="recruiter-jd-preview-title" sx={{ fontWeight: 700 }}>
+          Job Description — {recruiterJdPreview?.appliedPosition || recruiterJdPreview?.name || 'Candidate'}
+        </DialogTitle>
+        <DialogContent dividers>
+          {recruiterJdPreviewLoading ? (
+            <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 180 }} role="status" aria-label="Loading job description">
+              <CircularProgress size={28} />
+            </Box>
+          ) : recruiterJdPreviewError ? (
+            <Alert severity="info">{recruiterJdPreviewError}</Alert>
+          ) : recruiterJdPreviewUrl ? (
+            <Box component="iframe" title="Associated Job Description PDF" src={`${recruiterJdPreviewUrl}#toolbar=1&navpanes=0&scrollbar=1`} sx={{ width: '100%', height: '65vh', border: '1px solid var(--color-border)', borderRadius: 1 }} />
+          ) : recruiterJdPreviewHtml ? (
+            <Box sx={{ maxHeight: '65vh', overflowY: 'auto', px: 1, fontSize: '0.9rem', lineHeight: 1.7, color: 'var(--color-text-primary)', '& h1, & h2, & h3': { mt: 2, mb: 1 }, '& p': { my: 1 }, '& ul, & ol': { pl: 3 }, '& table': { borderCollapse: 'collapse', width: '100%' }, '& td, & th': { border: '1px solid var(--color-border)', p: 0.75 } }} dangerouslySetInnerHTML={{ __html: recruiterJdPreviewHtml }} />
+          ) : recruiterJdPreviewText ? (
+            <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.7 }}>
+              {recruiterJdPreviewText}
+            </Typography>
+          ) : (
+            <Alert severity="info">No JD content is available for this candidate.</Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => recruiterJdPreview && void downloadRecruiterJobDescription(recruiterJdPreview)}
+            disabled={!recruiterJdPreview || recruiterJdPreviewLoading}
+          >
+            Download JD
+          </Button>
+          <Button onClick={closeRecruiterJobDescriptionPreview}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Hold Submission Dialog - Stashed change */}
+      <Dialog
+        open={Boolean(holdCandidate)}
+        onClose={() => setHoldCandidate(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>
+          Hold Evaluator Submission
+        </DialogTitle>
+        <DialogContent sx={{ pt: '12px !important' }}>
+          {holdCandidate && (
+            <TextField
+              label="Restriction Reason"
+              value={holdReason}
+              onChange={(e) => setHoldReason(e.target.value)}
+              multiline
+              minRows={3}
+              fullWidth
+              helperText={`Candidate: ${holdCandidate.name}`}
+            />
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setHoldCandidate(null)}>Cancel</Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={() => void handleHold()}
+          >
+            Apply Hold
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="sm" fullWidth>
         <form onSubmit={handleSave}>
@@ -3020,53 +3120,53 @@ export const CandidatesPage: React.FC = () => {
                 {isRecruiter && (
                   activeJobs.length > 0 ? (
                     <>
-                    <Autocomplete<JobRecord>
-                      options={activeJobs}
-                      value={activeJobs.find((job) => job.id === selectedJobId) || null}
-                      getOptionLabel={(job) => `${job.jobId} – ${job.jobTitle}`}
-                      isOptionEqualToValue={(option, value) => option.id === value.id}
-                      onChange={(_, job) => {
-                        setSelectedJobId(job?.id || '');
-                        if (!job) return;
-                        setAppliedPosition(job.jobTitle);
-                        setClientId(job.clientId);
-                        setLocation(job.jobLocation);
-                        setPrimarySkillsText(job.requiredSkills || '');
-                        setRequiredExperienceYears(job.experience || '');
-                        setJobDescription(job.jobNotes || '');
-                      }}
-                      renderInput={(params) => (
-                        <TextField
-                          {...params}
-                          label="Select Job / Job ID"
-                          required
-                          helperText="Search by Job ID or Job Title"
-                        />
-                      )}
-                    />
-                    {activeJobs.find((job) => job.id === selectedJobId) && (() => {
-                      const selectedJob = activeJobs.find((job) => job.id === selectedJobId)!;
-                      return (
-                        <Box sx={{ p: 1.5, border: '1px solid var(--color-border)', borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>Selected Job Details</Typography>
-                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
-                            <Typography variant="body2"><b>Job ID:</b> {selectedJob.jobId}</Typography>
-                            <Typography variant="body2"><b>Job Title:</b> {selectedJob.jobTitle}</Typography>
-                            <Typography variant="body2"><b>Client:</b> {selectedJob.clientName}</Typography>
-                            <Typography variant="body2"><b>Location:</b> {selectedJob.jobLocation}</Typography>
-                            <Typography variant="body2"><b>Work Arrangement:</b> {normalizeWorkArrangement(selectedJob.workingLocationType) || 'Not specified'}</Typography>
-                            <Typography variant="body2"><b>Experience:</b> {selectedJob.experience || 'Not specified'}</Typography>
-                            <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}><b>Required Skills:</b> {selectedJob.requiredSkills || 'Not specified'}</Typography>
-                            {selectedJob.jobNotes && (
-                              <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}><b>Job Description:</b> {selectedJob.jobNotes}</Typography>
-                            )}
-                            {selectedJob.jobDescriptionFileName && (
-                              <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}><b>JD Document:</b> {selectedJob.jobDescriptionFileName}</Typography>
-                            )}
+                      <Autocomplete<JobRecord>
+                        options={activeJobs}
+                        value={activeJobs.find((job) => job.id === selectedJobId) || null}
+                        getOptionLabel={(job) => `${job.jobId} – ${job.jobTitle}`}
+                        isOptionEqualToValue={(option, value) => option.id === value.id}
+                        onChange={(_, job) => {
+                          setSelectedJobId(job?.id || '');
+                          if (!job) return;
+                          setAppliedPosition(job.jobTitle);
+                          setClientId(job.clientId);
+                          setLocation(job.jobLocation);
+                          setPrimarySkillsText(job.requiredSkills || '');
+                          setRequiredExperienceYears(job.experience || '');
+                          setJobDescription(job.jobNotes || '');
+                        }}
+                        renderInput={(params) => (
+                          <TextField
+                            {...params}
+                            label="Select Job / Job ID"
+                            required
+                            helperText="Search by Job ID or Job Title"
+                          />
+                        )}
+                      />
+                      {activeJobs.find((job) => job.id === selectedJobId) && (() => {
+                        const selectedJob = activeJobs.find((job) => job.id === selectedJobId)!;
+                        return (
+                          <Box sx={{ p: 1.5, border: '1px solid var(--color-border)', borderRadius: '8px', backgroundColor: 'var(--color-bg-subtle)' }}>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>Selected Job Details</Typography>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
+                              <Typography variant="body2"><b>Job ID:</b> {selectedJob.jobId}</Typography>
+                              <Typography variant="body2"><b>Job Title:</b> {selectedJob.jobTitle}</Typography>
+                              <Typography variant="body2"><b>Client:</b> {selectedJob.clientName}</Typography>
+                              <Typography variant="body2"><b>Location:</b> {selectedJob.jobLocation}</Typography>
+                              <Typography variant="body2"><b>Work Arrangement:</b> {normalizeWorkArrangement(selectedJob.workingLocationType) || 'Not specified'}</Typography>
+                              <Typography variant="body2"><b>Experience:</b> {selectedJob.experience || 'Not specified'}</Typography>
+                              <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}><b>Required Skills:</b> {selectedJob.requiredSkills || 'Not specified'}</Typography>
+                              {selectedJob.jobNotes && (
+                                <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}><b>Job Description:</b> {selectedJob.jobNotes}</Typography>
+                              )}
+                              {selectedJob.jobDescriptionFileName && (
+                                <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}><b>JD Document:</b> {selectedJob.jobDescriptionFileName}</Typography>
+                              )}
+                            </Box>
                           </Box>
-                        </Box>
-                      );
-                    })()}
+                        );
+                      })()}
                     </>
                   ) : (
                     <Alert severity="warning">
@@ -3145,28 +3245,47 @@ export const CandidatesPage: React.FC = () => {
                 label="Full Name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                onBlur={() => setCandidateTouched((p) => ({ ...p, name: true }))}
                 disabled={extractionState === 'processing'}
                 required
+                error={Boolean(candidateTouched.name && validateCandidateName(name))}
                 sx={extractedFieldSx('name')}
-                helperText={extractionState === 'success' && !name ? 'Not found in resume — enter manually' : undefined}
+                helperText={(candidateTouched.name && validateCandidateName(name)) || (extractionState === 'success' && !name ? 'Not found in resume — enter manually' : undefined)}
               />
               <TextField
                 label="Email Address"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                onBlur={() => setCandidateTouched((p) => ({ ...p, email: true }))}
                 disabled={extractionState === 'processing'}
                 required
+                error={Boolean(candidateTouched.email && validateCandidateEmail(email))}
                 sx={extractedFieldSx('email')}
-                helperText={extractionState === 'success' && !email ? 'Not found in resume — enter manually' : undefined}
+                helperText={(candidateTouched.email && validateCandidateEmail(email)) || (extractionState === 'success' && !email ? 'Not found in resume — enter manually' : undefined)}
               />
               <TextField
+                fullWidth
                 label="Contact Number"
+                placeholder="Enter 10-digit mobile number"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setPhoneNeedsReview(false);
+                }}
+                onBlur={() => setCandidateTouched((previous) => ({ ...previous, phone: true }))}
                 disabled={extractionState === 'processing'}
-                sx={extractedFieldSx('phone')}
-                helperText={extractionState === 'success' && !phone ? 'Not found in resume — enter manually' : undefined}
+                slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+                error={Boolean(phone && validateCandidatePhone(phone))}
+                sx={phone && validateCandidatePhone(phone) ? undefined : extractedFieldSx('phone')}
+                helperText={
+                  (phone && validateCandidatePhone(phone)) ||
+                  (phoneNeedsReview
+                    ? 'Multiple possible mobile numbers found. Review and enter the correct number manually.'
+                    : extractionState === 'success' && !phone
+                      ? 'Not found in resume — enter manually'
+                      : undefined)
+                }
               />
               <TextField
                 label="Experience (Years)"
@@ -3175,17 +3294,21 @@ export const CandidatesPage: React.FC = () => {
                 onChange={(e) => setRequiredExperienceYears(e.target.value)}
                 disabled={extractionState === 'processing'}
                 slotProps={{ htmlInput: { min: 0, max: 50, step: 0.5 } }}
+                onBlur={() => setCandidateTouched((p) => ({ ...p, experience: true }))}
+                error={Boolean(candidateTouched.experience && validateCandidateExperience(String(requiredExperienceYears ?? '')))}
                 sx={extractedFieldSx('experience')}
-                helperText={extractionState === 'success' && !requiredExperienceYears ? 'Not found in resume — enter manually' : undefined}
+                helperText={(candidateTouched.experience && validateCandidateExperience(String(requiredExperienceYears ?? ''))) || (extractionState === 'success' && !requiredExperienceYears ? 'Not found in resume — enter manually' : undefined)}
               />
               <TextField
                 label="Applied Position"
                 value={appliedPosition}
                 onChange={(e) => setAppliedPosition(e.target.value)}
+                onBlur={() => setCandidateTouched((p) => ({ ...p, position: true }))}
                 disabled={extractionState === 'processing'}
                 required
+                error={Boolean(candidateTouched.position && validateAppliedPosition(appliedPosition))}
                 sx={extractedFieldSx('position')}
-                helperText={extractionState === 'success' && !appliedPosition ? 'Not found in resume — enter manually' : undefined}
+                helperText={(candidateTouched.position && validateAppliedPosition(appliedPosition)) || (extractionState === 'success' && !appliedPosition ? 'Not found in resume — enter manually' : undefined)}
               />
               {(!isRecruiter || editing) && (
                 <TextField
@@ -3208,26 +3331,28 @@ export const CandidatesPage: React.FC = () => {
                   {[...new Set([...teams, team])].filter(Boolean).map(t => <MenuItem key={t} value={t}>{t}</MenuItem>)}
                 </TextField>
               ) : (!isRecruiter || editing) ? (
-              <TextField
-                select
-                label="Department"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-                disabled={extractionState === 'processing'}
-                sx={extractedFieldSx('department')}
-                helperText={extractionState === 'success' && !department ? 'Not found in resume — select manually' : undefined}
-              >
-                <MenuItem value=""><em>Select department</em></MenuItem>
-                {departmentOptions.map((option) => <MenuItem key={option} value={option}>{option}</MenuItem>)}
-              </TextField>
+                <TextField
+                  select
+                  label="Department"
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  disabled={extractionState === 'processing'}
+                  sx={extractedFieldSx('department')}
+                  helperText={extractionState === 'success' && !department ? 'Not found in resume — select manually' : undefined}
+                >
+                  <MenuItem value=""><em>Select department</em></MenuItem>
+                  {departmentOptions.map((option) => <MenuItem key={option} value={option}>{option}</MenuItem>)}
+                </TextField>
               ) : null}
               <TextField
                 label="Location"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
+                onBlur={() => setCandidateTouched((p) => ({ ...p, location: true }))}
                 disabled={extractionState === 'processing'}
+                error={Boolean(candidateTouched.location && validateCandidateLocation(location))}
                 sx={extractedFieldSx('location')}
-                helperText={extractionState === 'success' && !location ? 'Not found in resume — enter manually' : undefined}
+                helperText={(candidateTouched.location && validateCandidateLocation(location)) || (extractionState === 'success' && !location ? 'Not found in resume — enter manually' : undefined)}
               />
               {isRecruiter && (
                 <Autocomplete
@@ -3317,14 +3442,22 @@ export const CandidatesPage: React.FC = () => {
             )}
 
           </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2.5 }}>
-            <Button onClick={() => setFormOpen(false)}>Cancel</Button>
+          <DialogActions sx={{ px: 3, pb: 2.5, flexWrap: 'wrap', gap: 1 }}>
+            {formError && (
+              <Typography variant="caption" color="error" sx={{ flexBasis: '100%', textAlign: 'right' }}>
+                {formError}
+              </Typography>
+            )}
+            <Button onClick={() => setFormOpen(false)} disabled={submitting}>Cancel</Button>
             <Button
               type="submit"
               variant="contained"
-              disabled={!editing && (extractionState === 'processing' || jdExtractionState === 'processing')}
+              onClick={() => {
+                if (import.meta.env.DEV) console.debug('[candidate-form] Create Candidate button clicked');
+              }}
+              disabled={submitting || (!editing && (extractionState === 'processing' || jdExtractionState === 'processing'))}
             >
-              {editing ? 'Save Changes' : 'Create Candidate'}
+              {submitting ? 'Saving...' : editing ? 'Save Changes' : 'Create Candidate'}
             </Button>
           </DialogActions>
         </form>

@@ -117,10 +117,17 @@ export const AssignmentManagementPage: React.FC = () => {
 
   const openScheduleModal = (iv: InterviewDto) => {
     setActiveInterview(iv);
-    setSelectedEvaluatorId(iv.evaluatorId || evaluators[0]?.id || '');
-    setSchedDate(iv.scheduledStart ? iv.scheduledStart.slice(0, 10) : '2026-12-12');
-    setSchedStartTime(iv.scheduledStart ? iv.scheduledStart.slice(11, 16) : '10:00');
-    setSchedEndTime(iv.scheduledEnd ? iv.scheduledEnd.slice(11, 16) : '11:00');
+    setSelectedEvaluatorId(
+      iv.evaluatorId
+      || evaluators.find((evaluator) => evaluator.id === iv.preferredEvaluatorId)?.id
+      || evaluators[0]?.id
+      || ''
+    );
+    const requestedStart = iv.scheduledStart || iv.preferredStart;
+    const requestedEnd = iv.scheduledEnd || iv.preferredEnd;
+    setSchedDate(requestedStart ? requestedStart.slice(0, 10) : '2026-12-12');
+    setSchedStartTime(requestedStart ? requestedStart.slice(11, 16) : '10:00');
+    setSchedEndTime(requestedEnd ? requestedEnd.slice(11, 16) : '11:00');
     setSchedTz(iv.timezone || 'Asia/Kolkata');
     setPlatform(iv.meetingPlatform || 'Zoom');
     setManualLink(iv.meetingLink || '');

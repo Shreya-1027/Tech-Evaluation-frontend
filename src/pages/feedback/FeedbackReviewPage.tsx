@@ -453,7 +453,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         `Evaluator Feedback - ${String(record.candidateName || 'Candidate')}`,
         [{
           'Feedback ID': record.id,
-          'Candidate ID': record.candidateId,
+          ...(!isEvaluatorAdmin ? { 'Candidate ID': record.candidateId } : {}),
           Candidate: record.candidateName,
           Position: record.appliedPosition,
           Client: record.clientName,
@@ -490,7 +490,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         'Technical Evaluator Admin Evaluation Sheets',
         visibleSubmittedSheets.map((sheet) => ({
           'Sheet ID': sheet.id,
-          'Candidate ID': sheet.candidateId,
+          ...(!isEvaluatorAdmin ? { 'Candidate ID': sheet.candidateId } : {}),
           Candidate: sheet.candidateName,
           Client: sheet.clientName,
           Evaluator: sheet.evaluatorName,
@@ -515,7 +515,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
         'Technical Evaluator Admin Evaluator Feedback',
         visibleSubmittedFeedback.map((record) => ({
           'Feedback ID': record.id,
-          'Candidate ID': record.candidateId,
+          ...(!isEvaluatorAdmin ? { 'Candidate ID': record.candidateId } : {}),
           Candidate: record.candidateName,
           Position: record.appliedPosition,
           Client: record.clientName,
@@ -1727,7 +1727,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
               </Alert>
             )}
             <Paper variant="outlined" sx={{ p: 2 }}>
-              <Typography variant="body2"><strong>Candidate:</strong> {String(selectedFeedback.candidateName)} · {String(selectedFeedback.candidateId)} · {String(selectedFeedback.appliedPosition)} · <ClientName name={String(selectedFeedback.clientName)} /></Typography>
+              <Typography variant="body2"><strong>Candidate:</strong> {String(selectedFeedback.candidateName)}{!isEvaluatorAdmin && ` · ${String(selectedFeedback.candidateId)}`} · {String(selectedFeedback.appliedPosition)} · <ClientName name={String(selectedFeedback.clientName)} /></Typography>
               <Typography variant="body2"><strong>Submitted by:</strong> {String(selectedFeedback.submittedBy || selectedFeedback.evaluatorName)}{mine ? ' · My Submission' : ''}</Typography>
               <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation' : 'Interview'}:</strong> {String(selectedFeedback.interviewId)} · {selectedFeedback.interviewDate ? formatDateTime(String(selectedFeedback.interviewDate)) : 'Date unavailable'}</Typography>
             </Paper>
@@ -1837,7 +1837,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                 </Alert>
               )}
               <Box sx={{ mb: 2, p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
-                <Typography variant="body2"><strong>Candidate:</strong> {selectedSheet.candidateName} ({selectedSheet.candidateId})</Typography>
+                <Typography variant="body2"><strong>Candidate:</strong> {selectedSheet.candidateName}{!isEvaluatorAdmin && ` (${selectedSheet.candidateId})`}</Typography>
                 <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation ID' : 'Interview ID'}:</strong> {selectedSheet.evaluationId}</Typography>
                 <Typography variant="body2"><strong>Job Position:</strong> {selectedSheet.skills.join(', ')}</Typography>
                 <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation Date' : 'Interview Date'}:</strong> {formatDateOnly(selectedSheet.evaluationDate)}</Typography>
@@ -2106,7 +2106,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                           <StatusBadge status={sheetStatus} size="md" />
                         </Box>
                         <Box sx={{ p: 2, border: '1px solid var(--color-border)', borderRadius: '8px', background: 'var(--color-success-soft)' }}>
-                          <Typography variant="body2"><strong>Candidate:</strong> {sheet.candidateName} ({sheet.candidateId})</Typography>
+                          <Typography variant="body2"><strong>Candidate:</strong> {sheet.candidateName}{!isEvaluatorAdmin && ` (${sheet.candidateId})`}</Typography>
                           <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation ID' : 'Interview ID'}:</strong> {sheet.evaluationId}</Typography>
                           <Typography variant="body2"><strong>Job Position:</strong> {Array.isArray(sheet.skills) && sheet.skills.length ? sheet.skills.join(', ') : String(selectedRecheck.appliedPosition || '—')}</Typography>
                           <Typography variant="body2"><strong>{isEvaluatorAdmin ? 'Evaluation Date' : 'Interview Date'}:</strong> {sheet.evaluationDate ? formatDateOnly(sheet.evaluationDate) : '—'}</Typography>

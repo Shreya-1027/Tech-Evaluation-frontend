@@ -10,7 +10,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { PageTransition } from '../../components/PageTransition';
 import { useAuth } from '../../context/AuthContext';
-import { adminApi } from '../../services/apiClient';
+import { adminApi, API_CONFIG } from '../../services/apiClient';
 import { AuditLogEntry, ROLE_LABELS, UserRole } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { auditChanges, auditSummary, parseAuditValue } from '../../utils/auditChanges';
@@ -36,7 +36,7 @@ function LogDetails({ log, close }: { log: AuditLogEntry; close: () => void }) {
       <Divider />
       <Box sx={grid}>
         {[['User', log.userName], ['Role', ROLE_LABELS[log.userRole] || log.userRole],
-          ['Module', log.module], ['Record reference', log.recordReference]].map(([label, value]) => (
+        ['Module', log.module], ['Record reference', log.recordReference]].map(([label, value]) => (
           <Box key={label}>
             <Typography variant="caption" color="text.secondary">{label}</Typography>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>{value}</Typography>
@@ -79,6 +79,7 @@ function LogDetails({ log, close }: { log: AuditLogEntry; close: () => void }) {
 
 export const AuditLogsPage: React.FC = () => {
   const { currentUser } = useAuth();
+  const isSuperadmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
   const isFinanceAuditor = currentUser?.role === UserRole.FINANCE_AUDITOR;
   const baseFilters = isFinanceAuditor ? { ...initial, module: 'Billing' } : initial;
@@ -97,30 +98,58 @@ export const AuditLogsPage: React.FC = () => {
     ([key, value]) => value && value !== 'All' && !(isFinanceAuditor && key === 'module')
   ).length;
 
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(query.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
   useEffect(() => {
     let active = true;
+    let pending = false;
+    setSelected(null);
     setLoading(true);
     setError('');
-    adminApi.getAuditLogs(filters.module, filters).then(({ auditLogs }) => {
-      if (!active) return;
-      const rows = Array.isArray(auditLogs) ? auditLogs : [];
-      setLogs(rows);
-      setError('');
-    }).catch((err: unknown) => {
-      if (!active) return;
-      setLogs([]);
-      setError(err instanceof Error ? err.message : 'Unable to load audit logs.');
-    }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [filters]);
+    setLogs([]);
 
-  const search = query.trim().toLowerCase();
-  const rows = logs.filter(log => !search || [log.action, log.userName, log.recordReference, log.details, log.module]
-    .some(value => value.toLowerCase().includes(search)));
+    async function load() {
+      if (pending) return;
+      pending = true;
+      try {
+        const result = await adminApi.getAuditLogs({ ...filters, search }, isSuperadmin);
+        if (!active) return;
+        setLogs(result.auditLogs);
+        setError('');
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load audit logs.');
+      } finally {
+        pending = false;
+        if (active) setLoading(false);
+      }
+    }
+
+    void load();
+    const update = () => {
+      if (!document.hidden) void load();
+    };
+    const timer = window.setInterval(update, 30000);
+    window.addEventListener('focus', update);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', update);
+    };
+  }, [filters, search, isSuperadmin, currentUser?.id]);
+
+  const rows = API_CONFIG.mock && search
+    ? logs.filter(log => [log.action, log.userName, log.recordReference, log.details, log.module]
+      .some(value => value?.toLowerCase().includes(search.toLowerCase())))
+    : logs;
   const clear = () => {
     setQuery('');
-    setDraft(baseFilters);
-    setFilters(baseFilters);
+    setSearch('');
+    setDraft(initial);
+    setFilters({ ...initial });
   };
   const columns: ColumnDef<AuditLogEntry>[] = [
     {
@@ -202,13 +231,13 @@ export const AuditLogsPage: React.FC = () => {
           mb: isEvaluatorAdmin ? 2 : 2.5,
           ...(isEvaluatorAdmin
             ? {
-                p: { xs: 1.75, md: 2 },
-                borderRadius: '14px',
-                border: '1px solid var(--color-border-subtle)',
-                background:
-                  'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
-                boxShadow: 'var(--color-glass-shadow)',
-              }
+              p: { xs: 1.75, md: 2 },
+              borderRadius: '14px',
+              border: '1px solid var(--color-border-subtle)',
+              background:
+                'linear-gradient(135deg, color-mix(in srgb, var(--color-success) 6%, var(--color-bg-card)) 0%, color-mix(in srgb, #3B82F6 5%, var(--color-bg-card)) 50%, var(--color-bg-card) 100%)',
+              boxShadow: 'var(--color-glass-shadow)',
+            }
             : {}),
         }}
       >
@@ -240,11 +269,11 @@ export const AuditLogsPage: React.FC = () => {
           background: isEvaluatorAdmin ? 'var(--color-bg-card)' : undefined,
           ...(isEvaluatorAdmin
             ? {
-                '& .MuiOutlinedInput-root': {
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--color-bg-subtle)',
-                },
-              }
+              '& .MuiOutlinedInput-root': {
+                borderRadius: '10px',
+                backgroundColor: 'var(--color-bg-subtle)',
+              },
+            }
             : {}),
         }}
         onSubmit={event => {
@@ -255,9 +284,11 @@ export const AuditLogsPage: React.FC = () => {
         <Stack direction="row" spacing={0} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
           <TextField size="small" placeholder="Search by user, activity or record ID" value={query}
             onChange={event => setQuery(event.target.value)} sx={{ flex: '1 1 300px' }}
-            slotProps={{ htmlInput: { 'aria-label': 'Search audit logs' }, input: {
-              startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
-            } }} />
+            slotProps={{
+              htmlInput: { 'aria-label': 'Search audit logs' }, input: {
+                startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
+              }
+            }} />
           {!isFinanceAuditor && (
             <TextField select size="small" label="Module" value={filters.module} sx={{ minWidth: 175 }}
               onChange={event => {
@@ -291,45 +322,46 @@ export const AuditLogsPage: React.FC = () => {
         sx={
           isEvaluatorAdmin
             ? {
-                '& > .MuiPaper-root': {
-                  border: '1px solid var(--color-border-subtle)',
-                  borderRadius: '16px',
-                  boxShadow: 'var(--color-glass-shadow)',
-                  overflow: 'hidden',
-                },
-                '& .MuiTableHead .MuiTableCell-root': {
-                  py: '12px !important',
-                  px: '12px !important',
-                  fontSize: '0.7rem !important',
-                  fontWeight: '700 !important',
-                  letterSpacing: '0.04em',
-                  textTransform: 'uppercase',
-                  color: 'var(--color-text-secondary) !important',
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 90%, #3B82F6 4%)',
-                  borderBottom: '1px solid var(--color-border) !important',
-                  whiteSpace: 'nowrap',
-                },
-                '& .MuiTableBody .MuiTableCell-root': {
-                  py: '13px !important',
-                  px: '12px !important',
-                  verticalAlign: 'middle',
-                  borderBottom: '1px solid var(--color-border-subtle) !important',
-                  fontSize: '0.86rem',
-                },
-                '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 45%, transparent)',
-                },
-                '& .MuiTableBody .MuiTableRow-root:hover': {
-                  backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg-hover)) !important',
-                },
-                '& .MuiTablePagination-root': {
-                  borderTop: '1px solid var(--color-border-subtle)',
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 65%, transparent)',
-                },
-              }
+              '& > .MuiPaper-root': {
+                border: '1px solid var(--color-border-subtle)',
+                borderRadius: '16px',
+                boxShadow: 'var(--color-glass-shadow)',
+                overflow: 'hidden',
+              },
+              '& .MuiTableHead .MuiTableCell-root': {
+                py: '12px !important',
+                px: '12px !important',
+                fontSize: '0.7rem !important',
+                fontWeight: '700 !important',
+                letterSpacing: '0.04em',
+                textTransform: 'uppercase',
+                color: 'var(--color-text-secondary) !important',
+                backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 90%, #3B82F6 4%)',
+                borderBottom: '1px solid var(--color-border) !important',
+                whiteSpace: 'nowrap',
+              },
+              '& .MuiTableBody .MuiTableCell-root': {
+                py: '13px !important',
+                px: '12px !important',
+                verticalAlign: 'middle',
+                borderBottom: '1px solid var(--color-border-subtle) !important',
+                fontSize: '0.86rem',
+              },
+              '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
+                backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 45%, transparent)',
+              },
+              '& .MuiTableBody .MuiTableRow-root:hover': {
+                backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg-hover)) !important',
+              },
+              '& .MuiTablePagination-root': {
+                borderTop: '1px solid var(--color-border-subtle)',
+                backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 65%, transparent)',
+              },
+            }
             : undefined
         }
       >
+        {error && logs.length > 0 && <Alert severity="warning">Showing earlier results. {error}</Alert>}
         {error && logs.length === 0 ? (
           <Alert severity="error" action={<Button onClick={() => setFilters({ ...filters })}>Retry</Button>}>{error}</Alert>
         ) : (

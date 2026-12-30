@@ -17,8 +17,7 @@ import { TablePaginationFooter } from '../../components/TablePaginationFooter';
 import { ClientName } from '../../components/ClientName';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useSharedWorkflowSync } from '../../hooks/useSharedWorkflowSync';
-import { feedbackApi, reportApi } from '../../services/apiClient';
-import { isRecruiterDocumentVisible, listSharedCandidates } from '../../services/sharedWorkflowStore';
+import { candidatesApi, feedbackApi, reportApi } from '../../services/apiClient';
 import { formatDateTime } from '../../utils/formatters';
 import * as XLSX from 'xlsx';
 import { buildSimplePdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
@@ -36,20 +35,16 @@ export const RecruiterFeedbackPage: React.FC = () => {
   const [error, setError] = useState('');
 
   const reload = useCallback(() => {
-    void Promise.all([feedbackApi.list(), feedbackApi.listSheets(), reportApi.forwardable()])
-      .then(([feedbackResult, sheetResult, reportResult]) => {
-        const visibleFeedback = (Array.isArray(feedbackResult.feedback) ? feedbackResult.feedback : []).filter(
-          (row) => isRecruiterDocumentVisible(row as Record<string, unknown>)
-        );
-        const visibleSheets = (Array.isArray(sheetResult.sheets) ? sheetResult.sheets : []).filter((row) =>
-          isRecruiterDocumentVisible(row as Record<string, unknown>)
-        );
+    void Promise.all([feedbackApi.list(), feedbackApi.listSheets(), reportApi.forwardable(), candidatesApi.list()])
+      .then(([feedbackResult, sheetResult, reportResult, candidateResult]) => {
+        const visibleFeedback = Array.isArray(feedbackResult.feedback) ? feedbackResult.feedback : [];
+        const visibleSheets = Array.isArray(sheetResult.sheets) ? sheetResult.sheets : [];
         setFeedback(visibleFeedback);
         setSheets(visibleSheets);
         setReports(Array.isArray(reportResult.reports) ? reportResult.reports : []);
 
         const decisions: Record<string, string> = {};
-        listSharedCandidates().forEach((candidate) => {
+        (Array.isArray(candidateResult.candidates) ? candidateResult.candidates : []).forEach((candidate) => {
           const id = String(candidate.id || '');
           const decision = String(candidate.candidateDecision || candidate.evaluationStatus || '');
           if (id && (decision === 'Selected' || decision === 'Rejected')) {
