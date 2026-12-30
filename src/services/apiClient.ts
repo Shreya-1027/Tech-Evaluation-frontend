@@ -1,6 +1,7 @@
 import {
   AppNotification,
   AuditLogEntry,
+  BillingStatus,
   CalendarEventDto,
   CandidateDto,
   ClientDto,
@@ -12,6 +13,7 @@ import {
   JobRecord,
   MarketBillingConfig,
   MeetingPlatformType,
+  PaymentStatus,
   PermissionMatrixEntry,
   RoleDefinition,
   ReportRecord,
@@ -1435,4 +1437,77 @@ export const adminApi = {
   getNotifications: () => apiFetch<{ notifications: AppNotification[] }>('/admin/notifications'),
   markNotificationRead: (id: string) => apiFetch(`/admin/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }),
   markAllNotificationsRead: () => apiFetch('/admin/notifications/read-all', { method: 'POST' }),
+};
+
+export interface EmployeeTypeApiDto {
+  id: string;
+  name: string;
+  payModel: 'Fixed' | 'Per Completed Interview';
+  defaultRate: number;
+  currency: string;
+  active: boolean;
+}
+
+export interface BillingStatementApiDto {
+  id: string;
+  evaluatorId: string;
+  evaluatorName: string;
+  employeeId: string;
+  employmentType: string;
+  payModel: 'Fixed' | 'Per Completed Interview';
+  payrollType: 'Per Evaluation' | 'Monthly Fixed';
+  billingMonth: string;
+  currency: string;
+  completedEvaluations: number;
+  billableEvaluations: number;
+  ratePerEvaluation: number;
+  totalPayable: number;
+  billingStatus: BillingStatus;
+  paymentStatus: PaymentStatus;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const employeeTypeApi = {
+  list: (includeInactive = true) =>
+    apiFetch<{ employeeTypes: EmployeeTypeApiDto[] }>(
+      `/admin/employee-types?includeInactive=${includeInactive}`
+    ),
+  create: (payload: Omit<EmployeeTypeApiDto, 'id'>) =>
+    apiFetch<{ employeeType: EmployeeTypeApiDto }>('/admin/employee-types', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  update: (id: string, payload: Omit<EmployeeTypeApiDto, 'id'>) =>
+    apiFetch<{ employeeType: EmployeeTypeApiDto }>(`/admin/employee-types/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  remove: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/admin/employee-types/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+};
+
+export const billingApi = {
+  listStatements: (month?: string) =>
+    apiFetch<{ statements: BillingStatementApiDto[] }>(
+      month && month !== 'All'
+        ? `/billing/statements?month=${encodeURIComponent(month)}`
+        : '/billing/statements'
+    ),
+  generateStatements: (billingMonth: string) =>
+    apiFetch<{ createdCount: number; statements: BillingStatementApiDto[] }>('/billing/generate', {
+      method: 'POST',
+      body: JSON.stringify({ billingMonth }),
+    }),
+  updateStatement: (
+    id: string,
+    payload: Partial<Pick<BillingStatementApiDto, 'totalPayable' | 'ratePerEvaluation' | 'billingStatus' | 'paymentStatus' | 'notes'>>
+  ) =>
+    apiFetch<{ statement: BillingStatementApiDto }>(`/billing/statements/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
 };

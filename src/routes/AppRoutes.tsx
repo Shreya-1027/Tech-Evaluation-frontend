@@ -132,13 +132,14 @@ const ProtectedRoute: React.FC<{
 };
 
 export const AppRoutes: React.FC = () => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, currentUser } = useAuth();
+  const homeRoute = currentUser?.role === UserRole.FINANCE_AUDITOR ? '/billing' : '/dashboard';
 
   return (
     <Routes>
       <Route
         path="/login"
-        element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <LoginPage />}
+        element={isAuthenticated ? <Navigate to={homeRoute} replace /> : <LoginPage />}
       />
       <Route path="/session-expired" element={<SessionExpiredPage />} />
 
@@ -150,7 +151,7 @@ export const AppRoutes: React.FC = () => {
           </ProtectedRoute>
         }
       >
-        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route index element={<Navigate to={homeRoute} replace />} />
         <Route path="dashboard" element={<RoleDashboardRouter />} />
 
         {/* Candidates */}
@@ -436,7 +437,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="unauthorized" element={<UnauthorizedPage />} />
       </Route>
 
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<Navigate to={homeRoute} replace />} />
     </Routes>
   );
 };

@@ -1,5 +1,5 @@
 import { DirectoryMaster } from './DirectoryMaster';
-import { adminApi, evaluatorsApi } from '../../../services/apiClient';
+import { API_CONFIG, adminApi, employeeTypeApi, evaluatorsApi } from '../../../services/apiClient';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ClientName } from '../../../components/ClientName';
 import { TablePaginationFooter } from '../../../components/TablePaginationFooter';
@@ -33,6 +33,7 @@ import { useToast } from '../../../context/ToastContext';
 import { ShiftMasterTab } from './ShiftMasterTab';
 import { useShiftMasterStore, workingShiftToMasterRecord } from '../../../services/shiftMasterStorage';
 import {
+  EmployeePayModel,
   EmployeeTypeMasterRecord,
   useEmployeeTypeStore,
 } from '../../../services/employeeTypeStorage';
@@ -95,6 +96,16 @@ export const MastersTab: React.FC = () => {
     };
   }, [catalog, setShifts, showToast]);
   const [employeeTypes, setEmployeeTypes] = useEmployeeTypeStore();
+  useEffect(() => {
+    if (API_CONFIG.mock) return;
+    let cancelled = false;
+    employeeTypeApi.list(true).then(({ employeeTypes: rows }) => {
+      if (!cancelled) setEmployeeTypes(rows);
+    }).catch(() => {
+      if (!cancelled) showToast('Could not load employee types from server.', 'error');
+    });
+    return () => { cancelled = true; };
+  }, []);
 
 
   // Client Modal state
@@ -171,6 +182,9 @@ export const MastersTab: React.FC = () => {
   const [employeeTypeModal, setEmployeeTypeModal] = useState(false);
   const [editingEmployeeType, setEditingEmployeeType] = useState<EmployeeTypeMasterRecord | null>(null);
   const [employeeTypeName, setEmployeeTypeName] = useState('');
+  const [employeeTypePayModel, setEmployeeTypePayModel] = useState<EmployeePayModel>('Fixed');
+  const [employeeTypeRate, setEmployeeTypeRate] = useState<string>('0');
+  const [employeeTypeCurrency, setEmployeeTypeCurrency] = useState<string>('INR');
   const [employeeTypeActive, setEmployeeTypeActive] = useState(true);
 
   const q = search.trim().toLowerCase();
@@ -254,6 +268,9 @@ export const MastersTab: React.FC = () => {
     } else if (catalog === 'employee-types') {
       setEditingEmployeeType(null);
       setEmployeeTypeName('');
+      setEmployeeTypePayModel('Fixed');
+      setEmployeeTypeRate('0');
+      setEmployeeTypeCurrency('INR');
       setEmployeeTypeActive(true);
       setEmployeeTypeModal(true);
     }
@@ -367,11 +384,16 @@ export const MastersTab: React.FC = () => {
     }
   };
 
-  const handleSaveEmployeeType = (e: React.FormEvent) => {
+  const handleSaveEmployeeType = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = employeeTypeName.trim();
     if (!name) {
       showToast('Employee type name is required', 'error');
+      return;
+    }
+    const rateNum = Number(employeeTypeRate);
+    if (!Number.isFinite(rateNum) || rateNum < 0) {
+      showToast('Pay rate must be 0 or greater', 'error');
       return;
     }
     if (employeeTypes.some((type) => type.name.toLowerCase() === name.toLowerCase() && type.id !== editingEmployeeType?.id)) {
@@ -382,26 +404,65 @@ export const MastersTab: React.FC = () => {
       showToast('At least one employee type must remain active', 'error');
       return;
     }
+    const payload = {
+      name,
+      payModel: employeeTypePayModel,
+      defaultRate: rateNum,
+      currency: employeeTypeCurrency || 'INR',
+      active: employeeTypeActive,
+    };
+    if (!API_CONFIG.mock) {
+      try {
+        if (editingEmployeeType) {
+          const { employeeType } = await employeeTypeApi.update(editingEmployeeType.id, payload);
+          setEmployeeTypes((previous) => previous.map((t) => (t.id === editingEmployeeType.id ? employeeType : t)));
+          showToast(`Updated employee type "${name}"`, 'success');
+        } else {
+          const { employeeType } = await employeeTypeApi.create(payload);
+          setEmployeeTypes((previous) => [...previous, employeeType]);
+          showToast(`Added employee type "${name}"`, 'success');
+        }
+        setEmployeeTypeModal(false);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to save employee type', 'error');
+      }
+      return;
+    }
     if (editingEmployeeType) {
       setEmployeeTypes((previous) => previous.map((type) =>
         type.id === editingEmployeeType.id
-          ? { ...type, name, active: employeeTypeActive }
+          ? { ...type, ...payload }
           : type
       ));
       showToast(`Updated employee type "${name}"`, 'success');
     } else {
       setEmployeeTypes((previous) => [
         ...previous,
-        { id: `EMP-TYPE-${Date.now()}`, name, active: employeeTypeActive },
+        { id: `EMP-TYPE-${Date.now()}`, ...payload },
       ]);
       showToast(`Added employee type "${name}"`, 'success');
     }
     setEmployeeTypeModal(false);
   };
 
-  const updateEmployeeTypeStatus = (type: EmployeeTypeMasterRecord) => {
+  const updateEmployeeTypeStatus = async (type: EmployeeTypeMasterRecord) => {
     if (type.active && employeeTypes.filter((item) => item.active).length <= 1) {
       showToast('At least one employee type must remain active', 'error');
+      return;
+    }
+    if (!API_CONFIG.mock) {
+      try {
+        const { employeeType } = await employeeTypeApi.update(type.id, {
+          name: type.name,
+          payModel: type.payModel,
+          defaultRate: type.defaultRate,
+          currency: type.currency,
+          active: !type.active,
+        });
+        setEmployeeTypes((previous) => previous.map((item) => (item.id === type.id ? employeeType : item)));
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to update employee type', 'error');
+      }
       return;
     }
     setEmployeeTypes((previous) => previous.map((item) =>
@@ -759,6 +820,8 @@ export const MastersTab: React.FC = () => {
             <TableHead>
               <TableRow sx={{ backgroundColor: 'var(--color-bg-subtle)' }}>
                 <TableCell sx={{ fontWeight: 700 }}>Employee Type</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Pay Model</TableCell>
+                <TableCell align="right" sx={{ fontWeight: 700 }}>Default Pay Rate</TableCell>
                 <TableCell align="center" sx={{ fontWeight: 700 }}>Active</TableCell>
                 <TableCell align="right" sx={{ fontWeight: 700 }}>Actions</TableCell>
               </TableRow>
@@ -767,11 +830,16 @@ export const MastersTab: React.FC = () => {
               {employeeTypesPagination.pagedRows.map((type) => (
                 <TableRow key={type.id} hover>
                   <TableCell sx={{ fontWeight: 700 }}>{type.name}</TableCell>
+                  <TableCell>{type.payModel}</TableCell>
+                  <TableCell align="right" className="font-mono-tabular">
+                    {type.currency} {Number(type.defaultRate || 0).toLocaleString()}
+                    {type.payModel === 'Per Completed Interview' ? ' / interview' : ' (fixed)'}
+                  </TableCell>
                   <TableCell align="center">
                     <Switch
                       size="small"
                       checked={type.active}
-                      onChange={() => updateEmployeeTypeStatus(type)}
+                      onChange={() => void updateEmployeeTypeStatus(type)}
                     />
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -781,6 +849,9 @@ export const MastersTab: React.FC = () => {
                         onClick={() => {
                           setEditingEmployeeType(type);
                           setEmployeeTypeName(type.name);
+                          setEmployeeTypePayModel(type.payModel);
+                          setEmployeeTypeRate(String(type.defaultRate ?? 0));
+                          setEmployeeTypeCurrency(type.currency || 'INR');
                           setEmployeeTypeActive(type.active);
                           setEmployeeTypeModal(true);
                         }}
@@ -799,7 +870,12 @@ export const MastersTab: React.FC = () => {
                           }
                           setPendingDelete({
                             label: 'employee type ' + type.name,
-                            remove: () => setEmployeeTypes(previous => previous.filter(item => item.id !== type.id)),
+                            remove: async () => {
+                              if (!API_CONFIG.mock) {
+                                await employeeTypeApi.remove(type.id);
+                              }
+                              setEmployeeTypes(previous => previous.filter(item => item.id !== type.id));
+                            },
                           });
                         }}
                       >
@@ -811,7 +887,7 @@ export const MastersTab: React.FC = () => {
               ))}
               {filteredEmployeeTypes.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={3} align="center" sx={{ py: 3, color: 'text.secondary' }}>
+                  <TableCell colSpan={5} align="center" sx={{ py: 3, color: 'text.secondary' }}>
                     No employee types found.
                   </TableCell>
                 </TableRow>
@@ -1088,6 +1164,37 @@ export const MastersTab: React.FC = () => {
               required
               autoFocus
             />
+            <TextField
+              select
+              label="Pay Model"
+              value={employeeTypePayModel}
+              onChange={(e) => setEmployeeTypePayModel(e.target.value as EmployeePayModel)}
+            >
+              <MenuItem value="Per Completed Interview">Per Completed Interview (Freelancer)</MenuItem>
+              <MenuItem value="Fixed">Fixed Payrate (Full-Time)</MenuItem>
+            </TextField>
+            <Box sx={{ display: 'flex', gap: 1.5 }}>
+              <TextField
+                select
+                label="Currency"
+                value={employeeTypeCurrency}
+                onChange={(e) => setEmployeeTypeCurrency(e.target.value)}
+                sx={{ minWidth: 110 }}
+              >
+                <MenuItem value="INR">INR</MenuItem>
+                <MenuItem value="USD">USD</MenuItem>
+                <MenuItem value="GBP">GBP</MenuItem>
+              </TextField>
+              <TextField
+                label={employeeTypePayModel === 'Per Completed Interview' ? 'Pay Rate / Interview' : 'Fixed Pay Rate'}
+                type="number"
+                value={employeeTypeRate}
+                onChange={(e) => setEmployeeTypeRate(e.target.value)}
+                slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
+                fullWidth
+                required
+              />
+            </Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Typography variant="body2" sx={{ fontWeight: 600 }}>Active</Typography>
               <Switch

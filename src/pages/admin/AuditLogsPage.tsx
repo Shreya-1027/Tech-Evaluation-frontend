@@ -80,18 +80,22 @@ function LogDetails({ log, close }: { log: AuditLogEntry; close: () => void }) {
 export const AuditLogsPage: React.FC = () => {
   const { currentUser } = useAuth();
   const isEvaluatorAdmin = currentUser?.role === UserRole.EVALUATOR_ADMIN;
+  const isFinanceAuditor = currentUser?.role === UserRole.FINANCE_AUDITOR;
+  const baseFilters = isFinanceAuditor ? { ...initial, module: 'Billing' } : initial;
   const compact = useMediaQuery('(max-width: 1240px)');
   const phone = useMediaQuery('(max-width: 599px)');
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [selected, setSelected] = useState<AuditLogEntry | null>(null);
-  const [filters, setFilters] = useState(initial);
-  const [draft, setDraft] = useState(initial);
+  const [filters, setFilters] = useState(baseFilters);
+  const [draft, setDraft] = useState(baseFilters);
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const invalidDates = Boolean(draft.dateFrom && draft.dateTo && draft.dateFrom > draft.dateTo);
-  const count = Object.values(filters).filter(value => value && value !== 'All').length;
+  const count = Object.entries(filters).filter(
+    ([key, value]) => value && value !== 'All' && !(isFinanceAuditor && key === 'module')
+  ).length;
 
   useEffect(() => {
     let active = true;
@@ -115,8 +119,8 @@ export const AuditLogsPage: React.FC = () => {
     .some(value => value.toLowerCase().includes(search)));
   const clear = () => {
     setQuery('');
-    setDraft(initial);
-    setFilters(initial);
+    setDraft(baseFilters);
+    setFilters(baseFilters);
   };
   const columns: ColumnDef<AuditLogEntry>[] = [
     {
@@ -219,7 +223,7 @@ export const AuditLogsPage: React.FC = () => {
               lineHeight: 1.2,
             }}
           >
-            Audit Logs
+            {isFinanceAuditor ? 'Billing Audit History' : 'Audit Logs'}
           </Typography>
         </Box>
       </Box>
@@ -254,14 +258,16 @@ export const AuditLogsPage: React.FC = () => {
             slotProps={{ htmlInput: { 'aria-label': 'Search audit logs' }, input: {
               startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
             } }} />
-          <TextField select size="small" label="Module" value={filters.module} sx={{ minWidth: 175 }}
-            onChange={event => {
-              setDraft({ ...draft, module: event.target.value });
-              setFilters({ ...filters, module: event.target.value });
-            }}>
-            <MenuItem value="All">All modules</MenuItem>
-            {modules.map(name => <MenuItem key={name} value={name}>{name}</MenuItem>)}
-          </TextField>
+          {!isFinanceAuditor && (
+            <TextField select size="small" label="Module" value={filters.module} sx={{ minWidth: 175 }}
+              onChange={event => {
+                setDraft({ ...draft, module: event.target.value });
+                setFilters({ ...filters, module: event.target.value });
+              }}>
+              <MenuItem value="All">All modules</MenuItem>
+              {modules.map(name => <MenuItem key={name} value={name}>{name}</MenuItem>)}
+            </TextField>
+          )}
           <Button variant="outlined" startIcon={<TuneIcon />} aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}>Filters{count ? ' (' + count + ')' : ''}</Button>
           {!expanded && (query || count > 0) && <Button onClick={clear}>Clear all</Button>}

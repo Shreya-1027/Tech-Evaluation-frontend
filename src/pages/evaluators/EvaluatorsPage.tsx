@@ -404,7 +404,7 @@ export const EvaluatorsPage: React.FC = () => {
     const preferredMasterShift = activeShifts.find((shift) => shift.market === (evaluator?.market ?? 'Domestic'))
       || (!evaluator ? activeShifts[0] : undefined);
     const selectedMasterForForm = storedShift || (!evaluator ? preferredMasterShift : undefined);
-    const initialShiftId = selectedMasterForForm?.id || evaluator?.shiftId || defaultShift?.id || 'CUSTOM';
+    const initialShiftId = selectedMasterForForm?.id || evaluator?.shiftId || defaultShift?.id || (isMainAdmin ? (activeShifts[0]?.id || '') : 'CUSTOM');
     setTimezone(selectedMasterForForm?.timezone ?? evaluator?.timezone ?? defaultShift?.timezone ?? 'Asia/Kolkata');
     if (selectedMasterForForm) setMarket(selectedMasterForForm.market);
 
@@ -2086,7 +2086,7 @@ export const EvaluatorsPage: React.FC = () => {
 
             <Divider sx={{ my: 0.5 }} />
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              Assigned Working Shift & Break Times {isMainAdmin ? '' : '(Managed by Main Admin)'}
+              {isMainAdmin ? 'Assigned Working Shift' : 'Assigned Working Shift & Break Times (Managed by Main Admin)'}
             </Typography>
             {!isMainAdmin ? (
               <Box sx={{ p: 1.5, borderRadius: '8px', bgcolor: 'var(--color-bg-subtle)', border: '1px solid var(--color-border-subtle)' }}>
@@ -2141,17 +2141,20 @@ export const EvaluatorsPage: React.FC = () => {
                       <Box sx={{ mt: 0.5 }}>
                         {shiftTimingGroups(shift).map((group) => <Typography key={`${group.days}-${group.timing}`} variant="caption" sx={{ display: 'block', fontWeight: 600 }}>{group.days}: {group.timing}</Typography>)}
                       </Box>
-                      {shift.breaks.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>Breaks: {shiftBreakSummary(shift)}</Typography>}
+                      {!isMainAdmin && shift.breaks.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>Breaks: {shiftBreakSummary(shift)}</Typography>}
                     </Box>
                   </MenuItem>
                 ))}
-                <MenuItem value="CUSTOM">Custom Shift</MenuItem>
+                {isMainAdmin && activeShifts.length === 0 && (
+                  <MenuItem value="" disabled>No active shifts configured in Shift Master</MenuItem>
+                )}
+                {!isMainAdmin && <MenuItem value="CUSTOM">Custom Shift</MenuItem>}
               </TextField>
               {selectedShift ? (
                 <Box sx={{ gridColumn: { xs: '1 / -1', sm: 'span 2' }, alignSelf: 'center', px: 0.5, minWidth: 0 }}>
                   <Typography variant="caption" sx={{ display: 'block', fontWeight: 700 }}>{selectedShift.market} | {selectedShift.timezone} | {shiftDaysSummary(selectedShift)}</Typography>
                   {shiftTimingGroups(selectedShift).map((group) => <Typography key={`${group.days}-${group.timing}`} variant="caption" color="text.secondary" sx={{ display: 'block' }}>{group.days}: {group.timing}</Typography>)}
-                  {selectedShift.breaks.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Breaks: {shiftBreakSummary(selectedShift)}</Typography>}
+                  {!isMainAdmin && selectedShift.breaks.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Breaks: {shiftBreakSummary(selectedShift)}</Typography>}
                 </Box>
               ) : <>
               <TextField
@@ -2172,7 +2175,7 @@ export const EvaluatorsPage: React.FC = () => {
               />
               </>}
             </Box>
-            {!selectedShift && shiftId === 'CUSTOM' && (
+            {!isMainAdmin && !selectedShift && shiftId === 'CUSTOM' && (
               <TextField
                 size="small"
                 label="Custom Shift Name"
@@ -2205,7 +2208,7 @@ export const EvaluatorsPage: React.FC = () => {
               </Box>
             </Box>}
 
-            {!selectedShift && <Box>
+            {!isMainAdmin && !selectedShift && <Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.75 }}>
                 <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}>
                   Included Break Times

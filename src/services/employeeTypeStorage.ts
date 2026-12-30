@@ -2,13 +2,18 @@ import { Dispatch, SetStateAction, useEffect, useState } from 'react';
 
 const STORAGE_KEY = 'sylvaeval_employee_types_v1';
 const DEFAULT_EMPLOYEE_TYPES: EmployeeTypeMasterRecord[] = [
-  { id: 'EMP-TYPE-FULL-TIME', name: 'Full-Time', active: true },
-  { id: 'EMP-TYPE-FREELANCE', name: 'Freelance', active: true },
+  { id: 'EMP-TYPE-FULL-TIME', name: 'Full-Time', payModel: 'Fixed', defaultRate: 0, currency: 'INR', active: true },
+  { id: 'EMP-TYPE-FREELANCE', name: 'Freelance', payModel: 'Per Completed Interview', defaultRate: 0, currency: 'INR', active: true },
 ];
+
+export type EmployeePayModel = 'Fixed' | 'Per Completed Interview';
 
 export interface EmployeeTypeMasterRecord {
   id: string;
   name: string;
+  payModel: EmployeePayModel;
+  defaultRate: number;
+  currency: string;
   active: boolean;
 }
 
@@ -26,7 +31,17 @@ export function readEmployeeTypes(): EmployeeTypeMasterRecord[] {
         || typeof record.name !== 'string'
         || typeof record.active !== 'boolean'
       ) return [];
-      return [{ id: record.id, name: record.name, active: record.active }];
+      const payModel: EmployeePayModel = record.payModel === 'Per Completed Interview'
+        ? 'Per Completed Interview'
+        : (record.name.toLowerCase().includes('freelanc') ? 'Per Completed Interview' : 'Fixed');
+      return [{
+        id: record.id,
+        name: record.name,
+        payModel,
+        defaultRate: typeof record.defaultRate === 'number' ? record.defaultRate : 0,
+        currency: typeof record.currency === 'string' && record.currency ? record.currency : 'INR',
+        active: record.active,
+      }];
     });
   } catch {
     return DEFAULT_EMPLOYEE_TYPES.map((type) => ({ ...type }));

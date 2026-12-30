@@ -13,7 +13,8 @@ import { useToast } from '../../../context/ToastContext';
 import { evaluatorsApi } from '../../../services/apiClient';
 import { workingShiftToMasterRecord } from '../../../services/shiftMasterStorage';
 import { useAppState } from '../../../context/AppStateContext';
-import { MarketType, ShiftDayName, ShiftDayTiming, ShiftBreakRecord, ShiftMasterRecord } from '../../../types';
+import { useAuth } from '../../../context/AuthContext';
+import { MarketType, ShiftDayName, ShiftDayTiming, ShiftBreakRecord, ShiftMasterRecord, UserRole } from '../../../types';
 import { TablePaginationFooter } from '../../../components/TablePaginationFooter';
 import { useTablePagination } from '../../../hooks/useTablePagination';
 
@@ -34,6 +35,8 @@ interface Props { shifts: ShiftMaster[]; setShifts: Dispatch<SetStateAction<Shif
 
 export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
   const { zones } = useAppState();
+  const { currentUser } = useAuth();
+  const isMainAdmin = currentUser?.role === UserRole.MAIN_ADMIN;
   const { showToast } = useToast();
   const [search, setSearch] = useState('');
   const [marketFilter, setMarketFilter] = useState('All');
@@ -228,22 +231,26 @@ export const ShiftMasterTab: React.FC<Props> = ({ shifts, setShifts }) => {
             </TableRow>)}</TableBody>
           </Table></TableContainer>
 
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 3, mb: 1 }}>
-            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Break Schedule</Typography>
-            {!readOnly && <Button size="small" startIcon={<AddIcon />} onClick={addBreak}>Add Break</Button>}
-          </Box>
-          {form.breaks.length === 0 && <Typography variant="body2" color="text.secondary">No breaks configured for this shift.</Typography>}
-          {form.breaks.map((item) => <Paper key={item.id} variant="outlined" sx={{ p: 1.5, mb: 1.25, borderRadius: 1.5 }}>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1.4fr 1fr 1fr 1fr auto' }, gap: 1.25, alignItems: 'center' }}>
-              <TextField size="small" label="Break Name" value={item.name} disabled={readOnly} onChange={(e) => patchBreak(item.id, { name: e.target.value })} />
-              <TextField size="small" label="Start" type="time" value={item.start} disabled={readOnly} onChange={(e) => patchBreak(item.id, { start: e.target.value })} />
-              <TextField size="small" label="End" type="time" value={item.end} disabled={readOnly} onChange={(e) => patchBreak(item.id, { end: e.target.value })} />
-              <TextField select size="small" label="Type" value={item.type} disabled={readOnly} onChange={(e) => patchBreak(item.id, { type: e.target.value as ShiftBreak['type'] })}><MenuItem value="Lunch">Lunch</MenuItem><MenuItem value="Tea">Tea</MenuItem><MenuItem value="Other">Other</MenuItem></TextField>
-              {!readOnly && <IconButton color="error" onClick={() => setForm((previous) => ({ ...previous, breaks: previous.breaks.filter((entry) => entry.id !== item.id) }))}><DeleteOutlineOutlinedIcon /></IconButton>}
-            </Box>
-            <Typography variant="caption" sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>Applicable days</Typography>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>{DAYS.map((day) => <FormControlLabel key={day} sx={{ mr: 1 }} control={<Checkbox size="small" checked={item.days.includes(day)} disabled={readOnly || !form.days[day].enabled} onChange={(e) => patchBreak(item.id, { days: e.target.checked ? [...item.days, day] : item.days.filter((value) => value !== day) })} />} label={<Typography variant="caption">{day.slice(0, 3)}</Typography>} />)}</Box>
-          </Paper>)}
+          {!isMainAdmin && (
+            <>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 3, mb: 1 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Break Schedule</Typography>
+                {!readOnly && <Button size="small" startIcon={<AddIcon />} onClick={addBreak}>Add Break</Button>}
+              </Box>
+              {form.breaks.length === 0 && <Typography variant="body2" color="text.secondary">No breaks configured for this shift.</Typography>}
+              {form.breaks.map((item) => <Paper key={item.id} variant="outlined" sx={{ p: 1.5, mb: 1.25, borderRadius: 1.5 }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1.4fr 1fr 1fr 1fr auto' }, gap: 1.25, alignItems: 'center' }}>
+                  <TextField size="small" label="Break Name" value={item.name} disabled={readOnly} onChange={(e) => patchBreak(item.id, { name: e.target.value })} />
+                  <TextField size="small" label="Start" type="time" value={item.start} disabled={readOnly} onChange={(e) => patchBreak(item.id, { start: e.target.value })} />
+                  <TextField size="small" label="End" type="time" value={item.end} disabled={readOnly} onChange={(e) => patchBreak(item.id, { end: e.target.value })} />
+                  <TextField select size="small" label="Type" value={item.type} disabled={readOnly} onChange={(e) => patchBreak(item.id, { type: e.target.value as ShiftBreak['type'] })}><MenuItem value="Lunch">Lunch</MenuItem><MenuItem value="Tea">Tea</MenuItem><MenuItem value="Other">Other</MenuItem></TextField>
+                  {!readOnly && <IconButton color="error" onClick={() => setForm((previous) => ({ ...previous, breaks: previous.breaks.filter((entry) => entry.id !== item.id) }))}><DeleteOutlineOutlinedIcon /></IconButton>}
+                </Box>
+                <Typography variant="caption" sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>Applicable days</Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>{DAYS.map((day) => <FormControlLabel key={day} sx={{ mr: 1 }} control={<Checkbox size="small" checked={item.days.includes(day)} disabled={readOnly || !form.days[day].enabled} onChange={(e) => patchBreak(item.id, { days: e.target.checked ? [...item.days, day] : item.days.filter((value) => value !== day) })} />} label={<Typography variant="caption">{day.slice(0, 3)}</Typography>} />)}</Box>
+              </Paper>)}
+            </>
+          )}
 
           <Typography variant="subtitle2" sx={{ fontWeight: 700, mt: 3, mb: 1 }}>Shift Status</Typography>
           <FormControlLabel control={<Checkbox checked={form.active} disabled={readOnly} onChange={(e) => setForm({ ...form, active: e.target.checked })} />} label={form.active ? 'Active' : 'Inactive'} />

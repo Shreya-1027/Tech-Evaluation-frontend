@@ -105,7 +105,6 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
       ];
     case UserRole.FINANCE_AUDITOR:
       return [
-        { label: 'Dashboard', path: '/dashboard', icon: <DashboardOutlinedIcon fontSize="small" /> },
         { label: 'Billing & Audit', path: '/billing', icon: <ReceiptLongOutlinedIcon fontSize="small" /> },
         { label: 'Reports', path: '/reports', icon: <AssessmentOutlinedIcon fontSize="small" /> },
         { label: 'Billing Audit History', path: '/audit-logs', icon: <HistoryOutlinedIcon fontSize="small" /> },
@@ -115,6 +114,7 @@ function getNavItemsForRole(role: UserRole): SidebarNavItem[] {
 
 const ROLE_HIDDEN_NAV_PATHS: Partial<Record<UserRole, readonly string[]>> = {
   [UserRole.RECRUITER]: ['/audit-logs', '/calendar', '/reports'],
+  [UserRole.FINANCE_AUDITOR]: ['/dashboard'],
 };
 
 const BREADCRUMB_TITLES: Record<string, string> = {

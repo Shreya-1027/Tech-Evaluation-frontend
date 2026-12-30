@@ -47,6 +47,7 @@ import { buildSimplePdfBytes, triggerPdfDownload } from '../../utils/pdfExport';
 import { buildWordDocxBytes, downloadWordDocx } from '../../utils/evaluationSheet';
 import { ExportMenu } from '../../components/ExportMenu';
 import { AdminReportsDashboard } from './AdminReportsDashboard';
+import { FinanceReportsView } from './FinanceReportsView';
 
 const REPORT_TYPES: ReportRecord['reportType'][] = [
   'Client-wise Evaluation Report',
@@ -792,7 +793,11 @@ const LegacyReportsPage: React.FC = () => {
 
 export const ReportsPage: React.FC = () => {
   const { currentUser } = useAuth();
-  return currentUser?.role === UserRole.EVALUATOR_ADMIN
-    ? <AdminReportsDashboard />
-    : <LegacyReportsPage />;
+  if (currentUser?.role === UserRole.EVALUATOR_ADMIN) {
+    return <AdminReportsDashboard />;
+  }
+  if (currentUser?.role === UserRole.FINANCE_AUDITOR) {
+    return <FinanceReportsView />;
+  }
+  return <LegacyReportsPage />;
 };
