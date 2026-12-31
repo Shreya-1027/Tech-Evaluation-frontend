@@ -22,11 +22,28 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../context/ToastContext';
 import { clientsApi, evaluatorsApi, interviewsApi } from '../../services/apiClient';
 import { useTeAdminAccountSync } from '../../hooks/useTeAdminAccountSync';
+import { useDebounced, useReportQuery, useServerTable } from '../../hooks/useReportQuery';
+import { PeriodQuery, ReportFilterOptions, reportCenterApi, WorkloadQuery } from '../../services/reportCenterApi';
 import { JOB_MASTER } from '../../mock-data/jobMaster';
 import { formatDateTime, getLocalDateKey } from '../../utils/formatters';
 import { TeAdminAssignCandidateDialog } from '../evaluators/TeAdminAssignCandidateDialog';
 
-type WorkloadRange = 'today' | 'tomorrow' | 'week' | 'custom';
+type WorkloadRange = 'period' | 'today' | 'tomorrow' | 'week' | 'custom';
+
+const REPORTING_RANGES: Record<Exclude<WorkloadRange, 'period'>, string> = {
+  today: 'Today',
+  tomorrow: 'Tomorrow',
+  week: 'Next 7 Days',
+  custom: 'Custom',
+};
+
+/** Opt-in mode used by the Reports & Analytics Center. */
+export interface WorkloadReporting {
+  /** Global reporting period, or null while the custom range is invalid. */
+  period: PeriodQuery | null;
+  version: number;
+  onAssigned: () => void;
+}
 
 type WorkloadScheduleItem = {
   interviewId: string;
@@ -45,6 +62,7 @@ type WorkloadScheduleItem = {
   candidateDecision: string | null;
   assignmentDate: string | null;
   localDate: string;
+  rescheduled?: boolean;
 };
 
 type WorkloadEvaluatorRow = {
@@ -69,6 +87,11 @@ type WorkloadEvaluatorRow = {
   remainingCapacity: number;
   atCapacity: boolean;
   schedule: WorkloadScheduleItem[];
+  totalCapacity?: number;
+  bookedInPeriod?: number;
+  usedCapacity?: number;
+  nextAvailableSlot?: string | null;
+  unavailableReason?: string;
 };
 
 const STATUS_OPTIONS = [
@@ -87,10 +110,11 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
   hideTitle?: boolean;
   allowAssign?: boolean;
   selfEvaluatorId?: string | null;
-}> = ({ hideTitle = false, allowAssign = false, selfEvaluatorId = null }) => {
+  reporting?: WorkloadReporting;
+}> = ({ hideTitle = false, allowAssign = false, selfEvaluatorId = null, reporting }) => {
   const { showToast } = useToast();
   const defaultTz = 'Asia/Kolkata';
-  const [range, setRange] = useState<WorkloadRange>('today');
+  const [range, setRange] = useState<WorkloadRange>(reporting ? 'period' : 'today');
   const [dateFrom, setDateFrom] = useState(() => getLocalDateKey(new Date().toISOString(), defaultTz));
   const [dateTo, setDateTo] = useState(() => getLocalDateKey(new Date().toISOString(), defaultTz));
   const [evaluatorFilter, setEvaluatorFilter] = useState('All');
@@ -109,6 +133,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
     evaluatorId: string;
     evaluatorName: string;
     timezone: string;
+    initialSlot?: string | null;
   } | null>(null);
 
   const canAssignFromRow = (row: WorkloadEvaluatorRow) =>
@@ -122,11 +147,75 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
       evaluatorId: row.evaluatorId,
       evaluatorName: row.evaluatorName,
       timezone: row.timezone || defaultTz,
+      initialSlot: reporting ? row.nextAvailableSlot : null,
     });
     setAssignOpen(true);
   };
 
+  const reportingMode = Boolean(reporting);
+  const globalKey = reportingMode ? JSON.stringify(reporting?.period ?? null) : '';
+  const [followedKey, setFollowedKey] = useState(globalKey);
+  if (followedKey !== globalKey) {
+    // A change to the global reporting period takes over from any local range.
+    setFollowedKey(globalKey);
+    setRange('period');
+  }
+  const activeRange = followedKey !== globalKey ? 'period' : range;
+  const reportPeriod: PeriodQuery | null = !reporting
+    ? null
+    : activeRange === 'period'
+      ? reporting.period
+      : activeRange === 'custom'
+        ? (dateFrom ? { range: 'Custom', dateFrom, dateTo: dateFrom } : null)
+        : { range: REPORTING_RANGES[activeRange] };
+  const debouncedSearch = useDebounced(search.trim());
+  const reportFilters = {
+    ...reportPeriod,
+    evaluatorId: evaluatorFilter !== 'All' ? evaluatorFilter : '',
+    status: statusFilter !== 'All' ? statusFilter : '',
+    clientId: clientFilter !== 'All' ? clientFilter : '',
+    jobId: jobIdFilter,
+  };
+  const table = useServerTable(8, JSON.stringify([reportFilters, debouncedSearch]));
+  const reportQuery = {
+    ...reportFilters,
+    ...table.query,
+    search: debouncedSearch,
+    tableSearch: table.query.search,
+  } as WorkloadQuery;
+  const report = useReportQuery(
+    reportPeriod ? JSON.stringify(reportQuery) : null,
+    () => reportCenterApi.workload(reportQuery),
+    { version: reporting?.version, scope: JSON.stringify(reportFilters), fallback: 'Failed to load evaluator workload' }
+  );
+  const options = useReportQuery(reportingMode ? 'filters' : null, reportCenterApi.filters, {
+    version: reporting?.version,
+    fallback: 'Failed to load workload filters',
+  });
+  const jobs: ReportFilterOptions['jobs'] = options.data?.jobs ?? [];
+
+  useEffect(() => {
+    if (!reportingMode) return;
+    const next: WorkloadEvaluatorRow[] = report.data?.evaluators ?? [];
+    setEvaluators(next);
+    setRangeLabel(report.data?.rangeLabel || 'the selected period');
+    if (report.data) {
+      setSelectedEvaluator((prev) => (prev ? next.find((row) => row.evaluatorId === prev.evaluatorId) || null : null));
+    }
+  }, [reportingMode, report.data]);
+
+  useEffect(() => {
+    if (!options.data) return;
+    setClients(options.data.clients);
+    setEvaluatorOptions(
+      options.data.evaluators
+        .filter((evaluator) => evaluator.active)
+        .map((evaluator) => ({ id: evaluator.id, label: `${evaluator.name} (${evaluator.employeeId || '—'})` }))
+    );
+  }, [options.data]);
+
   const loadWorkload = useCallback(async () => {
+    if (reportingMode) return;
     try {
       const res = await interviewsApi.dailyWorkload({
         range,
@@ -173,17 +262,19 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load evaluator workload', 'error');
     }
-  }, [range, dateFrom, dateTo, evaluatorFilter, statusFilter, clientFilter, jobIdFilter, search, showToast]);
+  }, [range, dateFrom, dateTo, evaluatorFilter, statusFilter, clientFilter, jobIdFilter, search, showToast, reportingMode]);
 
   useEffect(() => {
     void loadWorkload();
   }, [loadWorkload]);
 
   useTeAdminAccountSync(() => {
-    void loadWorkload();
+    if (reportingMode) report.retry();
+    else void loadWorkload();
   });
 
   useEffect(() => {
+    if (reportingMode) return;
     clientsApi
       .list()
       .then((res) => setClients((res.clients || []).map((client) => ({ id: client.id, name: client.name }))))
@@ -201,7 +292,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
         )
       )
       .catch(() => setEvaluatorOptions([]));
-  }, []);
+  }, [reportingMode]);
 
   const columns: ColumnDef<WorkloadEvaluatorRow>[] = [
     {
@@ -211,8 +302,8 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
       sortable: true,
       sortValue: (row) => row.evaluatorName,
       render: (row) => {
-        const noAssignments = row.totalAssignedCandidates === 0;
-        const lowWorkload = !noAssignments && row.remainingCapacity > 0 && row.scheduledToday <= Math.max(1, Math.floor(row.maxInterviewsPerDay / 3));
+        const noAssignments = (row.bookedInPeriod ?? row.totalAssignedCandidates) === 0 && row.totalAssignedCandidates === 0;
+        const lowWorkload = !noAssignments && row.remainingCapacity > 0 && (row.usedCapacity ?? row.scheduledToday) <= Math.max(1, Math.floor((row.totalCapacity ?? row.maxInterviewsPerDay) / 3));
         return (
           <Box sx={{ minWidth: 0 }}>
             <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -222,7 +313,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
               {row.employeeId || '—'}
             </Typography>
             {allowAssign && (noAssignments || lowWorkload) && (
-              <Typography sx={{ fontSize: '0.62rem', fontWeight: 600, color: noAssignments ? '#C2410C' : '#0369A1', mt: 0.15, lineHeight: 1.2 }}>
+              <Typography sx={{ fontSize: '0.62rem', fontWeight: 600, color: noAssignments ? 'var(--dk-orange, #C2410C)' : 'var(--dk-accent, #0369A1)', mt: 0.15, lineHeight: 1.2 }}>
                 {noAssignments ? 'No assignments' : 'Low workload'}
               </Typography>
             )}
@@ -253,7 +344,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
                     maxWidth: 88,
                     fontSize: '0.65rem',
                     fontWeight: 600,
-                    bgcolor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, #fff)',
+                    bgcolor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, var(--dk-surface, #fff))',
                     border: '1px solid color-mix(in srgb, var(--color-border) 70%, transparent)',
                     color: 'var(--color-text-secondary)',
                     '& .MuiChip-label': { px: 0.55, overflow: 'hidden', textOverflow: 'ellipsis' },
@@ -294,7 +385,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
       sortable: true,
       sortValue: (row) => row.scheduledToday,
       render: (row) => (
-        <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: row.scheduledToday > 0 ? '#2563EB' : 'inherit' }}>
+        <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: row.scheduledToday > 0 ? 'var(--dk-accent, #2563EB)' : 'inherit' }}>
           {row.scheduledToday}
         </Typography>
       ),
@@ -307,7 +398,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
       sortable: true,
       sortValue: (row) => row.completedToday,
       render: (row) => (
-        <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: row.completedToday > 0 ? '#15803D' : 'var(--color-text-secondary)' }}>
+        <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: row.completedToday > 0 ? 'var(--dk-green, #15803D)' : 'var(--color-text-secondary)' }}>
           {row.completedToday}
         </Typography>
       ),
@@ -320,7 +411,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
       sortable: true,
       sortValue: (row) => row.pendingToday,
       render: (row) => (
-        <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: row.pendingToday > 0 ? '#B45309' : 'var(--color-text-secondary)' }}>
+        <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: row.pendingToday > 0 ? 'var(--dk-amber, #B45309)' : 'var(--color-text-secondary)' }}>
           {row.pendingToday}
         </Typography>
       ),
@@ -339,10 +430,10 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
             fontSize: '0.8rem',
             color: (row.availableSlots ?? row.remainingCapacity) > 0
               ? 'color-mix(in srgb, var(--color-primary) 70%, var(--color-text-primary))'
-              : '#B45309',
+              : 'var(--dk-amber, #B45309)',
           }}
         >
-          {row.availableSlots ?? row.remainingCapacity}/{row.maxInterviewsPerDay}
+          {row.availableSlots ?? row.remainingCapacity}/{row.totalCapacity ?? row.maxInterviewsPerDay}
         </Typography>
       ),
     },
@@ -394,7 +485,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
               borderRadius: '6px',
               borderColor: 'color-mix(in srgb, var(--color-primary) 28%, var(--color-border))',
               color: 'var(--color-primary)',
-              bgcolor: '#fff',
+              bgcolor: 'var(--dk-surface, #fff)',
               fontSize: '0.68rem',
               px: 0.75,
               minWidth: 0,
@@ -402,7 +493,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
               whiteSpace: 'nowrap',
               '&:hover': {
                 borderColor: 'var(--color-primary)',
-                bgcolor: 'color-mix(in srgb, var(--color-primary) 8%, #fff)',
+                bgcolor: 'color-mix(in srgb, var(--color-primary) 8%, var(--dk-surface, #fff))',
               },
             }}
           >
@@ -426,19 +517,20 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
           p: 1.75,
           border: '1px solid var(--color-border-subtle)',
           borderRadius: '12px',
-          background: '#fff',
+          background: 'var(--dk-surface, #fff)',
           boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
           width: '100%',
           maxWidth: '100%',
           minWidth: 0,
           '& .MuiOutlinedInput-root': {
             borderRadius: '8px',
-            backgroundColor: '#fff',
+            backgroundColor: 'var(--dk-surface, #fff)',
           },
         }}
       >
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, alignItems: 'center', mb: 2 }}>
           {([
+            ...(reportingMode ? [['period', 'Reporting Period']] : []),
             ['today', 'Today'],
             ['tomorrow', 'Tomorrow'],
             ['week', 'Next 7 Days'],
@@ -458,10 +550,10 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
                   : {
                       borderColor: 'var(--color-border)',
                       color: 'var(--color-text-secondary)',
-                      bgcolor: '#fff',
+                      bgcolor: 'var(--dk-surface, #fff)',
                       '&:hover': {
                         borderColor: 'color-mix(in srgb, var(--color-primary) 35%, var(--color-border))',
-                        bgcolor: 'color-mix(in srgb, var(--color-primary) 5%, #fff)',
+                        bgcolor: 'color-mix(in srgb, var(--color-primary) 5%, var(--dk-surface, #fff))',
                       },
                     }),
               }}
@@ -512,7 +604,12 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
             onChange={(event) => setJobIdFilter(event.target.value)}
           >
             <MenuItem value="">All Jobs</MenuItem>
-            {JOB_MASTER.filter((job) => job.status === 'Open').map((job) => (
+            {reportingMode && jobs.map((job) => (
+              <MenuItem key={job.id} value={job.id}>
+                {job.id.length > 12 ? job.id.slice(0, 8) : job.id} · {job.title}{job.active ? '' : ' (Inactive)'}
+              </MenuItem>
+            ))}
+            {!reportingMode && JOB_MASTER.filter((job) => job.status === 'Open').map((job) => (
               <MenuItem key={job.id} value={job.id}>
                 {job.id} · {job.title}
               </MenuItem>
@@ -522,6 +619,12 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
         {jobIdFilter && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.25 }}>
             {(() => {
+              if (reportingMode) {
+                const selected = jobs.find((item) => item.id === jobIdFilter);
+                return selected
+                  ? [selected.clientName, selected.department, selected.experience, selected.skills.join(', ')].filter(Boolean).join(' · ')
+                  : null;
+              }
               const job = JOB_MASTER.find((item) => item.id === jobIdFilter);
               if (!job) return null;
               return `${job.clientName} · ${job.department} · ${job.experienceYears}+ yrs · ${job.primarySkills.join(', ')}`;
@@ -535,7 +638,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
           p: { xs: 1.5, md: 2 },
           border: '1px solid var(--color-border-subtle)',
           borderRadius: '12px',
-          background: '#fff',
+          background: 'var(--dk-surface, #fff)',
           boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
           width: '100%',
           maxWidth: '100%',
@@ -608,7 +711,29 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
             },
           }}
         >
-          <DataTable
+          {reportingMode && options.error && !report.error && (
+            <Alert severity="warning" sx={{ mb: 1.5 }} action={<Button color="inherit" size="small" onClick={options.retry}>Retry</Button>}>
+              {options.error}
+            </Alert>
+          )}
+          {reportingMode && !reportPeriod && (
+            <Alert severity="info" sx={{ mb: 1.5 }}>Select a valid date to view evaluator workload.</Alert>
+          )}
+          {reportingMode && report.error && (
+            <Alert severity="error" sx={{ mb: 1.5 }} action={<Button color="inherit" size="small" onClick={() => { report.retry(); if (options.error) options.retry(); }}>Retry</Button>}>
+              {report.error}
+            </Alert>
+          )}
+          {reportingMode && (report.data?.summary.unassignedCandidates ?? 0) > 0 && ['Evaluation Requested', 'Pending Assignment'].includes(statusFilter) && (
+            <Alert severity="info" sx={{ mb: 1.5 }}>
+              {report.data?.summary.unassignedCandidates} request(s) in this period are awaiting assignment. Only requests with a preferred evaluator appear below.
+            </Alert>
+          )}
+          {!(reportingMode && (!reportPeriod || report.error)) && <DataTable
+            server={reportingMode ? table.bind(report.data, report.loading) : undefined}
+            loading={reportingMode && report.loading && !report.data}
+            emptyTitle={reportingMode ? 'No evaluators found' : undefined}
+            emptyDescription={reportingMode ? 'No evaluators match the selected period and filters.' : undefined}
             rows={evaluators}
             columns={columns}
             getRowId={(row) => row.evaluatorId}
@@ -620,7 +745,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
             }
             defaultRowsPerPage={8}
             onRowClick={(row) => setSelectedEvaluator(row)}
-          />
+          />}
         </Box>
       </Paper>
 
@@ -640,7 +765,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
                   p: 1.5,
                   borderRadius: '12px',
                   border: '1px solid var(--color-border-subtle)',
-                  bgcolor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, #fff)',
+                  bgcolor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, var(--dk-surface, #fff))',
                   display: 'flex',
                   flexWrap: 'wrap',
                   gap: 1.5,
@@ -665,7 +790,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
                             height: 22,
                             fontSize: '0.7rem',
                             fontWeight: 600,
-                            bgcolor: 'color-mix(in srgb, var(--color-primary) 7%, #F8FAF9)',
+                            bgcolor: 'color-mix(in srgb, var(--color-primary) 7%, var(--dk-surface, #F8FAF9))',
                             border: '1px solid color-mix(in srgb, var(--color-primary) 16%, var(--color-border-subtle))',
                           }}
                         />
@@ -674,26 +799,33 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
                   </Box>
                 </Box>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
-                  <StatusBadge status={selectedEvaluator.availabilityStatus} />
+                  <StatusBadge status={(reportingMode && selectedEvaluator.workloadStatus) || selectedEvaluator.availabilityStatus} />
                   <Chip
                     size="small"
-                    label={`Capacity ${selectedEvaluator.remainingCapacity} left · ${selectedEvaluator.scheduledToday}/${selectedEvaluator.maxInterviewsPerDay}`}
+                    label={`Capacity ${selectedEvaluator.remainingCapacity} left · ${selectedEvaluator.usedCapacity ?? selectedEvaluator.scheduledToday}/${selectedEvaluator.totalCapacity ?? selectedEvaluator.maxInterviewsPerDay}`}
                     sx={{
                       height: 24,
                       fontWeight: 700,
                       fontSize: '0.7rem',
                       bgcolor: selectedEvaluator.atCapacity
-                        ? 'color-mix(in srgb, #F59E0B 14%, #fff)'
-                        : 'color-mix(in srgb, var(--color-primary) 8%, #fff)',
+                        ? 'color-mix(in srgb, #F59E0B 14%, var(--dk-surface, #fff))'
+                        : 'color-mix(in srgb, var(--color-primary) 8%, var(--dk-surface, #fff))',
                       border: '1px solid var(--color-border-subtle)',
-                      color: selectedEvaluator.atCapacity ? '#B45309' : 'var(--color-text-primary)',
+                      color: selectedEvaluator.atCapacity ? 'var(--dk-amber, #B45309)' : 'var(--color-text-primary)',
                     }}
                   />
                   <Chip
                     size="small"
                     label={`Assigned ${selectedEvaluator.totalAssignedCandidates}`}
-                    sx={{ height: 24, fontWeight: 700, fontSize: '0.7rem', bgcolor: '#fff', border: '1px solid var(--color-border-subtle)' }}
+                    sx={{ height: 24, fontWeight: 700, fontSize: '0.7rem', bgcolor: 'var(--dk-surface, #fff)', border: '1px solid var(--color-border-subtle)' }}
                   />
+                  {reportingMode && (
+                    <Chip
+                      size="small"
+                      label={`Upcoming ${selectedEvaluator.upcomingInterviews}`}
+                      sx={{ height: 24, fontWeight: 700, fontSize: '0.7rem', bgcolor: 'var(--dk-surface, #fff)', border: '1px solid var(--color-border-subtle)' }}
+                    />
+                  )}
                 </Box>
               </Box>
 
@@ -754,6 +886,9 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
                       </Box>
                       <Box>
                         <StatusBadge status={item.interviewStatus} />
+                        {item.rescheduled && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>Rescheduled</Typography>
+                        )}
                         {item.completionOutcome && (
                           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
                             {item.completionOutcome}
@@ -771,7 +906,9 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
 
               {allowAssign && !canAssignFromRow(selectedEvaluator) && (
                 <Alert severity="warning" sx={{ mt: 2, borderRadius: '10px' }}>
-                  {selectedEvaluator.availabilityStatus !== 'Available'
+                  {selectedEvaluator.unavailableReason
+                    ? selectedEvaluator.unavailableReason
+                    : selectedEvaluator.availabilityStatus !== 'Available'
                     ? `This evaluator is ${selectedEvaluator.availabilityStatus.toLowerCase()} and cannot receive new assignments right now.`
                     : 'This evaluator is at capacity for the selected period.'}
                 </Alert>
@@ -828,6 +965,7 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
           lockedEvaluatorId={assignTarget?.evaluatorId || null}
           lockedEvaluatorName={assignTarget?.evaluatorName || null}
           lockedTimezone={assignTarget?.timezone || null}
+          initialSlot={assignTarget?.initialSlot || null}
           onClose={() => {
             setAssignOpen(false);
             setAssignTarget(null);
@@ -835,6 +973,11 @@ export const EvaluatorDailyWorkloadPanel: React.FC<{
           onAssigned={async () => {
             setAssignOpen(false);
             setAssignTarget(null);
+            if (reporting) {
+              reportCenterApi.invalidate();
+              reporting.onAssigned();
+              return;
+            }
             await loadWorkload();
           }}
         />

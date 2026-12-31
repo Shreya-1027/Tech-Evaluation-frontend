@@ -827,7 +827,7 @@ export const EvaluatorMatchingPage: React.FC = () => {
                 label={`Awaiting assignment · ${teAdminStatusCounts.assignable}`}
                 sx={{
                   fontWeight: 700,
-                  color: '#5b21b6',
+                  color: 'var(--dk-violet, #5b21b6)',
                   bgcolor: 'color-mix(in srgb, #8b5cf6 14%, transparent)',
                   border: '1px solid color-mix(in srgb, #8b5cf6 55%, var(--color-border))',
                 }}

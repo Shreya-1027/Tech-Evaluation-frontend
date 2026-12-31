@@ -1575,7 +1575,7 @@ export const EvaluatorsPage: React.FC = () => {
                                   '&:hover': {
                                     backgroundColor: 'color-mix(in srgb, #3B82F6 16%, var(--color-bg-card))',
                                     borderColor: 'color-mix(in srgb, #3B82F6 40%, transparent)',
-                                    color: '#1D4ED8',
+                                    color: 'var(--dk-accent, #1D4ED8)',
                                   },
                                 }}
                               >

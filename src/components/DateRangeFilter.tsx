@@ -89,7 +89,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   const dateField = (fieldLabel: string, value: string, onChange: (value: string) => void) => (
     <Box key={fieldLabel} sx={{ display: 'flex', flexDirection: 'column', minWidth: soft ? 168 : 145, flex: soft ? '1 1 168px' : undefined }}>
       {soft && (
-        <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8', mb: 0.6 }}>
+        <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--dk-muted, #94A3B8)', mb: 0.6 }}>
           {fieldLabel}
         </Typography>
       )}

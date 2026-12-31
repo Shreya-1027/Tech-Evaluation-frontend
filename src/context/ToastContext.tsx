@@ -60,13 +60,13 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             fontWeight: 600,
             backgroundColor:
               toast.severity === 'success'
-                ? tokens.success
+                ? `var(--dk-toast-success, ${tokens.success})`
                 : toast.severity === 'error'
-                ? tokens.error
+                ? `var(--dk-toast-error, ${tokens.error})`
                 : toast.severity === 'warning'
                 ? tokens.pending
-                : tokens.information,
-            color: toast.severity === 'warning' ? tokens.textPrimary : '#FFFFFF',
+                : `var(--dk-toast-info, ${tokens.information})`,
+            color: toast.severity === 'warning' ? `var(--dk-toast-warning-text, ${tokens.textPrimary})` : '#FFFFFF',
             boxShadow: tokens.glassShadow,
           }}
         >

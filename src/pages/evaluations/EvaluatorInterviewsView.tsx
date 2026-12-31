@@ -1005,7 +1005,7 @@ export const EvaluatorInterviewsView: React.FC = () => {
                   },
                   '& .Mui-selected': {
                     color: '#FFFFFF !important',
-                    backgroundColor: 'var(--color-primary)',
+                    backgroundColor: 'var(--dk-solid, var(--color-primary))',
                   },
                 }}
               >

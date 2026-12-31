@@ -506,10 +506,10 @@ export const DashboardLayout: React.FC = () => {
               slotProps={{
                 tooltip: {
                   sx: {
-                    bgcolor: '#FFFFFF', color: '#17191E', borderRadius: '999px',
+                    bgcolor: 'var(--dk-surface, #FFFFFF)', color: 'var(--dk-text, #17191E)', borderRadius: '999px',
                     px: 1.75, py: 0.85, fontSize: '0.8125rem', fontWeight: 650,
                     boxShadow: '0 4px 18px rgba(0,0,0,0.16)',
-                    border: '1px solid rgba(0,0,0,0.08)',
+                    border: '1px solid var(--dk-border-strong, rgba(0,0,0,0.08))',
                   },
                 },
                 transition: { timeout: reduceMotion ? 0 : 130 },
@@ -546,8 +546,8 @@ export const DashboardLayout: React.FC = () => {
               justifyContent: collapsed ? 'center' : 'flex-start',
               gap: 1,
               px: collapsed ? 0 : 1,
-              color: '#111111',
-              '&:hover': { color: '#111111', backgroundColor: 'rgba(17, 17, 17, 0.08)' },
+              color: 'var(--dk-sidebar-text, #111111)',
+              '&:hover': { color: 'var(--dk-sidebar-text, #111111)', backgroundColor: 'var(--dk-hover, rgba(17, 17, 17, 0.08))' },
             }}
           >
             {collapsed ? <ChevronRightIcon fontSize="small" /> : <ChevronLeftIcon fontSize="small" />}
@@ -605,7 +605,7 @@ export const DashboardLayout: React.FC = () => {
                 borderRadius: '10px',
                 color: tokens.textPrimary,
                 border: `1px solid ${tokens.border}`,
-                backgroundColor: 'rgba(255, 255, 255, 0.55)',
+                backgroundColor: 'var(--dk-hover, rgba(255, 255, 255, 0.55))',
                 '&:hover': { color: '#FFFFFF', backgroundColor: 'var(--color-error)' },
               }}
             >
@@ -722,8 +722,8 @@ export const DashboardLayout: React.FC = () => {
             gap: { xs: .5, sm: 2 },
             transition: 'background-color 180ms ease, box-shadow 180ms ease',
             '&:hover': {
-              backgroundColor: '#FFFFFF',
-              boxShadow: '0 12px 28px rgba(28, 44, 98, 0.08)',
+              backgroundColor: 'var(--dk-surface, #FFFFFF)',
+              boxShadow: 'var(--dk-shadow, 0 12px 28px rgba(28, 44, 98, 0.08))',
             },
           }}
         >

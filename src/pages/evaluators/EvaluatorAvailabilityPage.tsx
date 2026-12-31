@@ -397,7 +397,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             end: iv.scheduledEnd || iv.scheduledStart!,
             backgroundColor: tokens.primarySolid,
             borderColor: tokens.primaryDark,
-            textColor: '#FFFFFF',
+            textColor: 'var(--dk-surface, #FFFFFF)',
             extendedProps: {
               kind: isTechEvaluatorAdmin ? 'Evaluation' : 'Interview',
               status: iv.status,
@@ -933,9 +933,9 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             px: { xs: 1.5, md: 2 },
             py: 1.25,
             borderRadius: '22px',
-            border: '1px solid #E3ECF8',
-            backgroundColor: '#E7EEFE',
-            backgroundImage: 'linear-gradient(100deg, rgba(247,249,255,0.88) 0%, rgba(231,238,254,0.42) 58%, rgba(197,214,252,0.28) 100%), var(--color-bg-app-mesh)',
+            border: '1px solid var(--dk-border, #E3ECF8)',
+            backgroundColor: 'var(--dk-subtle, #E7EEFE)',
+            backgroundImage: 'var(--dk-hero, linear-gradient(100deg, rgba(247,249,255,0.88) 0%, rgba(231,238,254,0.42) 58%, rgba(197,214,252,0.28) 100%), var(--color-bg-app-mesh))',
             backgroundRepeat: 'no-repeat',
             backgroundSize: 'cover',
             backgroundPosition: 'right center',
@@ -959,7 +959,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
               <CalendarMonthOutlinedIcon sx={{ fontSize: 20 }} />
             </Box>
             <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontWeight: 800, fontSize: '1.15rem', letterSpacing: '-0.03em', lineHeight: 1.2, color: '#0F172A' }}>
+              <Typography sx={{ fontWeight: 800, fontSize: '1.15rem', letterSpacing: '-0.03em', lineHeight: 1.2, color: 'var(--dk-text, #0F172A)' }}>
                 Evaluator Availability Management
               </Typography>
             </Box>
@@ -1004,25 +1004,25 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
           p: isTechEvaluatorAdmin ? 0 : 2,
           mb: isTechEvaluatorAdmin ? 1 : 2.5,
           flexShrink: 0,
-          border: isTechEvaluatorAdmin ? '1px solid #E6EDF5' : '1px solid var(--color-border)',
+          border: isTechEvaluatorAdmin ? '1px solid var(--dk-border, #E6EDF5)' : '1px solid var(--color-border)',
           borderRadius: isTechEvaluatorAdmin ? '14px' : '10px',
           boxShadow: isTechEvaluatorAdmin ? '0 8px 24px rgba(15, 23, 42, 0.04)' : undefined,
-          background: isTechEvaluatorAdmin ? '#fff' : undefined,
+          background: isTechEvaluatorAdmin ? 'var(--dk-surface, #fff)' : undefined,
           overflow: 'hidden',
           ...(isTechEvaluatorAdmin
             ? {
-                background: 'linear-gradient(180deg, #FFFFFF 0%, #FBFCFE 100%)',
+                background: 'linear-gradient(180deg, var(--dk-surface, #FFFFFF) 0%, var(--dk-surface, #FBFCFE) 100%)',
                 '& .MuiOutlinedInput-root': {
                   height: 42,
                   borderRadius: '12px',
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: 'var(--dk-subtle, #F8FAFC)',
                   transition: 'background-color 140ms ease, box-shadow 140ms ease',
                 },
                 '& .MuiOutlinedInput-input': { fontWeight: 600 },
-                '& .MuiOutlinedInput-notchedOutline': { borderColor: '#E6EDF5' },
-                '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#CBD5E1' },
+                '& .MuiOutlinedInput-notchedOutline': { borderColor: 'var(--dk-border, #E6EDF5)' },
+                '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'var(--dk-border-strong, #CBD5E1)' },
                 '& .MuiOutlinedInput-root.Mui-focused': {
-                  backgroundColor: '#fff',
+                  backgroundColor: 'var(--dk-surface, #fff)',
                   boxShadow: `0 0 0 3px ${tokens.primarySoftBorder}`,
                 },
                 '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
@@ -1044,23 +1044,23 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                   borderRadius: '12px',
                   textTransform: 'none',
                   fontWeight: 700,
-                  color: '#475569',
-                  border: '1px solid #E6EDF5',
-                  backgroundColor: '#fff',
+                  color: 'var(--dk-text-2, #475569)',
+                  border: '1px solid var(--dk-border, #E6EDF5)',
+                  backgroundColor: 'var(--dk-surface, #fff)',
                   px: 1.75,
-                  '&.Mui-disabled': { color: '#CBD5E1', borderColor: '#F1F5F9' },
-                  '&:hover': { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+                  '&.Mui-disabled': { color: 'var(--dk-disabled, #CBD5E1)', borderColor: 'var(--dk-border, #F1F5F9)' },
+                  '&:hover': { backgroundColor: 'var(--dk-subtle, #F8FAFC)', borderColor: 'var(--dk-border-strong, #CBD5E1)' },
                 },
                 '& .MuiIconButton-root': {
                   width: 32,
                   height: 32,
                   mb: '5px',
                   borderRadius: '10px',
-                  color: '#64748B',
-                  border: '1px solid #E6EDF5',
-                  backgroundColor: '#fff',
-                  '&.Mui-disabled': { color: '#CBD5E1', borderColor: '#F1F5F9', backgroundColor: '#fff' },
-                  '&:hover': { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+                  color: 'var(--dk-text-2, #64748B)',
+                  border: '1px solid var(--dk-border, #E6EDF5)',
+                  backgroundColor: 'var(--dk-surface, #fff)',
+                  '&.Mui-disabled': { color: 'var(--dk-disabled, #CBD5E1)', borderColor: 'var(--dk-border, #F1F5F9)', backgroundColor: 'var(--dk-surface, #fff)' },
+                  '&:hover': { backgroundColor: 'var(--dk-subtle, #F8FAFC)', borderColor: 'var(--dk-border-strong, #CBD5E1)' },
                 },
               }
             : {}),
@@ -1080,7 +1080,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                 borderRadius: '8px',
                 textTransform: 'none',
                 fontWeight: 700,
-                color: filtersOpen ? '#fff' : tokens.primaryDark,
+                color: filtersOpen ? '#fff' : `var(--dk-accent, ${tokens.primaryDark})`,
                 background: filtersOpen ? tokens.primaryGloss : tokens.primarySoftBg,
                 boxShadow: 'none',
                 '&:hover': { background: filtersOpen ? tokens.primaryGlossHover : tokens.primarySoftBg, boxShadow: 'none' },
@@ -1098,13 +1098,13 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                 placeItems: 'center',
                 fontSize: '0.72rem',
                 fontWeight: 700,
-                color: activeFilterCount ? '#fff' : '#475569',
-                backgroundColor: activeFilterCount ? tokens.primary : '#E8EEF6',
+                color: activeFilterCount ? '#fff' : 'var(--dk-text-2, #475569)',
+                backgroundColor: activeFilterCount ? `var(--dk-solid, ${tokens.primary})` : 'var(--dk-subtle, #E8EEF6)',
               }}
             >
               {activeFilterCount}
             </Box>
-            <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: '0.8rem', fontWeight: 600, color: '#475569' }}>
+            <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: '0.8rem', fontWeight: 600, color: 'var(--dk-text-2, #475569)' }}>
               {filterSummary}
             </Typography>
           </Box>
@@ -1118,7 +1118,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
             alignItems: isTechEvaluatorAdmin ? 'flex-end' : 'center',
             p: isTechEvaluatorAdmin ? 1.25 : 0,
             pt: isTechEvaluatorAdmin ? 0.5 : 0,
-            borderTop: isTechEvaluatorAdmin ? '1px solid #EEF2F6' : 'none',
+            borderTop: isTechEvaluatorAdmin ? '1px solid var(--dk-border, #EEF2F6)' : 'none',
           }}
         >
         {isAdmin && !isTechEvaluatorAdmin && (
@@ -1140,7 +1140,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
 
         <Box sx={isTechEvaluatorAdmin ? { display: 'flex', flexDirection: 'column', flex: '1 1 190px', minWidth: 190 } : undefined}>
           {isTechEvaluatorAdmin && (
-            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8', mb: 0.6 }}>
+            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--dk-muted, #94A3B8)', mb: 0.6 }}>
               Availability Status
             </Typography>
           )}
@@ -1170,7 +1170,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
 
         <Box sx={isTechEvaluatorAdmin ? { display: 'flex', flexDirection: 'column', flex: '1.3 1 240px', minWidth: 220 } : undefined}>
           {isTechEvaluatorAdmin && (
-            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8', mb: 0.6 }}>
+            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--dk-muted, #94A3B8)', mb: 0.6 }}>
               Time Zone
             </Typography>
           )}
@@ -1186,7 +1186,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
               input: {
                 startAdornment: (
                   <InputAdornment position="start">
-                    <PublicOutlinedIcon sx={{ fontSize: 18, color: '#64748B' }} />
+                    <PublicOutlinedIcon sx={{ fontSize: 18, color: 'var(--dk-text-2, #64748B)' }} />
                   </InputAdornment>
                 ),
               },
@@ -1439,7 +1439,7 @@ export const EvaluatorAvailabilityPage: React.FC = () => {
                 color: 'var(--color-text-primary)',
               },
               '& .fc-button-primary:not(:disabled).fc-button-active': {
-                backgroundColor: 'var(--color-primary)',
+                backgroundColor: 'var(--dk-solid, var(--color-primary))',
                 borderColor: 'var(--color-primary)',
                 color: '#fff',
               },

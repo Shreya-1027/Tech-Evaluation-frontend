@@ -209,6 +209,19 @@ const zonedDateTimeToIso = (dateStr: string, timeStr: string, timeZone: string):
   }
 };
 
+const getTimeInTimezone = (isoString: string, timeZone: string): string => {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(new Date(isoString));
+  } catch {
+    return isoString.slice(11, 16);
+  }
+};
+
 const formatScheduleTime = (value: string): string =>
   new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(value));
 
@@ -658,6 +671,7 @@ export const SchedulingCalendarPage: React.FC = () => {
   const [newStart, setNewStart] = useState('10:00');
   const [newEnd, setNewEnd] = useState('11:00');
   const [newPlatform, setNewPlatform] = useState<MeetingPlatformType>('Zoom');
+  const rescheduleTimezoneLabel = ALL_TIMEZONES.find((item) => item.iana === timezone)?.label.split(' ')[0] || timezone;
 
   const loadCalendar = useCallback(async () => {
     try {
@@ -1213,9 +1227,9 @@ export const SchedulingCalendarPage: React.FC = () => {
     }
     setSelectedEvent(rec);
     setRescheduleMode(false);
-    setNewDate(rec.start.slice(0, 10));
-    setNewStart(rec.start.slice(11, 16));
-    setNewEnd(rec.end.slice(11, 16));
+    setNewDate(isEvaluatorAdmin ? (getTimezoneDateKey(rec.start, timezone) || rec.start.slice(0, 10)) : rec.start.slice(0, 10));
+    setNewStart(isEvaluatorAdmin ? getTimeInTimezone(rec.start, timezone) : rec.start.slice(11, 16));
+    setNewEnd(isEvaluatorAdmin ? getTimeInTimezone(rec.end, timezone) : rec.end.slice(11, 16));
     setNewPlatform(rec.meetingPlatform || 'Zoom');
   };
 
@@ -1224,8 +1238,8 @@ export const SchedulingCalendarPage: React.FC = () => {
     try {
       await interviewsApi.assignAndSchedule(selectedEvent.interviewId, {
         evaluatorId: selectedEvent.evaluatorId,
-        startIso: `${newDate}T${newStart}:00.000Z`,
-        endIso: `${newDate}T${newEnd}:00.000Z`,
+        startIso: isEvaluatorAdmin ? zonedDateTimeToIso(newDate, newStart, timezone) : `${newDate}T${newStart}:00.000Z`,
+        endIso: isEvaluatorAdmin ? zonedDateTimeToIso(newDate, newEnd, timezone) : `${newDate}T${newEnd}:00.000Z`,
         timezone,
         meetingPlatform: newPlatform,
       });
@@ -1852,7 +1866,7 @@ export const SchedulingCalendarPage: React.FC = () => {
                       width: arg.isToday ? 26 : 'auto',
                       height: arg.isToday ? 26 : 'auto',
                       borderRadius: arg.isToday ? '50%' : 0,
-                      backgroundColor: arg.isToday ? 'var(--color-primary)' : 'transparent',
+                      backgroundColor: arg.isToday ? 'var(--dk-solid, var(--color-primary))' : 'transparent',
                       color: arg.isToday ? '#fff' : 'var(--color-text-primary)',
                       fontSize: '0.78rem',
                       fontWeight: arg.isToday ? 700 : 600,
@@ -2232,8 +2246,8 @@ export const SchedulingCalendarPage: React.FC = () => {
                       <TextField select label="Platform" size="small" value={newPlatform} onChange={(e) => setNewPlatform(e.target.value as MeetingPlatformType)}>
                         {meetingApps.map(name => <MenuItem key={name} value={name}>{name}</MenuItem>)}
                       </TextField>
-                      <TextField label="Start (UTC)" type="time" size="small" value={newStart} onChange={(e) => setNewStart(e.target.value)} />
-                      <TextField label="End (UTC)" type="time" size="small" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} />
+                      <TextField label={`Start (${isEvaluatorAdmin ? rescheduleTimezoneLabel : 'UTC'})`} type="time" size="small" value={newStart} onChange={(e) => setNewStart(e.target.value)} />
+                      <TextField label={`End (${isEvaluatorAdmin ? rescheduleTimezoneLabel : 'UTC'})`} type="time" size="small" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} />
                     </Box>
                   </>
                 )}

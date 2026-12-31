@@ -85,6 +85,28 @@ export type EvaluatorDayEditTarget = {
 };
 interface SlotRow { start: number; end: number; key: string }
 interface ShiftDay { start: string; end: string; timezone: string; enabled: boolean; breaks: Array<{ name: string; start: string; end: string }> }
+type RowTimeOverrides = Record<string, { start: number; end: number }>;
+
+const TE_ADMIN_ROW_TIME_OVERRIDES_KEY = 'sylvaeval.te-admin.availability-row-times.v1';
+
+function loadRowTimeOverrides(): RowTimeOverrides {
+  if (typeof window === 'undefined') return {};
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(TE_ADMIN_ROW_TIME_OVERRIDES_KEY) || '{}');
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+    return Object.fromEntries(
+      Object.entries(stored).filter(([, value]) => {
+        if (!value || typeof value !== 'object') return false;
+        const row = value as { start?: unknown; end?: unknown };
+        return typeof row.start === 'number' && Number.isInteger(row.start)
+          && typeof row.end === 'number' && Number.isInteger(row.end)
+          && Number(row.start) >= 0 && Number(row.end) <= 1440 && Number(row.end) > Number(row.start);
+      })
+    ) as RowTimeOverrides;
+  } catch {
+    return {};
+  }
+}
 
 const DAY_NAMES: ShiftDayName[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -200,14 +222,14 @@ function makeSlots(shift: ShiftDay, intervalMins = 60): SlotRow[] {
 }
 
 const POLISHED_PILL: Partial<Record<AvailabilityState, { bg: string; color: string; ring: string; shadow?: string }>> = {
-  Available: { bg: 'linear-gradient(180deg, #F7FDF9 0%, #E6F8ED 100%)', color: '#128A42', ring: 'rgba(18, 138, 66, 0.16)', shadow: '0 8px 16px rgba(18, 138, 66, 0.08)' },
-  Busy: { bg: 'linear-gradient(180deg, #FFF8F8 0%, #FDECEC 100%)', color: '#E11D48', ring: 'rgba(225, 29, 72, 0.16)', shadow: '0 8px 16px rgba(225, 29, 72, 0.06)' },
-  Leave: { bg: 'linear-gradient(180deg, #F9F6FF 0%, #EFE7FF 100%)', color: '#6D28D9', ring: 'rgba(109, 40, 217, 0.16)', shadow: '0 8px 16px rgba(109, 40, 217, 0.08)' },
-  Past: { bg: 'linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%)', color: '#8B97A8', ring: 'rgba(148, 163, 184, 0.32)' },
-  Completed: { bg: 'linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%)', color: '#8B97A8', ring: 'rgba(148, 163, 184, 0.32)' },
-  'Not Applicable': { bg: '#F8FAFC', color: '#94A3B8', ring: 'rgba(148, 163, 184, 0.2)' },
-  Break: { bg: 'linear-gradient(180deg, #FFFBF3 0%, #FEF3D7 100%)', color: '#B45309', ring: 'rgba(180, 83, 9, 0.16)' },
-  Blocked: { bg: 'linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%)', color: '#64748B', ring: 'rgba(148, 163, 184, 0.28)' },
+  Available: { bg: 'var(--dk-green-bg, linear-gradient(180deg, #F7FDF9 0%, #E6F8ED 100%))', color: 'var(--dk-green, #128A42)', ring: 'var(--dk-green-ring, rgba(18, 138, 66, 0.16))', shadow: '0 8px 16px rgba(18, 138, 66, 0.08)' },
+  Busy: { bg: 'var(--dk-red-bg, linear-gradient(180deg, #FFF8F8 0%, #FDECEC 100%))', color: 'var(--dk-red, #E11D48)', ring: 'var(--dk-red-ring, rgba(225, 29, 72, 0.16))', shadow: '0 8px 16px rgba(225, 29, 72, 0.06)' },
+  Leave: { bg: 'var(--dk-violet-bg, linear-gradient(180deg, #F9F6FF 0%, #EFE7FF 100%))', color: 'var(--dk-violet, #6D28D9)', ring: 'var(--dk-violet-ring, rgba(109, 40, 217, 0.16))', shadow: '0 8px 16px rgba(109, 40, 217, 0.08)' },
+  Past: { bg: 'var(--dk-subtle, linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%))', color: 'var(--dk-muted, #8B97A8)', ring: 'var(--dk-border, rgba(148, 163, 184, 0.32))' },
+  Completed: { bg: 'var(--dk-subtle, linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%))', color: 'var(--dk-muted, #8B97A8)', ring: 'var(--dk-border, rgba(148, 163, 184, 0.32))' },
+  'Not Applicable': { bg: 'var(--dk-subtle, #F8FAFC)', color: 'var(--dk-muted, #94A3B8)', ring: 'var(--dk-border, rgba(148, 163, 184, 0.2))' },
+  Break: { bg: 'var(--dk-amber-bg, linear-gradient(180deg, #FFFBF3 0%, #FEF3D7 100%))', color: 'var(--dk-amber, #B45309)', ring: 'var(--dk-amber-ring, rgba(180, 83, 9, 0.16))' },
+  Blocked: { bg: 'var(--dk-subtle, linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%))', color: 'var(--dk-text-2, #64748B)', ring: 'var(--dk-border, rgba(148, 163, 184, 0.28))' },
 };
 
 const polishedTooltipSlot = {
@@ -262,7 +284,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
   const [view, setView] = useState<ViewMode>('day');
   const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()));
   const [displayMonth, setDisplayMonth] = useState(() => new Date());
-  const [rowTimeOverrides, setRowTimeOverrides] = useState<Record<string, { start: number; end: number }>>({});
+  const [rowTimeOverrides, setRowTimeOverrides] = useState<RowTimeOverrides>(loadRowTimeOverrides);
   const [timeEditor, setTimeEditor] = useState<{
     anchorEl: HTMLElement;
     overrideKey: string;
@@ -559,7 +581,14 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
       setTimeEditError('End time must be after start time.');
       return;
     }
-    setRowTimeOverrides((current) => ({ ...current, [timeEditor.overrideKey]: { start, end } }));
+    const next = { ...rowTimeOverrides, [timeEditor.overrideKey]: { start, end } };
+    try {
+      window.localStorage.setItem(TE_ADMIN_ROW_TIME_OVERRIDES_KEY, JSON.stringify(next));
+    } catch {
+      setTimeEditError('Unable to save this time in browser storage.');
+      return;
+    }
+    setRowTimeOverrides(next);
     setTimeEditor(null);
     setTimeEditError('');
   };
@@ -570,13 +599,13 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
       <TableContainer key={key} sx={{ border: polished ? 'none' : '1px solid var(--color-border)', borderRadius: polished ? 0 : '8px', overflow: polished ? 'visible' : 'auto' }}>
         <Table stickyHeader={polished} size="small" sx={{ minWidth: Math.max(600, 220 + evaluatorsWithShifts.length * (polished ? 168 : 150)), borderCollapse: polished ? 'separate' : undefined, borderSpacing: polished ? '0 6px' : undefined }}>
           <TableHead>
-            <TableRow sx={{ backgroundColor: polished ? '#fff' : 'var(--color-bg-subtle)' }}>
-              <TableCell sx={{ fontWeight: 700, position: 'sticky', left: 0, top: polished ? 0 : undefined, backgroundColor: polished ? '#fff' : 'var(--color-bg-subtle)', zIndex: polished ? 4 : 2, minWidth: enableSlotStatusEdit ? 188 : 150, color: polished ? '#64748B' : undefined, borderBottom: polished ? '1px solid #EEF2F6' : undefined, fontSize: polished ? '0.75rem' : undefined, letterSpacing: polished ? '0.01em' : undefined, boxShadow: polished ? '0 1px 0 #EEF2F6' : undefined }}>Local time</TableCell>
+            <TableRow sx={{ backgroundColor: polished ? 'var(--dk-surface, #fff)' : 'var(--color-bg-subtle)' }}>
+              <TableCell sx={{ fontWeight: 700, position: 'sticky', left: 0, top: polished ? 0 : undefined, backgroundColor: polished ? 'var(--dk-surface, #fff)' : 'var(--color-bg-subtle)', zIndex: polished ? 4 : 2, minWidth: enableSlotStatusEdit ? 188 : 150, color: polished ? 'var(--dk-text-2, #64748B)' : undefined, borderBottom: polished ? '1px solid var(--dk-border, #EEF2F6)' : undefined, fontSize: polished ? '0.75rem' : undefined, letterSpacing: polished ? '0.01em' : undefined, boxShadow: polished ? '0 1px 0 var(--dk-border, #EEF2F6)' : undefined }}>Local time</TableCell>
               {evaluatorsWithShifts.map((evaluator, index) => {
                 const shift = getShiftDay(evaluator, shifts, DAY_NAMES[dateAtNoon(key).getDay()], preferProfileSchedule);
                 const zone = shift.timezone;
                 const assignedShift = shifts.find((item) => item.id === evaluator.shiftId || item.id === evaluator.workingShift || item.name === evaluator.shiftName || item.name === evaluator.workingShift);
-                return <TableCell key={evaluator.id} align="center" sx={{ minWidth: polished ? 156 : 150, fontWeight: 700, whiteSpace: 'nowrap', position: polished ? 'sticky' : undefined, top: polished ? 0 : undefined, zIndex: polished ? 3 : undefined, backgroundColor: polished ? '#fff' : undefined, borderBottom: polished ? '1px solid #EEF2F6' : undefined, color: polished ? '#1E293B' : undefined, py: polished ? 0.75 : undefined, boxShadow: polished ? '0 1px 0 #EEF2F6' : undefined }}>
+                return <TableCell key={evaluator.id} align="center" sx={{ minWidth: polished ? 156 : 150, fontWeight: 700, whiteSpace: 'nowrap', position: polished ? 'sticky' : undefined, top: polished ? 0 : undefined, zIndex: polished ? 3 : undefined, backgroundColor: polished ? 'var(--dk-surface, #fff)' : undefined, borderBottom: polished ? '1px solid var(--dk-border, #EEF2F6)' : undefined, color: polished ? 'var(--dk-text, #1E293B)' : undefined, py: polished ? 0.75 : undefined, boxShadow: polished ? '0 1px 0 var(--dk-border, #EEF2F6)' : undefined }}>
                   <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0.6 }}>
                     {polished && !hideEvaluatorNames && (
                       <Box sx={{ width: 22, height: 22, borderRadius: '50%', display: 'grid', placeItems: 'center', backgroundColor: tokens.primarySoftBg, color: tokens.primary, flex: '0 0 auto', boxShadow: `inset 0 0 0 1px ${tokens.primarySoftBorder}` }}>
@@ -628,8 +657,8 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
               const rangeLabel = formatSlotRange(displaySlot.start, displaySlot.end);
               const shownRange = polished ? rangeLabel.replace(/\b(AM|PM)\b/g, (part) => part.toLowerCase()) : rangeLabel;
               return (
-              <TableRow key={slot.key} hover={!polished} sx={polished ? { '& td': { borderBottom: 'none', transition: 'background-color 160ms ease' }, '&:hover td': { backgroundColor: '#F8FAFC' } } : undefined}>
-                <TableCell sx={{ fontWeight: 650, whiteSpace: 'nowrap', position: 'sticky', left: 0, backgroundColor: polished ? '#fff' : 'var(--color-bg-card)', zIndex: 1, color: polished ? '#334155' : undefined, fontSize: polished ? '0.82rem' : undefined, letterSpacing: polished ? '-0.01em' : undefined, 'tr:hover &': polished ? { backgroundColor: '#F8FAFC' } : undefined }}>
+              <TableRow key={slot.key} hover={!polished} sx={polished ? { '& td': { borderBottom: 'none', transition: 'background-color 160ms ease' }, '&:hover td': { backgroundColor: 'var(--dk-subtle, #F8FAFC)' } } : undefined}>
+                <TableCell sx={{ fontWeight: 650, whiteSpace: 'nowrap', position: 'sticky', left: 0, backgroundColor: polished ? 'var(--dk-surface, #fff)' : 'var(--color-bg-card)', zIndex: 1, color: polished ? 'var(--dk-text, #334155)' : undefined, fontSize: polished ? '0.82rem' : undefined, letterSpacing: polished ? '-0.01em' : undefined, 'tr:hover &': polished ? { backgroundColor: 'var(--dk-subtle, #F8FAFC)' } : undefined }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5 }}>
                     <span>{shownRange}</span>
                     {enableSlotStatusEdit && (
@@ -679,7 +708,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                         };
                   const slotForSelection = alignedSlot || (enableSlotStatusEdit ? displaySlot : undefined);
                   const style = STATUS_STYLE[result.state];
-                  const pill = polished ? (POLISHED_PILL[result.state] || { bg: '#F8FAFC', color: '#64748B', ring: 'rgba(148, 163, 184, 0.2)' }) : null;
+                  const pill = polished ? (POLISHED_PILL[result.state] || { bg: 'var(--dk-subtle, #F8FAFC)', color: 'var(--dk-text-2, #64748B)', ring: 'rgba(148, 163, 184, 0.2)' }) : null;
                   const selection: AvailabilityGridSelection | null = slotForSelection
                     ? {
                         evaluatorId: evaluator.id,
@@ -785,7 +814,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
 
   return (
     <Box sx={polished ? { flex: 1, minHeight: 0, width: '100%', display: 'flex' } : undefined}>
-      <Paper elevation={0} sx={{ p: polished ? 1.25 : 2, border: polished ? '1px solid #E6EDF5' : '1px solid var(--color-border)', borderRadius: polished ? '14px' : '10px', boxShadow: polished ? '0 8px 24px rgba(15, 23, 42, 0.04)' : undefined, backgroundColor: polished ? '#fff' : undefined, ...(polished ? { flex: 1, minHeight: 0, width: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' } : {}) }}>
+      <Paper elevation={0} sx={{ p: polished ? 1.25 : 2, border: polished ? '1px solid var(--dk-border, #E6EDF5)' : '1px solid var(--color-border)', borderRadius: polished ? '14px' : '10px', boxShadow: polished ? '0 8px 24px rgba(15, 23, 42, 0.04)' : undefined, backgroundColor: polished ? 'var(--dk-surface, #fff)' : undefined, ...(polished ? { flex: 1, minHeight: 0, width: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' } : {}) }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: polished ? 1 : 1.5, flexShrink: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -803,7 +832,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                   ['Busy', '#EF4444'],
                   ['Leave', '#8B5CF6'],
                 ] as const).map(([status, color]) => (
-                  <Box key={status} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.55, color: '#475569', fontSize: '0.75rem', fontWeight: 600 }}>
+                  <Box key={status} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.55, color: 'var(--dk-text-2, #475569)', fontSize: '0.75rem', fontWeight: 600 }}>
                     <Box sx={{ width: 7, height: 7, borderRadius: '50%', backgroundColor: color }} />
                     {status}
                   </Box>
@@ -813,22 +842,22 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexWrap: 'wrap' }}>
             {toolbarExtras}
-            <Button aria-label={view === 'week' ? 'Previous week' : view === 'month' ? 'Previous month' : 'Previous day'} size="small" variant="outlined" onClick={() => navigateDate(-1)} sx={polished ? { minWidth: 30, width: 30, height: 30, borderRadius: '8px', borderColor: '#E2E8F0', color: '#475569' } : undefined}><ArrowBackIosNewIcon sx={{ fontSize: 12 }} /></Button>
+            <Button aria-label={view === 'week' ? 'Previous week' : view === 'month' ? 'Previous month' : 'Previous day'} size="small" variant="outlined" onClick={() => navigateDate(-1)} sx={polished ? { minWidth: 30, width: 30, height: 30, borderRadius: '8px', borderColor: 'var(--dk-border, #E2E8F0)', color: 'var(--dk-text-2, #475569)' } : undefined}><ArrowBackIosNewIcon sx={{ fontSize: 12 }} /></Button>
             <Button
               size="small"
               variant="outlined"
               onClick={dayOffsetLabel === 'Yesterday' || dayOffsetLabel === 'Tomorrow' ? undefined : goToday}
-              sx={polished ? { borderRadius: '8px', textTransform: 'none', fontWeight: 700, borderColor: '#E2E8F0', color: '#0F172A', px: 1.25, height: 30, minWidth: 0 } : undefined}
+              sx={polished ? { borderRadius: '8px', textTransform: 'none', fontWeight: 700, borderColor: 'var(--dk-border, #E2E8F0)', color: 'var(--dk-text, #0F172A)', px: 1.25, height: 30, minWidth: 0 } : undefined}
             >
               {dayOffsetLabel || 'Today'}
             </Button>
-            <Button aria-label={view === 'week' ? 'Next week' : view === 'month' ? 'Next month' : 'Next day'} size="small" variant="outlined" onClick={() => navigateDate(1)} sx={polished ? { minWidth: 30, width: 30, height: 30, borderRadius: '8px', borderColor: '#E2E8F0', color: '#475569' } : undefined}><ArrowForwardIosIcon sx={{ fontSize: 12 }} /></Button>
+            <Button aria-label={view === 'week' ? 'Next week' : view === 'month' ? 'Next month' : 'Next day'} size="small" variant="outlined" onClick={() => navigateDate(1)} sx={polished ? { minWidth: 30, width: 30, height: 30, borderRadius: '8px', borderColor: 'var(--dk-border, #E2E8F0)', color: 'var(--dk-text-2, #475569)' } : undefined}><ArrowForwardIosIcon sx={{ fontSize: 12 }} /></Button>
             <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: polished ? 0.25 : 0 }}>
-              {polished && <CalendarTodayOutlinedIcon sx={{ fontSize: 15, color: '#64748B' }} />}
+              {polished && <CalendarTodayOutlinedIcon sx={{ fontSize: 15, color: 'var(--dk-text-2, #64748B)' }} />}
               <Typography variant="subtitle1" sx={{ fontWeight: 700, textAlign: 'center', fontSize: polished ? '0.84rem' : undefined, whiteSpace: 'nowrap' }}>{heading}</Typography>
             </Box>
             {polished ? (
-              <Box sx={{ display: 'inline-flex', p: '3px', borderRadius: '9px', backgroundColor: '#F1F5F9' }}>
+              <Box sx={{ display: 'inline-flex', p: '3px', borderRadius: '9px', backgroundColor: 'var(--dk-subtle, #F1F5F9)' }}>
                 {(['day', 'week', 'month'] as ViewMode[]).map((mode) => (
                   <Button
                     key={mode}
@@ -842,10 +871,10 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
                       borderRadius: '7px',
                       fontWeight: 700,
                       fontSize: '0.75rem',
-                      color: view === mode ? '#fff' : '#64748B',
-                      backgroundColor: view === mode ? tokens.primary : 'transparent',
+                      color: view === mode ? '#fff' : 'var(--dk-text-2, #64748B)',
+                      backgroundColor: view === mode ? `var(--dk-solid, ${tokens.primary})` : 'transparent',
                       boxShadow: 'none',
-                      '&:hover': { backgroundColor: view === mode ? tokens.primaryDark : 'rgba(255,255,255,0.7)' },
+                      '&:hover': { backgroundColor: view === mode ? tokens.primaryDark : 'var(--dk-hover, rgba(255,255,255,0.7))' },
                     }}
                   >
                     {mode}
@@ -895,7 +924,7 @@ export const RecruiterAvailabilityGrid: React.FC<Props> = ({
             })}
           </Box>
         ) : (
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: polished ? 1 : 2, flex: polished ? 1 : undefined, minHeight: polished ? 0 : undefined, overflow: polished ? 'auto' : undefined, ...(polished ? { '&::-webkit-scrollbar': { width: 8, height: 8 }, '&::-webkit-scrollbar-thumb': { backgroundColor: '#D5DEE9', borderRadius: 99 }, '&::-webkit-scrollbar-track': { backgroundColor: '#F4F7FB', borderRadius: 99 } } : {}) }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: polished ? 1 : 2, flex: polished ? 1 : undefined, minHeight: polished ? 0 : undefined, overflow: polished ? 'auto' : undefined, ...(polished ? { '&::-webkit-scrollbar': { width: 8, height: 8 }, '&::-webkit-scrollbar-thumb': { backgroundColor: 'var(--dk-thumb, #D5DEE9)', borderRadius: 99 }, '&::-webkit-scrollbar-track': { backgroundColor: 'var(--dk-subtle, #F4F7FB)', borderRadius: 99 } } : {}) }}>
             {displayedDates.length === 0 ? <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>No dates in the selected range.</Typography> : displayedDates.map((key) => (
               <Box key={key}>
                 {view === 'week' && <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>{new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(dateAtNoon(key))}</Typography>}

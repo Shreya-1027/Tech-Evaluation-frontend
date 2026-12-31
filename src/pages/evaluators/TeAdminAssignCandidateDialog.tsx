@@ -90,16 +90,16 @@ const AVATAR_TONES = [
 const softFieldSx = {
   '& .MuiOutlinedInput-root': {
     borderRadius: '12px',
-    bgcolor: '#F8FAFC',
-    '& fieldset': { borderColor: '#E6EDF5' },
-    '&:hover fieldset': { borderColor: '#C9D6E8' },
+    bgcolor: 'var(--dk-subtle, #F8FAFC)',
+    '& fieldset': { borderColor: 'var(--dk-border, #E6EDF5)' },
+    '&:hover fieldset': { borderColor: 'var(--dk-border-strong, #C9D6E8)' },
     '&.Mui-focused': {
-      bgcolor: '#fff',
+      bgcolor: 'var(--dk-surface, #fff)',
       boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.12)',
-      '& fieldset': { borderColor: '#4068F0', borderWidth: '1.5px' },
+      '& fieldset': { borderColor: 'var(--dk-accent, #4068F0)', borderWidth: '1.5px' },
     },
   },
-  '& .MuiInputLabel-root.Mui-focused': { color: '#4068F0' },
+  '& .MuiInputLabel-root.Mui-focused': { color: 'var(--dk-accent, #4068F0)' },
 };
 
 const listScrollSx = {
@@ -110,7 +110,7 @@ const listScrollSx = {
   gap: 0.85,
   pr: 0.25,
   '&::-webkit-scrollbar': { width: 8 },
-  '&::-webkit-scrollbar-thumb': { background: '#D5DEE9', borderRadius: 99 },
+  '&::-webkit-scrollbar-thumb': { background: 'var(--dk-thumb, #D5DEE9)', borderRadius: 99 },
   '&::-webkit-scrollbar-track': { background: 'transparent' },
 };
 
@@ -134,6 +134,8 @@ interface TeAdminAssignCandidateDialogProps {
   lockedEvaluatorId?: string | null;
   lockedEvaluatorName?: string | null;
   lockedTimezone?: string | null;
+  /** Optional first bookable slot inside the period the dialog was opened from. */
+  initialSlot?: string | null;
   onClose: () => void;
   onAssigned: () => Promise<void> | void;
 }
@@ -144,6 +146,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
   lockedEvaluatorId = null,
   lockedEvaluatorName = null,
   lockedTimezone = null,
+  initialSlot = null,
   onClose,
   onAssigned,
 }) => {
@@ -304,9 +307,13 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
       setSelectedEvaluatorId(lockedEvaluatorId);
       setTimezone(lockedTimezone || DEFAULT_TZ);
       setSchedDate(tomorrowLocalDate(lockedTimezone || DEFAULT_TZ));
+      if (initialSlot) {
+        setSchedDate(getLocalDateKey(initialSlot, lockedTimezone || DEFAULT_TZ));
+        setSchedStartTime(clockFromIso(initialSlot, lockedTimezone || DEFAULT_TZ));
+      }
     }
     void reloadBase();
-  }, [open, reloadBase, lockedEvaluatorId, lockedTimezone]);
+  }, [open, reloadBase, lockedEvaluatorId, lockedTimezone, initialSlot]);
 
   useTeAdminAccountSync(() => {
     void reloadBase();
@@ -512,9 +519,9 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
         paper: {
           sx: {
             borderRadius: '22px',
-            border: '1px solid #E3ECF8',
+            border: '1px solid var(--dk-border, #E3ECF8)',
             boxShadow: '0 10px 30px rgba(37, 99, 235, 0.06)',
-            background: '#fff',
+            background: 'var(--dk-surface, #fff)',
             overflow: 'hidden',
           },
         },
@@ -540,14 +547,14 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
               display: 'grid',
               placeItems: 'center',
               flexShrink: 0,
-              color: '#4068F0',
-              backgroundColor: '#E7F0FF',
+              color: 'var(--dk-accent, #4068F0)',
+              backgroundColor: 'var(--dk-selected, #E7F0FF)',
               boxShadow: 'inset 0 0 0 1px rgba(37, 99, 235, 0.08)',
             }}
           >
             <PersonAddAlt1OutlinedIcon />
           </Box>
-          <Typography sx={{ fontWeight: 800, fontSize: '1.55rem', letterSpacing: '-0.03em', lineHeight: 1.2, color: '#0F172A' }}>
+          <Typography sx={{ fontWeight: 800, fontSize: '1.55rem', letterSpacing: '-0.03em', lineHeight: 1.2, color: 'var(--dk-text, #0F172A)' }}>
             {isLockedMode ? 'Assign Candidate' : 'Assign from Availability'}
           </Typography>
         </Box>
@@ -559,10 +566,10 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
           sx={{
             width: 32,
             height: 32,
-            color: '#64748B',
-            bgcolor: '#F4F7FB',
-            border: '1px solid #E6EDF5',
-            '&:hover': { bgcolor: '#E8EEF6' },
+            color: 'var(--dk-text-2, #64748B)',
+            bgcolor: 'var(--dk-subtle, #F4F7FB)',
+            border: '1px solid var(--dk-border, #E6EDF5)',
+            '&:hover': { bgcolor: 'var(--dk-subtle, #E8EEF6)' },
           }}
         >
           <CloseOutlinedIcon sx={{ fontSize: 16 }} />
@@ -575,8 +582,8 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
             sx={{
               p: 1.5,
               borderRadius: '16px',
-              border: '1px solid #E8EEF5',
-              bgcolor: '#F8FAFC',
+              border: '1px solid var(--dk-border, #E8EEF5)',
+              bgcolor: 'var(--dk-subtle, #F8FAFC)',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
@@ -584,11 +591,11 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
             }}
           >
             <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', letterSpacing: '-0.01em', color: '#0F172A' }}>
+              <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', letterSpacing: '-0.01em', color: 'var(--dk-text, #0F172A)' }}>
                 {lockedEvaluatorName || lockedEvaluator?.name || 'Selected evaluator'}
                 {isSelf ? ' (You)' : ''}
               </Typography>
-              <Typography sx={{ display: 'block', mt: 0.25, fontSize: '0.82rem', fontWeight: 600, color: '#475569' }}>
+              <Typography sx={{ display: 'block', mt: 0.25, fontSize: '0.82rem', fontWeight: 600, color: 'var(--dk-text-2, #475569)' }}>
                 {lockedEvaluator?.employeeId || '—'}
                 {lockedEvaluator?.department ? ` · ${lockedEvaluator.department}` : ''}
                 {lockedEvaluator ? ` · Load ${lockedEvaluator.currentLoad}/${lockedEvaluator.maxInterviewsPerDay}` : ''}
@@ -599,7 +606,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
         )}
         <Box>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1.1 }}>
-            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8' }}>
+            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--dk-muted, #94A3B8)' }}>
               Pending candidates
             </Typography>
             {!loadingCandidates && (
@@ -608,8 +615,8 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                   px: 1,
                   py: 0.3,
                   borderRadius: 999,
-                  bgcolor: '#F1F5F9',
-                  color: '#475569',
+                  bgcolor: 'var(--dk-subtle, #F1F5F9)',
+                  color: 'var(--dk-text-2, #475569)',
                   fontSize: '0.7rem',
                   fontWeight: 700,
                 }}
@@ -651,20 +658,20 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                   '& .MuiOutlinedInput-root': {
                     height: 42,
                     borderRadius: '12px',
-                    bgcolor: '#F8FAFC',
-                    '& fieldset': { borderColor: '#E6EDF5' },
-                    '&:hover fieldset': { borderColor: '#C9D6E8' },
+                    bgcolor: 'var(--dk-subtle, #F8FAFC)',
+                    '& fieldset': { borderColor: 'var(--dk-border, #E6EDF5)' },
+                    '&:hover fieldset': { borderColor: 'var(--dk-border-strong, #C9D6E8)' },
                     '&.Mui-focused': {
-                      bgcolor: '#fff',
+                      bgcolor: 'var(--dk-surface, #fff)',
                       boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.12)',
-                      '& fieldset': { borderColor: '#4068F0', borderWidth: '1.5px' },
+                      '& fieldset': { borderColor: 'var(--dk-accent, #4068F0)', borderWidth: '1.5px' },
                     },
                   },
                 }}
               />
               <Box sx={listScrollSx}>
                 {filteredCandidates.length === 0 ? (
-                  <Box sx={{ px: 1.75, py: 2.5, textAlign: 'center', borderRadius: '14px', border: '1px dashed #E2E8F0', bgcolor: '#F8FAFC' }}>
+                  <Box sx={{ px: 1.75, py: 2.5, textAlign: 'center', borderRadius: '14px', border: '1px dashed var(--dk-border, #E2E8F0)', bgcolor: 'var(--dk-subtle, #F8FAFC)' }}>
                     <Typography variant="body2" color="text.secondary">
                       No candidates match “{candidateQuery.trim()}”.
                     </Typography>
@@ -691,12 +698,12 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                           px: 1.25,
                           py: 1.05,
                           borderRadius: '14px',
-                          border: selected ? '1.5px solid #4068F0' : '1px solid #E8EEF5',
-                          bgcolor: selected ? '#F5F9FF' : '#fff',
+                          border: selected ? '1.5px solid var(--dk-accent, #4068F0)' : '1px solid var(--dk-border, #E8EEF5)',
+                          bgcolor: selected ? 'var(--dk-selected, #F5F9FF)' : 'var(--dk-surface, #fff)',
                           boxShadow: selected ? '0 8px 18px rgba(37, 99, 235, 0.1)' : '0 1px 2px rgba(15, 23, 42, 0.04)',
                           transition: 'border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease',
                           '&:hover': {
-                            borderColor: selected ? '#4068F0' : '#C9D6E8',
+                            borderColor: selected ? 'var(--dk-accent, #4068F0)' : 'var(--dk-border-strong, #C9D6E8)',
                             boxShadow: '0 8px 18px rgba(15, 23, 42, 0.06)',
                           },
                         }}
@@ -721,7 +728,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                             {initials(candidate.name)}
                           </Box>
                           <Box sx={{ minWidth: 0, flex: 1 }}>
-                            <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', letterSpacing: '-0.01em', lineHeight: 1.25, color: '#0F172A' }}>
+                            <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', letterSpacing: '-0.01em', lineHeight: 1.25, color: 'var(--dk-text, #0F172A)' }}>
                               {candidate.name}
                             </Typography>
                             <Typography
@@ -730,7 +737,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                                 mt: 0.2,
                                 fontSize: '0.82rem',
                                 fontWeight: 600,
-                                color: '#475569',
+                                color: 'var(--dk-text-2, #475569)',
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap',
@@ -750,7 +757,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                                   display: 'grid',
                                   placeItems: 'center',
                                   color: '#fff',
-                                  bgcolor: '#4068F0',
+                                  bgcolor: 'var(--dk-solid, #4068F0)',
                                 }}
                               >
                                 <CheckRoundedIcon sx={{ fontSize: 14 }} />
@@ -773,11 +780,11 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
               sx={{
                 p: 1.5,
                 borderRadius: '16px',
-                bgcolor: '#F8FAFC',
-                border: '1px solid #E8EEF5',
+                bgcolor: 'var(--dk-subtle, #F8FAFC)',
+                border: '1px solid var(--dk-border, #E8EEF5)',
               }}
             >
-            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8', mb: 1.15 }}>
+            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--dk-muted, #94A3B8)', mb: 1.15 }}>
               Schedule
             </Typography>
             <Box
@@ -875,16 +882,16 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                         height: 24,
                         fontWeight: 700,
                         fontSize: '0.7rem',
-                        bgcolor: selectedRecommendation.isEligible ? '#F5F9FF' : '#FFFBEB',
-                        border: '1px solid #E6EDF5',
-                        color: '#0F172A',
+                        bgcolor: selectedRecommendation.isEligible ? 'var(--dk-selected, #F5F9FF)' : 'var(--dk-warning-bg, #FFFBEB)',
+                        border: '1px solid var(--dk-border, #E6EDF5)',
+                        color: 'var(--dk-text, #0F172A)',
                       }}
                     />
                     <Chip
                       size="small"
                       icon={<WorkOutlineOutlinedIcon sx={{ fontSize: '13px !important' }} />}
                       label={`Skills ${Math.round(selectedRecommendation.skillMatchScore)}`}
-                      sx={{ height: 24, fontWeight: 600, fontSize: '0.68rem', bgcolor: '#fff', border: '1px solid #E6EDF5' }}
+                      sx={{ height: 24, fontWeight: 600, fontSize: '0.68rem', bgcolor: 'var(--dk-surface, #fff)', border: '1px solid var(--dk-border, #E6EDF5)' }}
                     />
                     {selectedRecommendation.nextAvailableSlot && (
                       <Chip
@@ -892,7 +899,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                         icon={<AccessTimeOutlinedIcon sx={{ fontSize: '13px !important' }} />}
                         label="Use next slot"
                         onClick={() => applyNextAvailableSlot(selectedRecommendation)}
-                        sx={{ height: 24, fontWeight: 700, fontSize: '0.68rem', bgcolor: '#fff', border: '1px solid #E6EDF5', cursor: 'pointer' }}
+                        sx={{ height: 24, fontWeight: 700, fontSize: '0.68rem', bgcolor: 'var(--dk-surface, #fff)', border: '1px solid var(--dk-border, #E6EDF5)', cursor: 'pointer' }}
                       />
                     )}
                     {!selectedRecommendation.isEligible && (
@@ -906,10 +913,10 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
             ) : (
               <Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1.1 }}>
-                  <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94A3B8' }}>
+                  <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--dk-muted, #94A3B8)' }}>
                     Eligible evaluators
                   </Typography>
-                  <Typography sx={{ fontSize: '0.82rem', fontWeight: 600, color: '#475569' }}>
+                  <Typography sx={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--dk-text-2, #475569)' }}>
                     Skills · availability · load
                   </Typography>
                 </Box>
@@ -934,13 +941,13 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                     '& .MuiOutlinedInput-root': {
                       height: 42,
                       borderRadius: '12px',
-                      bgcolor: '#F8FAFC',
-                      '& fieldset': { borderColor: '#E6EDF5' },
-                      '&:hover fieldset': { borderColor: '#C9D6E8' },
+                      bgcolor: 'var(--dk-subtle, #F8FAFC)',
+                      '& fieldset': { borderColor: 'var(--dk-border, #E6EDF5)' },
+                      '&:hover fieldset': { borderColor: 'var(--dk-border-strong, #C9D6E8)' },
                       '&.Mui-focused': {
-                        bgcolor: '#fff',
+                        bgcolor: 'var(--dk-surface, #fff)',
                         boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.12)',
-                        '& fieldset': { borderColor: '#4068F0', borderWidth: '1.5px' },
+                        '& fieldset': { borderColor: 'var(--dk-accent, #4068F0)', borderWidth: '1.5px' },
                       },
                     },
                   }}
@@ -953,7 +960,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                 )}
                 <Box sx={{ ...listScrollSx, maxHeight: 240 }}>
                   {!matchLoading && filteredRecommendations.length === 0 ? (
-                    <Box sx={{ px: 1.75, py: 2.5, textAlign: 'center', borderRadius: '14px', border: '1px dashed #E2E8F0', bgcolor: '#F8FAFC' }}>
+                    <Box sx={{ px: 1.75, py: 2.5, textAlign: 'center', borderRadius: '14px', border: '1px dashed var(--dk-border, #E2E8F0)', bgcolor: 'var(--dk-subtle, #F8FAFC)' }}>
                       <Typography variant="body2" color="text.secondary">
                         No evaluators match this candidate for the selected window.
                       </Typography>
@@ -979,12 +986,12 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                             px: 1.25,
                             py: 1.1,
                             borderRadius: '14px',
-                            border: selected ? '1.5px solid #4068F0' : '1px solid #E8EEF5',
-                            bgcolor: selected ? '#F5F9FF' : '#fff',
+                            border: selected ? '1.5px solid var(--dk-accent, #4068F0)' : '1px solid var(--dk-border, #E8EEF5)',
+                            bgcolor: selected ? 'var(--dk-selected, #F5F9FF)' : 'var(--dk-surface, #fff)',
                             boxShadow: selected ? '0 8px 18px rgba(37, 99, 235, 0.1)' : '0 1px 2px rgba(15, 23, 42, 0.04)',
                             opacity: rec.availabilityStatus === 'Unavailable' ? 0.78 : 1,
                             '&:hover': {
-                              borderColor: selected ? '#4068F0' : '#C9D6E8',
+                              borderColor: selected ? 'var(--dk-accent, #4068F0)' : 'var(--dk-border-strong, #C9D6E8)',
                               boxShadow: '0 8px 18px rgba(15, 23, 42, 0.06)',
                             },
                           }}
@@ -1014,14 +1021,14 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                                   fontSize: '0.875rem',
                                   letterSpacing: '-0.01em',
                                   lineHeight: 1.25,
-                                  color: '#0F172A',
+                                  color: 'var(--dk-text, #0F172A)',
                                   display: 'flex',
                                   alignItems: 'center',
                                   gap: 0.5,
                                 }}
                               >
                                 {rec.evaluatorName}{selfLabel ? ' (You)' : ''}
-                                {selected && <CheckRoundedIcon sx={{ fontSize: 16, color: '#4068F0' }} />}
+                                {selected && <CheckRoundedIcon sx={{ fontSize: 16, color: 'var(--dk-accent, #4068F0)' }} />}
                               </Typography>
                               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.2 }}>
                                 {rec.employeeId || '—'} · {rec.department || '—'}
@@ -1035,15 +1042,15 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                                     height: 22,
                                     fontWeight: 700,
                                     fontSize: '0.66rem',
-                                    bgcolor: rec.isEligible ? '#F5F9FF' : '#FFFBEB',
-                                    border: '1px solid #E6EDF5',
+                                    bgcolor: rec.isEligible ? 'var(--dk-selected, #F5F9FF)' : 'var(--dk-warning-bg, #FFFBEB)',
+                                    border: '1px solid var(--dk-border, #E6EDF5)',
                                   }}
                                 />
                                 <Chip
                                   size="small"
                                   icon={<WorkOutlineOutlinedIcon sx={{ fontSize: '13px !important' }} />}
                                   label={`Skills ${Math.round(rec.skillMatchScore)}`}
-                                  sx={{ height: 22, fontWeight: 600, fontSize: '0.64rem', bgcolor: '#fff', border: '1px solid #E6EDF5' }}
+                                  sx={{ height: 22, fontWeight: 600, fontSize: '0.64rem', bgcolor: 'var(--dk-surface, #fff)', border: '1px solid var(--dk-border, #E6EDF5)' }}
                                 />
                                 {rec.nextAvailableSlot && (
                                   <Chip
@@ -1058,8 +1065,8 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
                                       height: 22,
                                       fontWeight: 700,
                                       fontSize: '0.64rem',
-                                      bgcolor: '#fff',
-                                      border: '1px solid #E6EDF5',
+                                      bgcolor: 'var(--dk-surface, #fff)',
+                                      border: '1px solid var(--dk-border, #E6EDF5)',
                                       cursor: 'pointer',
                                     }}
                                   />
@@ -1087,12 +1094,12 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
               <Box
                 sx={{
                   borderRadius: '16px',
-                  border: '1px solid #DCE7F8',
-                  background: 'linear-gradient(180deg, #F8FBFF 0%, #EEF4FF 100%)',
+                  border: '1px solid var(--dk-border, #DCE7F8)',
+                  background: 'linear-gradient(180deg, var(--dk-selected, #F8FBFF) 0%, var(--dk-selected, #EEF4FF) 100%)',
                   p: 1.5,
                 }}
               >
-                <Typography sx={{ fontWeight: 800, fontSize: '0.92rem', color: '#0F172A' }}>
+                <Typography sx={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--dk-text, #0F172A)' }}>
                   {selectedRecommendation.evaluatorName}
                   {isSelf ? ' (You)' : ''}
                 </Typography>
@@ -1115,8 +1122,8 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
           px: 2.5,
           py: 1.75,
           gap: 1,
-          borderTop: '1px solid #EEF2F6',
-          bgcolor: '#FAFBFD',
+          borderTop: '1px solid var(--dk-border, #EEF2F6)',
+          bgcolor: 'var(--dk-subtle, #FAFBFD)',
         }}
       >
         <Button
@@ -1126,12 +1133,12 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
             height: 42,
             textTransform: 'none',
             fontWeight: 700,
-            color: '#475569',
+            color: 'var(--dk-text-2, #475569)',
             borderRadius: '12px',
-            border: '1px solid #E6EDF5',
-            backgroundColor: '#fff',
+            border: '1px solid var(--dk-border, #E6EDF5)',
+            backgroundColor: 'var(--dk-surface, #fff)',
             px: 1.75,
-            '&:hover': { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+            '&:hover': { backgroundColor: 'var(--dk-subtle, #F8FAFC)', borderColor: 'var(--dk-border-strong, #CBD5E1)' },
           }}
         >
           Cancel
@@ -1159,7 +1166,7 @@ export const TeAdminAssignCandidateDialog: React.FC<TeAdminAssignCandidateDialog
             background: 'linear-gradient(180deg, #5C82FF 0%, #4068F0 100%)',
             boxShadow: '0 8px 16px rgba(37, 99, 235, 0.28)',
             '&:hover': { background: 'linear-gradient(180deg, #4068F0 0%, #2E4FD6 100%)', boxShadow: '0 10px 18px rgba(64, 104, 240, 0.32)' },
-            '&.Mui-disabled': { background: '#E8EDF3', color: '#94A3B8', boxShadow: 'none' },
+            '&.Mui-disabled': { background: 'var(--dk-subtle, #E8EDF3)', color: 'var(--dk-muted, #94A3B8)', boxShadow: 'none' },
           }}
         >
           {submitting ? 'Assigning…' : isSelf ? 'Assign to Me' : 'Confirm Assignment'}

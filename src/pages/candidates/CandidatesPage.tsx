@@ -1812,7 +1812,7 @@ export const CandidatesPage: React.FC = () => {
               fontSize: '0.65rem',
               fontWeight: 600,
               flexShrink: 0,
-              bgcolor: 'color-mix(in srgb, var(--color-bg-subtle) 80%, #dbe3ea)',
+              bgcolor: 'color-mix(in srgb, var(--color-bg-subtle) 80%, var(--dk-subtle, #dbe3ea))',
               color: 'var(--color-text-secondary)',
               border: '1px solid color-mix(in srgb, var(--color-border) 70%, transparent)',
             }}
@@ -1885,7 +1885,7 @@ export const CandidatesPage: React.FC = () => {
                   maxWidth: 108,
                   fontSize: '0.68rem',
                   fontWeight: 500,
-                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, #fff)',
+                  backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, var(--dk-surface, #fff))',
                   border: '1px solid color-mix(in srgb, var(--color-border) 75%, transparent)',
                   color: 'var(--color-text-secondary)',
                   '& .MuiChip-label': { px: 0.75, overflow: 'hidden', textOverflow: 'ellipsis' },
@@ -2045,7 +2045,7 @@ export const CandidatesPage: React.FC = () => {
                 '& .MuiOutlinedInput-root': {
                   height: 30,
                   borderRadius: '6px',
-                  backgroundColor: '#fff',
+                  backgroundColor: 'var(--dk-surface, #fff)',
                   fontSize: '0.75rem',
                   fontWeight: 500,
                 },
@@ -2139,10 +2139,10 @@ export const CandidatesPage: React.FC = () => {
           flexShrink: 0,
           borderRadius: '6px',
           border: '1px solid color-mix(in srgb, var(--color-border) 75%, transparent)',
-          backgroundColor: '#fff',
+          backgroundColor: 'var(--dk-surface, #fff)',
           color: 'var(--color-text-secondary)',
           '&:hover': {
-            backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, #fff)',
+            backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 70%, var(--dk-surface, #fff))',
             color: 'var(--color-text-primary)',
             borderColor: 'var(--color-border)',
           },
@@ -2654,12 +2654,12 @@ export const CandidatesPage: React.FC = () => {
                 border: '1px solid color-mix(in srgb, var(--color-border) 65%, transparent)',
                 borderRadius: '10px',
                 boxShadow: 'none',
-                backgroundColor: '#fff',
+                backgroundColor: 'var(--dk-surface, #fff)',
                 overflow: 'hidden',
               },
               '& > .MuiPaper-root > .MuiBox-root:first-of-type': {
                 p: '10px 14px !important',
-                backgroundColor: '#fff !important',
+                backgroundColor: 'var(--dk-surface, #fff) !important',
                 borderBottom: '1px solid color-mix(in srgb, var(--color-border) 50%, transparent) !important',
                 gap: '10px !important',
               },
@@ -2688,7 +2688,7 @@ export const CandidatesPage: React.FC = () => {
                 letterSpacing: '0.02em',
                 textTransform: 'uppercase',
                 color: 'var(--color-text-secondary) !important',
-                backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 35%, #fff) !important',
+                backgroundColor: 'var(--dk-subtle, color-mix(in srgb, var(--color-bg-subtle) 35%, var(--dk-surface, #fff))) !important',
                 borderBottom: '1px solid color-mix(in srgb, var(--color-border) 60%, transparent) !important',
                 whiteSpace: 'nowrap !important',
                 lineHeight: 1.25,
@@ -2736,17 +2736,17 @@ export const CandidatesPage: React.FC = () => {
               '& .MuiTableBody .MuiTableRow-root': {
                 height: 'auto',
                 minHeight: 48,
-                backgroundColor: '#fff',
+                backgroundColor: 'var(--dk-surface, #fff)',
               },
               '& .MuiTableBody .MuiTableRow-root:nth-of-type(even)': {
-                backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 18%, #fff)',
+                backgroundColor: 'var(--dk-stripe, color-mix(in srgb, var(--color-bg-subtle) 18%, var(--dk-surface, #fff)))',
               },
               '& .MuiTableBody .MuiTableRow-root:hover': {
-                backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 42%, #fff) !important',
+                backgroundColor: 'var(--dk-hover, color-mix(in srgb, var(--color-bg-subtle) 42%, var(--dk-surface, #fff))) !important',
               },
               '& .MuiOutlinedInput-root': {
                 borderRadius: '6px',
-                backgroundColor: '#fff',
+                backgroundColor: 'var(--dk-surface, #fff)',
                 height: 34,
                 fontSize: '0.8rem',
                 '& fieldset': {
@@ -2762,7 +2762,7 @@ export const CandidatesPage: React.FC = () => {
               },
               '& .MuiTablePagination-root': {
                 borderTop: '1px solid color-mix(in srgb, var(--color-border) 55%, transparent)',
-                backgroundColor: '#fff',
+                backgroundColor: 'var(--dk-surface, #fff)',
                 px: 1.5,
                 minHeight: 48,
               },
@@ -2853,13 +2853,13 @@ export const CandidatesPage: React.FC = () => {
                     sx={{
                       border: '1px solid color-mix(in srgb, var(--color-border) 70%, transparent)',
                       borderRadius: '6px',
-                      backgroundColor: '#fff',
+                      backgroundColor: 'var(--dk-surface, #fff)',
                       color: 'var(--color-text-secondary)',
                       width: 36,
                       height: 36,
                       flexShrink: 0,
                       '&:hover': {
-                        backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 60%, #fff)',
+                        backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 60%, var(--dk-surface, #fff))',
                         color: 'var(--color-text-primary)',
                       },
                     }}

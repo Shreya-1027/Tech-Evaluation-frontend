@@ -489,7 +489,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
       exportRows(
         'Technical Evaluator Admin Evaluation Sheets',
         visibleSubmittedSheets.map((sheet) => ({
-          'Sheet ID': sheet.id,
+          ...(!isEvaluatorAdmin ? { 'Sheet ID': sheet.id } : {}),
           ...(!isEvaluatorAdmin ? { 'Candidate ID': sheet.candidateId } : {}),
           Candidate: sheet.candidateName,
           Client: sheet.clientName,
@@ -936,7 +936,7 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                 fontWeight: 700,
                 ...(isEvaluatorAdmin
                   ? {
-                      bgcolor: '#fff',
+                      bgcolor: 'var(--dk-surface, #fff)',
                       borderColor: 'var(--color-border)',
                       height: 28,
                     }
@@ -1311,9 +1311,11 @@ export const FeedbackReviewPage: React.FC<FeedbackReviewPageProps> = ({ approval
                           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                             <ClientName name={sheet.clientName} />
                           </Typography>
-                          <Typography variant="caption" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-                            {sheet.id}
-                          </Typography>
+                          {!isEvaluatorAdmin && (
+                            <Typography variant="caption" sx={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+                              {sheet.id}
+                            </Typography>
+                          )}
                         </Box>
                       ),
                     },

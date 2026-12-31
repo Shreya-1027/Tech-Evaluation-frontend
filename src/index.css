@@ -117,6 +117,61 @@ html[data-theme-mode='dark'] .account-role-name {
   color: #F8FAFF !important;
 }
 
+/*
+ * Dark-mode replacements for fixed light colours in page styles.
+ * Pages use var(--dk-*, <light colour>), so light mode keeps the fallback.
+ */
+html.dark {
+  --dk-surface: var(--color-glass-overlay);
+  --dk-subtle: color-mix(in srgb, var(--color-glass-overlay) 94%, #FFFFFF);
+  --dk-stripe: color-mix(in srgb, var(--color-glass-overlay) 97%, #FFFFFF);
+  --dk-hover: color-mix(in srgb, var(--color-glass-overlay) 88%, var(--color-primary));
+  --dk-selected: color-mix(in srgb, var(--color-glass-overlay) 86%, var(--color-primary));
+  --dk-border: color-mix(in srgb, var(--color-glass-overlay) 84%, var(--color-text-primary));
+  --dk-border-strong: color-mix(in srgb, var(--color-glass-overlay) 68%, var(--color-text-primary));
+  --dk-thumb: var(--color-scrollbar-thumb);
+  --dk-text: var(--color-text-primary);
+  --dk-text-2: var(--color-text-secondary);
+  --dk-muted: var(--color-text-muted);
+  --dk-disabled: color-mix(in srgb, var(--color-text-muted) 55%, transparent);
+  --dk-sidebar-text: var(--color-sidebar-text);
+  --dk-accent: var(--color-primary);
+  --dk-solid: var(--color-primary-solid);
+  --dk-shadow: var(--shadow-hover);
+  --dk-hero: linear-gradient(100deg, var(--color-glass-overlay) 0%, color-mix(in srgb, var(--color-glass-overlay) 78%, var(--color-primary-solid)) 100%);
+
+  --dk-green: #7EE2A8;
+  --dk-green-bg: color-mix(in srgb, var(--color-glass-overlay) 80%, #22C55E);
+  --dk-green-ring: rgba(74, 222, 128, 0.35);
+  --dk-red: #FF9AAB;
+  --dk-red-bg: color-mix(in srgb, var(--color-glass-overlay) 80%, #F43F5E);
+  --dk-red-ring: rgba(251, 113, 133, 0.38);
+  --dk-violet: #CDB8FF;
+  --dk-violet-bg: color-mix(in srgb, var(--color-glass-overlay) 78%, #8B5CF6);
+  --dk-violet-ring: rgba(167, 139, 250, 0.4);
+  --dk-amber: #F8C471;
+  --dk-amber-bg: color-mix(in srgb, var(--color-glass-overlay) 82%, #F59E0B);
+  --dk-amber-ring: rgba(251, 191, 36, 0.35);
+  --dk-warning-bg: var(--dk-amber-bg);
+  --dk-orange: #FDA777;
+
+  --dk-toast-success: #15803D;
+  --dk-toast-error: #BE123C;
+  --dk-toast-info: #2F5FC4;
+  --dk-toast-warning-text: #1A2340;
+}
+
+html.dark select option {
+  background-color: var(--color-glass-overlay);
+  color: var(--color-text-primary);
+}
+
+html.dark input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 100px var(--color-bg-subtle) inset;
+  -webkit-text-fill-color: var(--color-text-primary);
+  caret-color: var(--color-text-primary);
+}
+
 .app-sidebar-nav::-webkit-scrollbar {
   width: 4px;
 }

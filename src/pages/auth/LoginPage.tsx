@@ -145,7 +145,7 @@ export const LoginPage: React.FC = () => {
                 width: 40,
                 height: 40,
                 borderRadius: '11px',
-                background: 'var(--color-primary)',
+                background: 'var(--dk-solid, var(--color-primary))',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',

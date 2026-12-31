@@ -399,7 +399,7 @@ React.useEffect(() => {
                     p: 1,
                     borderRadius: '8px',
                     border: '1px solid var(--color-border-subtle)',
-                    background: 'rgba(255,255,255,0.55)',
+                    background: 'var(--dk-subtle, rgba(255,255,255,0.55))',
                   }}
                 >
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 700 }}>

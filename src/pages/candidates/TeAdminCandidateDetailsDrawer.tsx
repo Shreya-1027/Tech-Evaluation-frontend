@@ -338,7 +338,7 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
             height: '100%',
             borderRadius: { xs: 0, sm: '16px 0 0 16px' },
             boxShadow: '0 18px 48px rgba(15, 23, 42, 0.18)',
-            backgroundColor: '#fff',
+            backgroundColor: 'var(--dk-surface, #fff)',
           },
         },
       }}
@@ -386,7 +386,7 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
                     height: 48,
                     fontWeight: 700,
                     fontSize: '0.95rem',
-                    bgcolor: 'color-mix(in srgb, var(--color-primary) 18%, #fff)',
+                    bgcolor: 'color-mix(in srgb, var(--color-primary) 18%, var(--dk-surface, #fff))',
                     color: 'var(--color-primary)',
                     border: '1px solid color-mix(in srgb, var(--color-primary) 28%, transparent)',
                   }}
@@ -430,8 +430,8 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
                 color: 'var(--color-text-secondary)',
                 mr: 1,
               },
-              '& .Mui-selected': { color: '#2563EB !important', fontWeight: 700 },
-              '& .MuiTabs-indicator': { backgroundColor: '#2563EB', height: 2.5 },
+              '& .Mui-selected': { color: 'var(--dk-accent, #2563EB) !important', fontWeight: 700 },
+              '& .MuiTabs-indicator': { backgroundColor: 'var(--dk-accent, #2563EB)', height: 2.5 },
             }}
           >
             <Tab
@@ -471,11 +471,11 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
                       p: 1.25,
                       borderRadius: '10px',
                       border: '1px solid var(--color-border-subtle)',
-                      backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 80%, #fff)',
+                      backgroundColor: 'color-mix(in srgb, var(--color-bg-subtle) 80%, var(--dk-surface, #fff))',
                     }}
                   >
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1, minWidth: 0 }}>
-                      <PictureAsPdfOutlinedIcon sx={{ color: '#DC2626', fontSize: 22, flexShrink: 0 }} />
+                      <PictureAsPdfOutlinedIcon sx={{ color: 'var(--dk-red, #DC2626)', fontSize: 22, flexShrink: 0 }} />
                       <Box sx={{ minWidth: 0 }}>
                         <Typography sx={{ fontWeight: 700, fontSize: '0.86rem', lineHeight: 1.3, overflowWrap: 'anywhere' }}>
                           {activeDoc.name}
@@ -540,7 +540,7 @@ export const TeAdminCandidateDetailsDrawer: React.FC<TeAdminCandidateDetailsDraw
                       overflow: 'auto',
                       borderRadius: '10px',
                       border: '1px solid var(--color-border-subtle)',
-                      backgroundColor: '#fff',
+                      backgroundColor: 'var(--dk-surface, #fff)',
                       p: 2,
                     }}
                   >

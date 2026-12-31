@@ -3,6 +3,7 @@ import {
   Box,
   Collapse,
   IconButton,
+  LinearProgress,
   InputAdornment,
   Paper,
   Table,
@@ -33,7 +34,23 @@ export interface ColumnDef<T> {
   minWidth?: number;
 }
 
+/** Opt-in server-driven mode: rows arrive already searched, sorted and paged. */
+export interface ServerTableState {
+  search: string;
+  onSearchChange: (query: string) => void;
+  sortBy: string;
+  sortDir: 'asc' | 'desc';
+  onSortChange: (sortBy: string, sortDir: 'asc' | 'desc') => void;
+  page: number;
+  pageSize: number;
+  total: number;
+  busy?: boolean;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+}
+
 interface DataTableProps<T> {
+  server?: ServerTableState;
   rows: T[];
   columns: ColumnDef<T>[];
   getRowId: (row: T) => string;
@@ -55,6 +72,7 @@ interface DataTableProps<T> {
 }
 
 export function DataTable<T>({
+  server,
   rows,
   columns,
   getRowId,
@@ -76,9 +94,11 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const { density } = useAppTheme();
   const [internalQuery, setInternalQuery] = useState('');
-  const query = searchQuery ?? internalQuery;
-  const [sortCol, setSortCol] = useState<string | null>(null);
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const query = server ? server.search : searchQuery ?? internalQuery;
+  const [localSortCol, setSortCol] = useState<string | null>(null);
+  const [localSortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const sortCol = server ? server.sortBy || null : localSortCol;
+  const sortDir = server ? server.sortDir : localSortDir;
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const previousSearchResetKey = React.useRef(searchResetKey);
 
@@ -92,6 +112,7 @@ export function DataTable<T>({
 
   const filteredRows = useMemo(() => {
     const safeRows = Array.isArray(rows) ? rows : [];
+    if (server) return safeRows;
     const q = query.trim().toLowerCase();
     let list = safeRows;
     if (q && searchFilter) {
@@ -111,7 +132,7 @@ export function DataTable<T>({
       }
     }
     return list;
-  }, [rows, query, searchFilter, sortCol, sortDir, columns]);
+  }, [rows, query, searchFilter, sortCol, sortDir, columns, server]);
 
   // Avoid infinite re-render loops when parents pass unstable columns/searchFilter/rows
   // (new array refs each render) and sync filtered rows via setState.
@@ -137,6 +158,10 @@ export function DataTable<T>({
   } = useTablePagination(filteredRows, defaultRowsPerPage);
 
   const handleSort = (colId: string) => {
+    if (server) {
+      server.onSortChange(colId, server.sortBy === colId && server.sortDir === 'asc' ? 'desc' : 'asc');
+      return;
+    }
     if (sortCol === colId) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -166,7 +191,7 @@ export function DataTable<T>({
         maxWidth: '100%',
       }}
     >
-      {(searchFilter || toolbarExtras) && (
+      {(searchFilter || server || toolbarExtras) && (
         <Box
           sx={{
             p: 2,
@@ -179,12 +204,16 @@ export function DataTable<T>({
             backgroundColor: 'var(--color-bg-subtle)',
           }}
         >
-          {searchFilter ? (
+          {searchFilter || server ? (
             <TextField
               size="small"
               placeholder={searchPlaceholder}
               value={query}
               onChange={(e) => {
+                if (server) {
+                  server.onSearchChange(e.target.value);
+                  return;
+                }
                 if (onSearchQueryChange) onSearchQueryChange(e.target.value);
                 else setInternalQuery(e.target.value);
                 setPage(0);
@@ -210,6 +239,10 @@ export function DataTable<T>({
             </Box>
           )}
         </Box>
+      )}
+
+      {server && (
+        <Box sx={{ height: 3 }}>{server.busy && <LinearProgress aria-label="Loading records" sx={{ height: 3 }} />}</Box>
       )}
 
       {filteredRows.length === 0 ? (
@@ -262,7 +295,7 @@ export function DataTable<T>({
                 </TableRow>
               </TableHead>
               <TableBody>
-                {pagedRows.map((row) => {
+                {(server ? filteredRows : pagedRows).map((row) => {
                   const rowId = getRowId(row);
                   const isExpanded = Boolean(expandedIds[rowId]);
                   return (
@@ -317,11 +350,11 @@ export function DataTable<T>({
           </TableContainer>
 
           <TablePaginationFooter
-            count={filteredRows.length}
-            page={page}
-            rowsPerPage={rowsPerPage}
-            onPageChange={setPage}
-            onRowsPerPageChange={handleRowsPerPageChange}
+            count={server ? server.total : filteredRows.length}
+            page={server ? Math.min(server.page, Math.max(0, Math.ceil(server.total / server.pageSize) - 1)) : page}
+            rowsPerPage={server ? server.pageSize : rowsPerPage}
+            onPageChange={server ? server.onPageChange : setPage}
+            onRowsPerPageChange={server ? server.onPageSizeChange : handleRowsPerPageChange}
           />
         </>
       )}

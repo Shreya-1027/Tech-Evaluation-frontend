@@ -460,7 +460,7 @@ export const AdminInterviewEvaluationPanel: React.FC<AdminInterviewEvaluationPan
               },
               '& .Mui-selected': {
                 color: '#FFFFFF !important',
-                backgroundColor: 'var(--color-primary)',
+                backgroundColor: 'var(--dk-solid, var(--color-primary))',
               },
             }}
           >

@@ -312,7 +312,7 @@ export function buildAppTheme(presetId: ThemePresetId, mode: ThemeMode): Theme {
   const c = getTokensForTheme(presetId, mode);
   const isDark = mode === 'dark';
 
-  return createTheme({
+  const theme = createTheme({
     palette: {
       mode,
       primary: {
@@ -715,6 +715,77 @@ export function buildAppTheme(presetId: ThemePresetId, mode: ThemeMode): Theme {
             },
           },
         },
+      },
+    },
+  });
+  return isDark ? withDarkContrast(theme, c) : theme;
+}
+
+/** Dark palettes use pale accents, so filled controls need deeper backgrounds behind white text. */
+function withDarkContrast(theme: Theme, c: ThemePaletteTokens): Theme {
+  const fills = {
+    primary: [c.primarySolid, c.primaryDark],
+    secondary: [c.primarySolid, c.primaryDark],
+    success: ['#15803D', '#166534'],
+    error: ['#D61F45', '#BE123C'],
+    info: ['#2F5FC4', '#274FA6'],
+    warning: ['#B45309', '#92400E'],
+  } as const;
+  const colors = Object.keys(fills) as (keyof typeof fills)[];
+  const alerts = [
+    ['info', c.informationSoft, c.informationText, c.informationBorder, c.primary],
+    ['warning', c.pendingSoft, c.pendingText, c.pendingBorder, c.pending],
+    ['success', c.successSoft, c.successText, c.successBorder, c.success],
+    ['error', c.errorSoft, c.errorText, c.errorBorder, c.error],
+  ] as const;
+
+  return createTheme(theme, {
+    components: {
+      MuiButton: {
+        variants: colors.map((color) => ({
+          props: { variant: 'contained', color },
+          style: {
+            '--variant-containedBg': fills[color][0],
+            '--variant-containedColor': '#FFFFFF',
+            '@media (hover: hover)': { '&:hover': { '--variant-containedBg': fills[color][1] } },
+          },
+        })),
+      },
+      MuiChip: {
+        variants: colors.map((color) => ({
+          props: { variant: 'filled', color },
+          style: {
+            backgroundColor: fills[color][0],
+            color: '#FFFFFF',
+            '& .MuiChip-icon': { color: '#FFFFFF' },
+            '&.MuiChip-clickable:hover': { backgroundColor: fills[color][1] },
+          },
+        })),
+      },
+      MuiBadge: {
+        variants: colors.map((color) => ({
+          props: { color },
+          style: { '& .MuiBadge-badge': { backgroundColor: fills[color][0], color: '#FFFFFF' } },
+        })),
+      },
+      MuiAlert: {
+        variants: alerts.map(([color, bg, text, border, icon]) => ({
+          props: (props: { variant?: string; colorSeverity?: string }) =>
+            props.variant === 'standard' && props.colorSeverity === color,
+          style: {
+            backgroundColor: c.glassOverlayBg,
+            backgroundImage: `linear-gradient(${bg}, ${bg})`,
+            color: text,
+            border: `1px solid ${border}`,
+            '& .MuiAlert-icon': { color: icon },
+          },
+        })),
+      },
+      MuiPopover: {
+        styleOverrides: { paper: { backgroundColor: c.glassOverlayBg } },
+      },
+      MuiAutocomplete: {
+        styleOverrides: { paper: { backgroundColor: c.glassOverlayBg, border: `1px solid ${c.border}` } },
       },
     },
   });

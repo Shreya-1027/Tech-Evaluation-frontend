@@ -160,7 +160,7 @@ export const TeAdminEvaluatorAvailabilityDialog: React.FC<Props> = ({ target, sa
             Click + , set the from and to time, then choose Available, Leave, or Busy. Every remaining slot in that window is marked. Add another range for the rest of the day.
           </Typography>
           {cutoff > 0 && (
-            <Typography variant="caption" sx={{ display: 'block', mb: 1.25, color: '#B45309', fontWeight: 650 }}>
+            <Typography variant="caption" sx={{ display: 'block', mb: 1.25, color: 'var(--dk-amber, #B45309)', fontWeight: 650 }}>
               Times that have already passed stay Past. Available, Leave, and Busy apply only to the slots that are still ahead.
             </Typography>
           )}
@@ -187,7 +187,7 @@ export const TeAdminEvaluatorAvailabilityDialog: React.FC<Props> = ({ target, sa
                       {clockLabel(range.startTime)} – {clockLabel(range.endTime)}
                     </Typography>
                     {pastNote(range.startTime, range.endTime, range.status, cutoff) && (
-                      <Typography variant="caption" sx={{ display: 'block', color: '#B45309', fontWeight: 650 }}>
+                      <Typography variant="caption" sx={{ display: 'block', color: 'var(--dk-amber, #B45309)', fontWeight: 650 }}>
                         {pastNote(range.startTime, range.endTime, range.status, cutoff)}
                       </Typography>
                     )}
@@ -242,7 +242,7 @@ export const TeAdminEvaluatorAvailabilityDialog: React.FC<Props> = ({ target, sa
                 ))}
               </TextField>
               {draftNote && (
-                <Typography variant="caption" sx={{ color: minutesOf(draft.endTime) <= cutoff ? 'error.main' : '#B45309', fontWeight: 650 }}>
+                <Typography variant="caption" sx={{ color: minutesOf(draft.endTime) <= cutoff ? 'error.main' : 'var(--dk-amber, #B45309)', fontWeight: 650 }}>
                   {draftNote}
                 </Typography>
               )}

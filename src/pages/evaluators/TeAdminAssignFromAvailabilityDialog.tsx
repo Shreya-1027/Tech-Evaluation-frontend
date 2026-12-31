@@ -412,7 +412,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
               p: 1.75,
               borderRadius: '12px',
               border: '1px solid color-mix(in srgb, var(--color-primary) 28%, var(--color-border))',
-              bgcolor: 'color-mix(in srgb, var(--color-primary) 6%, #fff)',
+              bgcolor: 'color-mix(in srgb, var(--color-primary) 6%, var(--dk-surface, #fff))',
             }}
           >
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.25 }}>
@@ -441,7 +441,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
                   height: 26,
                   fontWeight: 700,
                   fontSize: '0.72rem',
-                  bgcolor: '#fff',
+                  bgcolor: 'var(--dk-surface, #fff)',
                   border: '1px solid var(--color-border)',
                   '& .MuiChip-icon': { color: 'var(--color-primary)' },
                 }}
@@ -454,7 +454,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
                   height: 26,
                   fontWeight: 700,
                   fontSize: '0.72rem',
-                  bgcolor: '#fff',
+                  bgcolor: 'var(--dk-surface, #fff)',
                   border: '1px solid var(--color-border)',
                   '& .MuiChip-icon': { color: 'var(--color-text-secondary)' },
                 }}
@@ -602,7 +602,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
                   overflowY: 'auto',
                   borderRadius: '12px',
                   border: '1px solid var(--color-border)',
-                  bgcolor: '#fff',
+                  bgcolor: 'var(--dk-surface, #fff)',
                 }}
               >
                 {filteredCandidates.length === 0 ? (
@@ -629,7 +629,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
                             px: 1.5,
                             py: 1.15,
                             bgcolor: selected
-                              ? 'color-mix(in srgb, var(--color-primary) 10%, #fff)'
+                              ? 'color-mix(in srgb, var(--color-primary) 10%, var(--dk-surface, #fff))'
                               : 'transparent',
                             borderLeft: selected
                               ? '3px solid var(--color-primary)'
@@ -637,7 +637,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
                             transition: 'background-color 120ms ease',
                             '&:hover': {
                               bgcolor: selected
-                                ? 'color-mix(in srgb, var(--color-primary) 12%, #fff)'
+                                ? 'color-mix(in srgb, var(--color-primary) 12%, var(--dk-surface, #fff))'
                                 : 'var(--color-bg-hover)',
                             },
                           }}
@@ -683,7 +683,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
             sx={{
               borderRadius: '12px',
               border: '1px solid color-mix(in srgb, var(--color-primary) 22%, var(--color-border))',
-              bgcolor: 'color-mix(in srgb, var(--color-primary) 4%, #fff)',
+              bgcolor: 'color-mix(in srgb, var(--color-primary) 4%, var(--dk-surface, #fff))',
               p: 1.5,
             }}
           >
@@ -744,7 +744,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
                 <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 0.75, mb: 1.15 }}>
                   {[
                     { label: 'Skills', value: matchInfo.skillMatchScore, weight: matchWeights.skillWeight, color: '#16a34a' },
-                    { label: 'Experience', value: matchInfo.experienceScore, weight: matchWeights.experienceWeight, color: '#2563eb' },
+                    { label: 'Experience', value: matchInfo.experienceScore, weight: matchWeights.experienceWeight, color: 'var(--dk-accent, #2563eb)' },
                     { label: 'Preference', value: matchInfo.preferenceScore, weight: matchWeights.preferenceWeight, color: '#7c3aed' },
                     { label: 'Availability', value: matchInfo.availabilityScore, weight: matchWeights.availabilityWeight, color: '#ea580c' },
                   ].map((item) => (
@@ -754,7 +754,7 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
                         px: 1,
                         py: 0.9,
                         borderRadius: '10px',
-                        bgcolor: '#fff',
+                        bgcolor: 'var(--dk-surface, #fff)',
                         border: '1px solid var(--color-border-subtle)',
                       }}
                     >
@@ -796,9 +796,9 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
                                 height: 22,
                                 fontSize: '0.66rem',
                                 fontWeight: 700,
-                                bgcolor: 'color-mix(in srgb, #16a34a 12%, #fff)',
+                                bgcolor: 'color-mix(in srgb, #16a34a 12%, var(--dk-surface, #fff))',
                                 border: '1px solid color-mix(in srgb, #16a34a 28%, transparent)',
-                                color: '#166534',
+                                color: 'var(--dk-green, #166534)',
                               }}
                             />
                           ))}
@@ -820,9 +820,9 @@ export const TeAdminAssignFromAvailabilityDialog: React.FC<TeAdminAssignFromAvai
                                 height: 22,
                                 fontSize: '0.66rem',
                                 fontWeight: 700,
-                                bgcolor: 'color-mix(in srgb, #f59e0b 12%, #fff)',
+                                bgcolor: 'color-mix(in srgb, #f59e0b 12%, var(--dk-surface, #fff))',
                                 border: '1px solid color-mix(in srgb, #f59e0b 30%, transparent)',
-                                color: '#92400e',
+                                color: 'var(--dk-amber, #92400e)',
                               }}
                             />
                           ))}
